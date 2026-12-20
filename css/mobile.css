@@ -1,0 +1,58 @@
+/* DROP OR DIE — mobil ekran katmanı */
+:root{--vvh:100vh;--vvt:0px;--vvw:100vw}
+/* Görünür alan: iOS adres çubuğu düzeltmesi + stage'e AÇIK yükseklik (auto DEĞİL) */
+#topbar{top:var(--vvt)!important}
+#stage{top:calc(var(--vvt) + var(--topH) + var(--sat))!important;
+  height:calc(var(--vvh) - var(--topH) - var(--sat))!important;bottom:auto!important}
+/* Dokunmatikte oyun sırasında: üst bar gizli, sahne tam görünür alan */
+body[data-touch="1"][data-screen="game"] #topbar{display:none!important}
+body[data-touch="1"][data-screen="game"] #stage{top:var(--vvt)!important;height:var(--vvh)!important}
+body[data-touch="1"][data-screen="game"] #scGame{height:100%!important}
+/* ---- Mobil HUD: temiz, çakışmayan bölgeler ---- */
+body[data-touch="1"] .hudtop{padding:calc(5px + var(--sat)) calc(8px + var(--sar)) 5px calc(8px + var(--sal))!important;align-items:center!important}
+body[data-touch="1"] .hudleft{gap:6px!important}
+body[data-touch="1"] .roundpill{font-size:9.5px!important;padding:5px 8px!important}
+body[data-touch="1"] .timer{font-size:17px!important;min-width:50px!important;padding:2px 8px!important;
+  position:absolute!important;left:50%!important;top:calc(5px + var(--sat))!important;transform:translateX(-50%)!important}
+body[data-touch="1"] .timer.warn{font-size:12px!important;min-width:0!important;letter-spacing:0!important}
+body[data-touch="1"] .hudbtn{width:31px!important;height:31px!important;font-size:13px!important}
+body[data-touch="1"] .chipsrow{top:calc(42px + var(--sat))!important;left:calc(8px + var(--sal))!important;right:calc(8px + var(--sar))!important;
+  flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;gap:5px!important;padding-bottom:2px!important;scrollbar-width:none!important}
+body[data-touch="1"] .chipsrow::-webkit-scrollbar{display:none!important}
+body[data-touch="1"] .pchip{flex:0 0 auto!important;min-width:92px!important;padding:3px 6px 3px 5px!important}
+body[data-touch="1"] .pchip .n{max-width:54px!important;font-size:10px!important}
+body[data-touch="1"] .pchip .sc{font-size:12px!important}
+/* can + silah: ALT-ORTA (iki analog arası) */
+body[data-touch="1"] #selfCard{left:50%!important;right:auto!important;top:auto!important;
+  bottom:calc(8px + var(--sab))!important;transform:translateX(-50%)!important;padding:5px 10px!important;gap:8px!important}
+body[data-touch="1"] #selfCard .hpwrap{width:80px!important}
+body[data-touch="1"] #selfCard .hpnum{font-size:15px!important}
+body[data-touch="1"] #selfCard .wp{min-width:56px!important;padding-left:8px!important}
+body[data-touch="1"] #selfCard .wpn{font-size:9px!important}
+body[data-touch="1"] #selfCard .ammo{font-size:13px!important}
+/* ipucu / izleme: üst-orta */
+body[data-touch="1"] #hint{top:calc(78px + var(--sat))!important;bottom:auto!important;font-size:11px!important;padding:6px 11px!important}
+body[data-touch="1"] #specBar{top:calc(78px + var(--sat))!important;bottom:auto!important;padding:6px 11px!important}
+/* bildirimler ile kill-feed ayrı bantlarda */
+body[data-touch="1"][data-screen="game"] #toasts{top:calc(var(--vvt) + 106px)!important;width:min(88vw,360px)!important}
+body[data-touch="1"] #killfeed{top:calc(150px + var(--sat))!important;bottom:auto!important;
+  left:calc(8px + var(--sal))!important;right:auto!important;align-items:flex-start!important;max-width:44vw!important}
+/* analoglar: alt köşeler */
+body[data-touch="1"] .tstick{width:116px!important;height:116px!important}
+body[data-touch="1"] .tstick .knob{width:50px!important;height:50px!important}
+body[data-touch="1"] .tstick.left{left:calc(14px + var(--sal))!important;bottom:calc(16px + var(--sab))!important}
+body[data-touch="1"] .tstick.aim{right:calc(14px + var(--sar))!important;bottom:calc(16px + var(--sab))!important}
+/* aksiyon tuşları: sağ-alt küme */
+body[data-touch="1"] .tbtn.jump{right:calc(140px + var(--sar))!important;bottom:calc(20px + var(--sab))!important;width:70px!important;height:70px!important;font-size:12px!important}
+body[data-touch="1"] .tbtn.punch{right:calc(150px + var(--sar))!important;bottom:calc(100px + var(--sab))!important;width:54px!important;height:54px!important}
+body[data-touch="1"] .tbtn.pick{right:calc(84px + var(--sar))!important;bottom:calc(140px + var(--sab))!important;width:50px!important;height:50px!important}
+body[data-touch="1"] .tbtn.roll{right:calc(20px + var(--sar))!important;bottom:calc(140px + var(--sab))!important;width:50px!important;height:50px!important}
+@media (max-width:760px){ body[data-touch="1"] #hudPing{display:none!important} }
+@media (max-height:430px){
+  body[data-touch="1"] .tstick{width:100px!important;height:100px!important}
+  body[data-touch="1"] .tstick .knob{width:44px!important;height:44px!important}
+  body[data-touch="1"] .tbtn.jump{width:60px!important;height:60px!important;right:calc(122px + var(--sar))!important}
+  body[data-touch="1"] .tbtn.punch{width:46px!important;height:46px!important;right:calc(130px + var(--sar))!important;bottom:calc(88px + var(--sab))!important}
+  body[data-touch="1"] .tbtn.pick,body[data-touch="1"] .tbtn.roll{width:44px!important;height:44px!important;bottom:calc(120px + var(--sab))!important}
+  body[data-touch="1"] #killfeed{top:calc(140px + var(--sat))!important}
+}
