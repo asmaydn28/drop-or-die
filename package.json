@@ -1,0 +1,15 @@
+{
+  "name": "drop-or-die",
+  "version": "1.4.0",
+  "private": true,
+  "description": "DROP OR DIE — 2D Online Arena",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "echo Static site ready",
+    "lint": "node -e \"const {execFileSync}=require('child_process'),fs=require('fs');['server.js',...fs.readdirSync('js').filter(f=>f.endsWith('.js')).map(f=>'js/'+f)].forEach(f=>execFileSync(process.execPath,['--check',f],{stdio:'inherit'}))\""
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

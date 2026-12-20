@@ -51,8 +51,9 @@ class ClientView{
       p.weapon=cur.w>=0?WKEYS[cur.w]:null;p.ammo=cur.am;p.rollT=cur.rl;p.hurtT=cur.hu;p.punchT=cur.pu;
       p.onGround=!!cur.og;p.kills=cur.k;p.deaths=cur.d;p.score=cur.sc;p.dmg=cur.dm;}
     const b=remote.b,ex=remote.extra;
-    this.bullets=(b.b||[]).map(z=>({x:z[0]+z[2]*ex,y:z[1]+z[3]*ex,vx:z[2],vy:z[3],
-      type:z[4]?'rocket':'bullet',c:PCOLORS[z[5]%6].c,ci:z[5]}));
+    this.bullets=(b.b||[]).map(z=>{const ci=Math.abs(z[5]|0)%6;
+      return{x:z[0]+z[2]*ex,y:z[1]+z[3]*ex,vx:z[2],vy:z[3],
+        type:z[4]?'rocket':'bullet',c:(z[6]&&HEX.test(z[6]))?z[6]:PCOLORS[ci].c,ci:ci};});
     this.pickups=this.lastK.map(z=>({id:z.i,x:z.x,y:z.y,kind:z.kd?'health':'weapon',
       w:WKEYS[z.w>=0?z.w:0],ammo:z.am,life:9,bob:now/500}));
     this.lastR.forEach(z=>{const br=this.barrels[z[0]];if(br){br.hp=z[1];br.alive=!!z[2];}});}

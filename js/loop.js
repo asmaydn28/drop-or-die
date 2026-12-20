@@ -38,8 +38,10 @@ function frame(now){
   const dpr=App.dpr();
   if(inGame){
     const sc=App.scene,cv=$('game'),ctx=cv.getContext('2d');
-    const cw=cv.__cw||cv.clientWidth,ch=cv.__ch||cv.clientHeight;
-    if(cv.width!==Math.floor(cw*dpr)||cv.height!==Math.floor(ch*dpr))App.resize();
+    const r=cv.getBoundingClientRect();
+    const cw=Math.max(1,r.width||cv.__cw||window.innerWidth);
+    const ch=Math.max(1,r.height||cv.__ch||window.innerHeight);
+    if(Math.abs((cv.__cw||0)-cw)>0.5||Math.abs((cv.__ch||0)-ch)>0.5||cv.width!==Math.max(1,Math.floor(cw*dpr))||cv.height!==Math.max(1,Math.floor(ch*dpr)))App.resize();
     App.updateCamera(App.gameView,sc,cw,ch,dt,App.myId);
     App.handleEvents(sc,true);sc.fx.update(dt,sc.tiles);
     ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -53,8 +55,8 @@ function frame(now){
     App.updateOverlays();
   }else if(App.attract&&!document.hidden&&attDue){
     const cv=$('attract'),ctx=cv.getContext('2d');
-    const cw=cv.__cw||window.innerWidth,ch=cv.__ch||window.innerHeight;
-    if(cv.width!==Math.floor(cw*dpr))App.resize();
+    const cw=Math.max(1,window.innerWidth),ch=Math.max(1,window.innerHeight);
+    if(cv.width!==Math.max(1,Math.floor(cw*dpr))||cv.height!==Math.max(1,Math.floor(ch*dpr)))App.resize();
     App.updateCamera(App.attView,App.attract,cw,ch,dt,null);
     App.attract.fx.update(dt,App.attract.tiles);App.attract.events.length=0;
     ctx.setTransform(dpr,0,0,dpr,0,0);

@@ -140,7 +140,9 @@ const App={
     $('helpModal').addEventListener('click',e=>{if(e.target===$('helpModal'))$('helpModal').classList.remove('show');});
     $('btnFull').onclick=()=>{
       if(!document.fullscreenElement){const el=document.documentElement;
-        if(el.requestFullscreen)el.requestFullscreen().catch(()=>toast('Tam ekran desteklenmiyor.','info'));
+        if(el.requestFullscreen)el.requestFullscreen().then(()=>{
+          if(this.touch&&screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(()=>{});
+        }).catch(()=>toast('Tam ekran desteklenmiyor.','info'));
         else toast('Bu tarayıcıda tam ekran yok; ana ekrana ekleyip açabilirsin.','info');}
       else document.exitFullscreen();};
     document.querySelectorAll('[data-step]').forEach(b=>{b.onclick=()=>{
@@ -501,6 +503,7 @@ const App={
       else if(d.t==='s'){if(this.view)this.view.push(d);}
       else if(d.t==='hping'){Net.send({t:'hpong',ts:U.num(d.ts)});}
       else if(d.t==='tolobby'){this.view=null;this.match=null;this.scene=null;
+        this.lobby=this.lobby||{code:Net.code,isPublic:String(Net.code||'').indexOf('PUB')===0,settings:this.settings,auto:0,players:[]};
         this.lobby.players=safeRoster(d.roster);this.lobby.settings=safeSettings(d.settings);
         const h=this.lobby.players.find(p=>p.host);if(h)this._hostId=h.id;
         $('resultOverlay').classList.remove('show');this.hideStall();this.show('lobby');this.renderLobby();}
@@ -678,11 +681,13 @@ const App={
     let near=null;
     if(me&&me.alive){for(const k of sc.pickups){
       if(k.kind==='weapon'&&k.ammo<=0)continue;
-      if(Math.hypot(k.x-me.x,k.y-(me.y-24))<54){near=k;break;}}}
+      if(Math.hypot(k.x-me.x,k.y-(me.y-26))<58){near=k;break;}}}
+    const isEmpty=!!(me&&me.alive&&me.weapon&&me.ammo<=0);
     const hint=$('hint'),key=this.touch?'AL':'E';
     if(near){hint.textContent=key+' · '+(near.kind==='health'?'CAN PAKETİ AL':WEAPONS[near.w].n+' AL');hint.classList.add('show');}
-    else if(me&&me.alive&&me.weapon&&me.ammo<=0){hint.textContent=key+' · SİLAHI FIRLAT';hint.classList.add('show');}
+    else if(isEmpty){hint.textContent=key+' · SİLAHI FIRLAT';hint.classList.add('show');}
     else hint.classList.remove('show');
+    const tPick=$('tPick');if(tPick)tPick.classList.toggle('lit',!!near||isEmpty);
     if(this.screen==='lobby'&&!Net.isHost&&!this._lobbyWarned&&performance.now()-this._lobbyAt>180000){
       this._lobbyWarned=true;$('waitText').textContent='Oda sahibi hâlâ başlatmadı — sohbete yazabilirsin.';}},
   updateOverlays(){
@@ -786,20 +791,22 @@ const App={
   updateCamera(view,sc,cw,ch,dt,followId){
     const alive=sc.players.filter(p=>p.alive);
     let tx=WW/2,ty=WH/2,needW=1000,needH=620;
+    const landscapeMob=this.touch&&cw>ch&&ch<=540;
     const me=followId?sc.byId(followId):null;
     const focus=(me&&me.alive)?me:(this.specTarget?sc.byId(this.specTarget):null);
     if(focus&&focus.alive){
       let en=null,ed=1e9;
       for(const p of alive){if(p===focus)continue;const d=Math.hypot(p.x-focus.x,p.y-focus.y);if(d<ed){ed=d;en=p;}}
       tx=focus.x+(en?U.clamp((en.x-focus.x)*0.22,-170,170):0);
-      ty=(focus.y-40)+(en?U.clamp((en.y-focus.y)*0.18,-120,120):0);
-      needW=U.clamp((en?ed:400)+640,860,1500);needH=U.clamp((en?Math.abs(en.y-focus.y):0)+520,480,900);
+      ty=(focus.y-(landscapeMob?36:44))+(en?U.clamp((en.y-focus.y)*0.18,-110,110):0);
+      needW=U.clamp((en?ed:400)+(landscapeMob?580:640),landscapeMob?780:860,1500);
+      needH=U.clamp((en?Math.abs(en.y-focus.y):0)+(landscapeMob?440:520),landscapeMob?420:480,landscapeMob?780:900);
     }else if(alive.length){
       let x1=1e9,x2=-1e9,y1=1e9,y2=-1e9;
       for(const p of alive){x1=Math.min(x1,p.x);x2=Math.max(x2,p.x);y1=Math.min(y1,p.y);y2=Math.max(y2,p.y);}
       tx=(x1+x2)/2;ty=(y1+y2)/2-40;
       needW=U.clamp(x2-x1+620,900,1620);needH=U.clamp(y2-y1+480,520,940);}
-    const minScale=this.touch?0.45:0.26;
+    const minScale=this.touch?0.44:0.26;
     const scale=U.clamp(Math.min(cw/needW,ch/needH),minScale,1.5);
     const halfW=cw/(2*scale),halfH=ch/(2*scale),maxY=WH+(sc.map.pit?150:40);
     tx=(WW>halfW*2)?U.clamp(tx,halfW,WW-halfW):WW/2;
@@ -813,7 +820,7 @@ const App={
     ac.width=Math.max(1,Math.floor(w*dpr));ac.height=Math.max(1,Math.floor(h*dpr));
     ac.__cw=w;ac.__ch=h;ac.__dpr=dpr;
     const gc=$('game'),r=gc.getBoundingClientRect();
-    w=r.width||window.innerWidth;h=r.height||(window.innerHeight-60);
+    w=Math.max(1,r.width||window.innerWidth);h=Math.max(1,r.height||(window.innerHeight-44));
     gc.width=Math.max(1,Math.floor(w*dpr));gc.height=Math.max(1,Math.floor(h*dpr));
     gc.__cw=w;gc.__ch=h;gc.__dpr=dpr;}
 };
