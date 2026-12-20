@@ -4,6 +4,8 @@ class Match{
   constructor(mapIdx,settings,roster,isAttract){
     this.mapIdx=U.clamp(mapIdx|0,0,MAPS.length-1);this.map=MAPS[this.mapIdx];this.settings=settings;this.isAttract=!!isAttract;
     this.tiles=this.map.tiles;this.solids=this.tiles.filter(t=>t.solid);
+    const mainFloor=!this.map.pit?this.solids.find(t=>t.w>=WW*0.8):null;
+    this.groundY=mainFloor?mainFloor.y:null;
     this.fx=new FXSys();this.events=[];this.players=[];this.bullets=[];this.pickups=[];this.barrels=[];
     this.round=1;this.phase='countdown';this.phaseT=3.2;this.roundTime=settings.roundTime||0;this.freeT=0;
     this.sudden=false;this.winner=null;this.matchWinner=null;this.spawnT=1.5;this.pkId=1;this.localId=null;
@@ -21,7 +23,8 @@ class Match{
       p.weapon=(vp.weapon&&WEAPONS[vp.weapon])?vp.weapon:null;p.ammo=p.weapon?U.num(vp.ammo):0;
       p.kills=U.num(vp.kills);p.deaths=U.num(vp.deaths);p.score=U.num(vp.score);p.dmg=U.num(vp.dmg);
       p.facing=vp.facing>=0?1:-1;p.aim=Number.isFinite(vp.aim)?vp.aim:0;p.invT=0.4;
-      if(!m.map.pit&&p.y>WH-4)p.y=m.floorAt(p.x);
+      if(m.groundY!==null&&p.y>m.groundY)p.y=m.groundY;
+      else if(!m.map.pit&&p.y>WH-4)p.y=m.floorAt(p.x);
       if(p.y<-180)p.y=-180;
       p.safeX=p.x;p.safeY=p.y;
       if(p.alive)m.resolveSolids(p,true);});
@@ -231,8 +234,10 @@ class Match{
     p.x=U.clamp(p.x,PW/2,WW-PW/2);
     /* Sky ceiling cap so chain explosions can never launch players permanently off-screen */
     if(p.y<-180){p.y=-180;if(p.vy<0)p.vy=0;}
-    /* Non-pit floor safety net: player can NEVER fall into an infinite void on FABRİKA or METRO */
-    if(!this.map.pit&&p.y>WH-4){
+    /* Hard floor invariant: on non-pit maps (FABRİKA, METRO), player can NEVER exist below the main floor */
+    if(this.groundY!==null&&p.y>this.groundY){
+      p.y=this.groundY;if(p.vy>0)p.vy=0;p.onGround=true;p.onOneWay=false;}
+    else if(!this.map.pit&&p.y>WH-4){
       p.y=this.floorAt(p.x);p.vy=0;p.onGround=true;p.onOneWay=false;}
     if(p.onGround&&Number.isFinite(p.x)&&Number.isFinite(p.y)){p.safeX=p.x;p.safeY=p.y;}
     if(p.onGround&&wasAir&&prevVy>180)this.events.push({t:'land',x:p.x,y:p.y});}

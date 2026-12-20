@@ -54,9 +54,9 @@ class ClientView{
       const gx=cur.og?0:(0.5*GRAV*t*t);
       p.x=U.clamp(bx+cvx*t,PW/2,WW-PW/2);
       p.y=by+cvy*t+gx;
-      if(!this.map.pit&&p.y>WH-4){
-        let fy=WH-70;for(const s of this.tiles){if(s.solid&&p.x+PW/2>s.x&&p.x-PW/2<s.x+s.w&&s.y<fy)fy=s.y;}
-        p.y=fy;}
+      if(!this.map.pit){
+        let maxG=WH-70;for(const s of this.tiles){if(s.solid&&s.w>=WW*0.8){maxG=s.y;break;}}
+        if(p.y>maxG)p.y=maxG;}
       if(p.y<-180)p.y=-180;
       p.vx=cvx;p.vy=cvy;p.hp=U.num(cur.hp);p.aim=U.num(cur.a);p.facing=cur.f>=0?1:-1;p.alive=!!cur.al;
       p.weapon=(typeof cur.w==='number'&&cur.w>=0&&cur.w<WKEYS.length)?WKEYS[cur.w]:null;p.ammo=p.weapon?U.num(cur.am):0;p.rollT=U.num(cur.rl);p.hurtT=U.num(cur.hu);p.punchT=U.num(cur.pu);
