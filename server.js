@@ -11,19 +11,20 @@ app.disable('x-powered-by');
 app.use('/css', express.static(path.join(ROOT, 'css')));
 app.use('/js', express.static(path.join(ROOT, 'js')));
 
-app.get('/index.html', (_req, res) => {
+const sendIndex = (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(ROOT, 'index.html'));
-});
+};
 
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(ROOT, 'index.html'));
-});
+app.get('/index.html', sendIndex);
+
+app.get('/', sendIndex);
 
 app.use((req, res) => {
   if (req.path.startsWith('/css/') || req.path.startsWith('/js/')) {
     return res.status(404).end();
   }
-  return res.sendFile(path.join(ROOT, 'index.html'));
+  return sendIndex(req, res);
 });
 
 app.listen(PORT, HOST, () => {

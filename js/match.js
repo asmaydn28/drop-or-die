@@ -165,7 +165,9 @@ class Match{
     if(p.onGround)p.coyote=0.13;else p.coyote-=dt;
     const canCancelRoll=!rolling||p.rollT<0.14;
     if(p.jbuf>0&&p.coyote>0&&canCancelRoll){
-      if(inp.down&&p.onOneWay){
+      const onSolidHere=this.solids.some(t=>p.x+PW/2>t.x&&p.x-PW/2<t.x+t.w&&Math.abs(p.y-t.y)<=4);
+      const dropHitsSolid=this.solids.some(t=>p.x+PW/2>t.x&&p.x-PW/2<t.x+t.w&&p.y+4>t.y&&p.y+4-PH<t.y+t.h);
+      if(inp.down&&p.onOneWay&&!onSolidHere&&!dropHitsSolid){
         p.dropT=0.24;p.coyote=0;p.jbuf=0;p.onGround=false;p.onOneWay=false;p.y+=4;
       }else{
         p.rollT=0;p.vy=-JUMPV;p.onGround=false;p.onOneWay=false;p.coyote=0;p.jbuf=0;
