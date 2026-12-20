@@ -4,7 +4,7 @@ let last=performance.now(),acc=0;
 const STEP=1/60;
 function frame(now){
   requestAnimationFrame(frame);
-  let dt=(now-last)/1000;last=now;if(dt>0.25)dt=0.25;
+  let dt=(now-last)/1000;last=now;if(!Number.isFinite(dt)||dt<0)dt=0;if(dt>0.25)dt=0.25;
   const inGame=App.screen==='game'&&App.scene;
   acc+=dt;let steps=0,localInput=null;
   const hostSim=inGame&&(Net.mode!=='online'||Net.isHost)&&App.match&&!App.paused&&!document.hidden;

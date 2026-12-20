@@ -101,6 +101,7 @@ const Render={
       ctx.restore();}},
   pickups(ctx,scene){
     for(const k of scene.pickups){
+      if(k.kind!=='health'&&!WEAPONS[k.w])continue;
       const bob=Math.sin((k.bob||0)*2.4)*3,col=k.kind==='health'?'#9dff3c':WEAPONS[k.w].c,dead=(k.kind==='weapon'&&k.ammo<=0);
       ctx.save();ctx.translate(k.x,k.y+bob);
       ctx.globalAlpha=dead?0.32:(k.life<5?(0.4+0.6*Math.abs(Math.sin(k.life*8))):1);
@@ -114,7 +115,7 @@ const Render={
         ctx.fillStyle='#9dff3c';ctx.fillRect(-3,-8,6,14);ctx.fillRect(-8,-3,16,6);}
       else{ctx.save();ctx.translate(-11,-2);this.gun(ctx,k.w,1.12);ctx.restore();}
       ctx.restore();}},
-  gun(ctx,key,s){const w=WEAPONS[key];ctx.save();ctx.scale(s,s);ctx.fillStyle='#39424f';
+  gun(ctx,key,s){const w=WEAPONS[key];if(!w)return;ctx.save();ctx.scale(s,s);ctx.fillStyle='#39424f';
     if(key==='pistol'){ctx.fillRect(0,-3,15,5);ctx.fillRect(2,1,5,8);ctx.fillStyle=w.c;ctx.fillRect(11,-3,4,2);}
     else if(key==='uzi'){ctx.fillRect(0,-4,19,7);ctx.fillRect(4,2,5,10);ctx.fillRect(-5,-3,6,5);ctx.fillStyle=w.c;ctx.fillRect(15,-3,4,2);}
     else if(key==='shotgun'){ctx.fillRect(0,-3,28,5);ctx.fillRect(6,2,10,4);ctx.fillRect(-6,-2,7,6);ctx.fillStyle=w.c;ctx.fillRect(9,2,7,3);}
@@ -133,9 +134,9 @@ const Render={
     ctx.restore();},
   players(ctx,scene,dt,opt){
     for(const p of scene.players){
-      if(!p.alive)continue;
+      if(!p.alive||!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
       const isMe=p.id===opt.myId;
-      if(isMe&&p.weapon&&p.rollT<=0)this.sightLine(ctx,scene,p);
+      if(isMe&&p.weapon&&p.rollT<=0&&Number.isFinite(p.aim))this.sightLine(ctx,scene,p);
       let a=this.anim.get(p.id);if(!a){a={t:0};this.anim.set(p.id,a);}
       const moving=Math.abs(p.vx)>24&&p.onGround;a.t+=dt*(moving?Math.abs(p.vx)/38:5);
       const x=p.x,y=p.y,f=p.facing;

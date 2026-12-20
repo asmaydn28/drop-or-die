@@ -446,7 +446,7 @@ const App={
         this.broadcastLobby();this.renderLobby();Sound.play('ui');
       }
       else if(d.t==='input'){
-        if(!allow(c,'in',90,1000))return;
+        if(!allow(c,'in',160,1000))return;
         const p=this.match&&this.match.byId(c.__pid);if(!p)return;
         const si=safeInput(d.i);if(!si)return;
         p.input=si;p.inputAt=performance.now();}
@@ -667,9 +667,10 @@ const App={
       $('selfHpBar').style.width=U.clamp(me.hp,0,100)+'%';
       $('selfHpBar').style.background=me.hp>55?'linear-gradient(90deg,#9dff3c,#4fd11a)':
         (me.hp>26?'linear-gradient(90deg,#ffb020,#ff7a18)':'linear-gradient(90deg,#ff3b30,#a01810)');
-      $('selfWpn').textContent=me.weapon?WEAPONS[me.weapon].n:'YUMRUK';
-      $('selfAmmo').textContent=me.weapon?(me.ammo+' / '+WEAPONS[me.weapon].ammo):'∞';
-      $('selfAmmo').style.color=me.weapon&&me.ammo<=0?'#ff3b30':'#ffb020';}
+      const mw=me.weapon&&WEAPONS[me.weapon]?WEAPONS[me.weapon]:null;
+      $('selfWpn').textContent=mw?mw.n:'YUMRUK';
+      $('selfAmmo').textContent=mw?(me.ammo+' / '+mw.ammo):'∞';
+      $('selfAmmo').style.color=mw&&me.ammo<=0?'#ff3b30':'#ffb020';}
     const dead=me&&!me.alive;
     $('specBar').classList.toggle('show',!!dead&&sc.phase!=='matchend');
     $('selfCard').style.display=dead?'none':'flex';
@@ -680,7 +681,7 @@ const App={
       $('specName').textContent=t?t.name:'—';$('specName').style.color=t?safeColor(t.color):'#fff';}
     let near=null;
     if(me&&me.alive){for(const k of sc.pickups){
-      if(k.kind==='weapon'&&k.ammo<=0)continue;
+      if(k.kind==='weapon'&&(k.ammo<=0||!WEAPONS[k.w]))continue;
       if(Math.hypot(k.x-me.x,k.y-(me.y-26))<58){near=k;break;}}}
     const isEmpty=!!(me&&me.alive&&me.weapon&&me.ammo<=0);
     const hint=$('hint'),key=this.touch?'AL':'E';
@@ -811,6 +812,11 @@ const App={
     const halfW=cw/(2*scale),halfH=ch/(2*scale),maxY=WH+(sc.map.pit?150:40);
     tx=(WW>halfW*2)?U.clamp(tx,halfW,WW-halfW):WW/2;
     ty=(maxY>halfH*2)?U.clamp(ty,halfH,maxY-halfH):maxY/2;
+    if(!Number.isFinite(tx))tx=WW/2;
+    if(!Number.isFinite(ty))ty=WH/2;
+    if(!Number.isFinite(view.x))view.x=tx;
+    if(!Number.isFinite(view.y))view.y=ty;
+    if(!Number.isFinite(view.scale)||view.scale<=0)view.scale=scale;
     view.x=U.lerp(view.x,tx,1-Math.pow(0.0016,dt));
     view.y=U.lerp(view.y,ty,1-Math.pow(0.0016,dt));
     view.scale=U.lerp(view.scale,scale,1-Math.pow(0.02,dt));},

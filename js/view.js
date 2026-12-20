@@ -15,7 +15,7 @@ class ClientView{
         x:WW/2,y:700,vx:0,vy:0,hp:100,aim:0,facing:1,alive:false,weapon:null,ammo:0,rollT:0,hurtT:0,punchT:0,
         onGround:true,kills:0,deaths:0,score:0,dmg:0,input:{fire:false}};this.players.push(p);}
       else{p.name=x.name;p.color=x.color;p.ci=x.ci;p.bot=x.bot;p.skin=SKINS[x.ci%SKINS.length];}});
-    this.players=this.players.filter(p=>r.some(x=>x.id===p.id));}
+    this.players=this.players.filter(p=>r.some(x=>x.id===p.id)||p.id===App.myId);}
   push(s){
     if(!s||!Array.isArray(s.p))return;
     if(s.v!==1)return;
@@ -43,18 +43,29 @@ class ClientView{
       const isMe=pb.i===App.myId,k=isMe?local:remote;
       const cur=k.b.p.find(z=>z.i===pb.i)||pb;
       const prev=k.a.p.find(z=>z.i===pb.i);
+      const cx=(typeof cur.x==='number'&&Number.isFinite(cur.x))?cur.x:p.x;
+      const cy=(typeof cur.y==='number'&&Number.isFinite(cur.y))?cur.y:p.y;
+      const cvx=U.num(cur.vx),cvy=U.num(cur.vy);
       let t=k.extra;if(isMe&&!cur.og)t=Math.min(t,0.03);
-      const bx=prev&&Math.abs(prev.x-cur.x)<400?U.lerp(prev.x,cur.x,k.al):cur.x;
-      const by=prev&&Math.abs(prev.y-cur.y)<400?U.lerp(prev.y,cur.y,k.al):cur.y;
-      p.x=bx+cur.vx*t;p.y=by+cur.vy*t+0.5*GRAV*t*t;
-      p.vx=cur.vx;p.vy=cur.vy;p.hp=cur.hp;p.aim=cur.a;p.facing=cur.f;p.alive=!!cur.al;
-      p.weapon=cur.w>=0?WKEYS[cur.w]:null;p.ammo=cur.am;p.rollT=cur.rl;p.hurtT=cur.hu;p.punchT=cur.pu;
-      p.onGround=!!cur.og;p.kills=cur.k;p.deaths=cur.d;p.score=cur.sc;p.dmg=cur.dm;}
+      const pvx=(prev&&typeof prev.x==='number'&&Number.isFinite(prev.x))?prev.x:cx;
+      const pvy=(prev&&typeof prev.y==='number'&&Number.isFinite(prev.y))?prev.y:cy;
+      const bx=prev&&Math.abs(pvx-cx)<400?U.lerp(pvx,cx,k.al):cx;
+      const by=prev&&Math.abs(pvy-cy)<400?U.lerp(pvy,cy,k.al):cy;
+      const gx=cur.og?0:(0.5*GRAV*t*t);
+      p.x=U.clamp(bx+cvx*t,PW/2,WW-PW/2);
+      p.y=by+cvy*t+gx;
+      if(!this.map.pit&&p.y>WH-4){
+        let fy=WH-70;for(const s of this.tiles){if(s.solid&&p.x+PW/2>s.x&&p.x-PW/2<s.x+s.w&&s.y<fy)fy=s.y;}
+        p.y=fy;}
+      if(p.y<-180)p.y=-180;
+      p.vx=cvx;p.vy=cvy;p.hp=U.num(cur.hp);p.aim=U.num(cur.a);p.facing=cur.f>=0?1:-1;p.alive=!!cur.al;
+      p.weapon=(typeof cur.w==='number'&&cur.w>=0&&cur.w<WKEYS.length)?WKEYS[cur.w]:null;p.ammo=p.weapon?U.num(cur.am):0;p.rollT=U.num(cur.rl);p.hurtT=U.num(cur.hu);p.punchT=U.num(cur.pu);
+      p.onGround=!!cur.og;p.kills=U.num(cur.k);p.deaths=U.num(cur.d);p.score=U.num(cur.sc);p.dmg=U.num(cur.dm);}
     const b=remote.b,ex=remote.extra;
     this.bullets=(b.b||[]).map(z=>{const ci=Math.abs(z[5]|0)%6;
-      return{x:z[0]+z[2]*ex,y:z[1]+z[3]*ex,vx:z[2],vy:z[3],
+      return{x:U.num(z[0])+U.num(z[2])*ex,y:U.num(z[1])+U.num(z[3])*ex,vx:U.num(z[2]),vy:U.num(z[3]),
         type:z[4]?'rocket':'bullet',c:(z[6]&&HEX.test(z[6]))?z[6]:PCOLORS[ci].c,ci:ci};});
-    this.pickups=this.lastK.map(z=>({id:z.i,x:z.x,y:z.y,kind:z.kd?'health':'weapon',
-      w:WKEYS[z.w>=0?z.w:0],ammo:z.am,life:9,bob:now/500}));
-    this.lastR.forEach(z=>{const br=this.barrels[z[0]];if(br){br.hp=z[1];br.alive=!!z[2];}});}
+    this.pickups=this.lastK.map(z=>({id:z.i,x:U.num(z.x),y:U.num(z.y),kind:z.kd?'health':'weapon',
+      w:(typeof z.w==='number'&&z.w>=0&&z.w<WKEYS.length)?WKEYS[z.w]:WKEYS[0],ammo:U.num(z.am),life:9,bob:now/500}));
+    this.lastR.forEach(z=>{const br=this.barrels[z[0]];if(br){br.hp=U.num(z[1]);br.alive=!!z[2];}});}
 }
