@@ -36,7 +36,10 @@ class ClientView{
   sample(){
     if(!this.snaps.length)return;
     const now=performance.now();
-    const remote=this.bracket(now-100,false),local=this.bracket(now-45,true);
+    const ping=(typeof Net!=='undefined'&&Number.isFinite(Net.ping))?Net.ping:0;
+    const remoteDelay=U.clamp(95+ping*0.45,95,220);
+    const localDelay=U.clamp(45+ping*0.25,45,130);
+    const remote=this.bracket(now-remoteDelay,false),local=this.bracket(now-localDelay,true);
     const latest=this.snaps[this.snaps.length-1];
     for(const pb of latest.p){
       const p=this.byId(pb.i);if(!p)continue;

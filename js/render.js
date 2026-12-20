@@ -55,7 +55,7 @@ const Render={
     const ox=p.x,oy=p.y-AIM_Y,maxL=Math.min(w.range*0.95,380);
     const solids=scene.solids||scene.map.tiles.filter(t=>t.solid);
     let endX=ox+Math.cos(p.aim)*maxL,endY=oy+Math.sin(p.aim)*maxL;
-    const steps=24;
+    const steps=App.settings.fx==='high'?24:14;
     for(let i=1;i<=steps;i++){
       const d=maxL*i/steps,nx=ox+Math.cos(p.aim)*d,ny=oy+Math.sin(p.aim)*d;
       let hit=false;
@@ -74,9 +74,10 @@ const Render={
         g.addColorStop(0,'#2b3444');g.addColorStop(0.12,'#1b2331');g.addColorStop(1,'#0e131c');
         ctx.fillStyle=g;ctx.fillRect(t.x,t.y,t.w,t.h);
         ctx.fillStyle=th.accent;ctx.globalAlpha=0.88;ctx.fillRect(t.x,t.y,t.w,3.5);ctx.globalAlpha=1;
-        ctx.strokeStyle='rgba(255,255,255,.05)';ctx.lineWidth=1;
-        for(let x=t.x+18;x<t.x+t.w;x+=36){ctx.beginPath();ctx.moveTo(x,t.y+6);ctx.lineTo(x,t.y+t.h);ctx.stroke();}
-        for(let y=t.y+24;y<t.y+t.h;y+=28){ctx.beginPath();ctx.moveTo(t.x,y);ctx.lineTo(t.x+t.w,y);ctx.stroke();}
+        if(App.settings.fx==='high'){
+          ctx.strokeStyle='rgba(255,255,255,.05)';ctx.lineWidth=1;
+          for(let x=t.x+18;x<t.x+t.w;x+=36){ctx.beginPath();ctx.moveTo(x,t.y+6);ctx.lineTo(x,t.y+t.h);ctx.stroke();}
+          for(let y=t.y+24;y<t.y+t.h;y+=28){ctx.beginPath();ctx.moveTo(t.x,y);ctx.lineTo(t.x+t.w,y);ctx.stroke();}}
       }else{
         ctx.fillStyle='#141b26';ctx.fillRect(t.x,t.y+4,t.w,t.h-4);
         ctx.fillStyle='#2a3444';ctx.fillRect(t.x,t.y,t.w,5);
@@ -105,7 +106,7 @@ const Render={
       const bob=Math.sin((k.bob||0)*2.4)*3,col=k.kind==='health'?'#9dff3c':WEAPONS[k.w].c,dead=(k.kind==='weapon'&&k.ammo<=0);
       ctx.save();ctx.translate(k.x,k.y+bob);
       ctx.globalAlpha=dead?0.32:(k.life<5?(0.4+0.6*Math.abs(Math.sin(k.life*8))):1);
-      if(!dead&&App.settings.fx==='high'){ctx.save();ctx.globalCompositeOperation='lighter';
+      if(!dead&&App.settings.fx==='high'&&!COARSE){ctx.save();ctx.globalCompositeOperation='lighter';
         const g=ctx.createRadialGradient(0,0,2,0,0,38);g.addColorStop(0,col+'99');g.addColorStop(1,'transparent');
         ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,38,0,7);ctx.fill();ctx.restore();}
       ctx.strokeStyle=col;ctx.lineWidth=2.2;ctx.globalAlpha*=0.95;
@@ -142,7 +143,7 @@ const Render={
       const x=p.x,y=p.y,f=p.facing;
       ctx.save();
       ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(x,y+1,15,5,0,0,7);ctx.fill();
-      if(App.settings.fx==='high'){ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=0.3;
+      if(App.settings.fx==='high'&&!COARSE){ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=0.3;
         const gg=ctx.createRadialGradient(x,y-22,2,x,y-22,42);gg.addColorStop(0,p.color);gg.addColorStop(1,'transparent');
         ctx.fillStyle=gg;ctx.beginPath();ctx.arc(x,y-22,42,0,7);ctx.fill();ctx.restore();}
       ctx.translate(x,y);

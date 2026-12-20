@@ -8,7 +8,11 @@ const App={
   _stall:false,_migrating:false,_reconnecting:false,_lobbyAt:0,_lobbyWarned:false,_booted:false,
   gameView:{x:WW/2,y:WH/2,scale:0.7},attView:{x:WW/2,y:WH/2,scale:0.55},attAcc:0,
   lastPhase:'',inputAcc:0,snapAcc:0,pingAcc:0,hudAcc:0,hpingAcc:0,
-  dpr(){return Math.min(window.devicePixelRatio||1,COARSE?1.75:2);},
+  dpr(){const raw=window.devicePixelRatio||1;
+    if(!COARSE)return Math.min(raw,2);
+    const lowMem=(navigator.deviceMemory||8)<=4;
+    const cap=(this.settings&&this.settings.fx==='low')||lowMem?1.25:1.5;
+    return Math.min(raw,cap);},
   init(){
     if(this._booted)return;this._booted=true;
     this.settings=safeSettings(Object.assign({wins:3,roundTime:90,maxPlayers:6,botCount:3,botLevel:'normal',
@@ -36,7 +40,9 @@ const App={
           Net.send({t:'input',i:{mx:0,fire:false,jump:false,punch:false,pick:false,roll:false,down:false,aim:0,ax:0,ay:0,aimMode:'auto'}});
         Input.release();this.startBg();
       }else{this.stopBg();Sound.resume();if(this.screen==='game')this.acquireWake();}});
-    window.addEventListener('beforeunload',()=>{if(Net.alive){if(Net.isHost)Net.send({t:'closed'});else Net.send({t:'leave'});}});
+    const onExit=()=>{Input.release();if(Net.alive){if(Net.isHost)Net.send({t:'closed'});else Net.send({t:'leave'});}};
+    window.addEventListener('beforeunload',onExit);
+    window.addEventListener('pagehide',onExit);
     window.addEventListener('error',e=>this.reportError(e&&e.message));
     window.addEventListener('unhandledrejection',e=>this.reportError(e&&e.reason&&e.reason.message));
     this.startAttract();
@@ -209,7 +215,7 @@ const App={
     $('scGame').classList.toggle('playing',name==='game');
     Sound.setIntensity(name==='game'?1:0);
     if(name==='game'){this.acquireWake();}
-    else{this.paused=false;$('pauseOverlay').classList.remove('show');this.stopBg();this.releaseWake();}
+    else{Input.release();this.paused=false;$('pauseOverlay').classList.remove('show');this.stopBg();this.releaseWake();}
     if(name==='lobby'){this._lobbyAt=performance.now();this._lobbyWarned=false;}
     this.resize();},
   startAttract(){
@@ -642,7 +648,7 @@ const App={
     let i=alive.findIndex(p=>p.id===this.specTarget);
     i=(i+dir+alive.length)%alive.length;this.specTarget=alive[i].id;Sound.play('ui');},
   togglePause(){if(this.screen!=='game')return;
-    this.paused=!this.paused;$('pauseOverlay').classList.toggle('show',this.paused);
+    this.paused=!this.paused;if(this.paused)Input.release();$('pauseOverlay').classList.toggle('show',this.paused);
     $('pauseNote').textContent=Net.mode==='online'?'Çevrimiçi maç menü açıkken de devam eder.':'Maç duraklatıldı.';
     this.syncSettingsUI();this.syncVol();Sound.play('ui');},
   syncHud(){

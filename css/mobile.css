@@ -1,20 +1,38 @@
 /* DROP OR DIE — mobil ve yatay ekran (landscape) katmanı */
-:root{--vvh:100vh;--vvt:0px;--vvw:100vw}
+:root{
+  --vvh:100vh;--vvt:0px;--vvw:100vw;
+  /* Her telefon ve tablete otomatik ölçeklenen dokunmatik kontrol boyutları (iPhone SE → 11 → 13 → Pro Max → Android → iPad) */
+  --stick:clamp(100px,min(29.5vh,16vw),146px);
+  --knob:calc(var(--stick) * 0.44);
+  --btn-jump:calc(var(--stick) * 0.62);
+  --btn-act:calc(var(--stick) * 0.46);
+  --btn-pick:calc(var(--stick) * 0.43);
+}
 html,body{height:100%;height:100dvh}
 /* Görünür alan: iOS adres çubuğu düzeltmesi + stage'e AÇIK yükseklik */
 #topbar{top:var(--vvt)!important}
 #stage{top:calc(var(--vvt) + var(--topH) + var(--sat))!important;
   height:calc(var(--vvh) - var(--topH) - var(--sat))!important;bottom:auto!important}
+/* Oyun sırasında arka plan animasyonlarını tamamen durdur (iOS/Android GPU ve pil tasarrufu) */
+body[data-screen="game"] #bgfx{display:none!important}
+body[data-screen="game"] .bg-aurora,
+body[data-screen="game"] .bg-grain{animation:none!important}
+/* Düşük efekt veya dokunmatikte pahalı backdrop blur efektlerini kapat (takılmayı azaltır) */
+body[data-fx="low"] #topbar,
+body[data-fx="low"] .panel,
+body[data-fx="low"] .ov,
+body[data-fx="low"] .modal{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 /* Dokunmatikte oyun sırasında: üst bar gizli, sahne tam görünür alan */
 body[data-touch="1"][data-screen="game"] #topbar{display:none!important}
 body[data-touch="1"][data-screen="game"] #stage{top:var(--vvt)!important;height:var(--vvh)!important}
-body[data-touch="1"][data-screen="game"] #scGame{height:100%!important;user-select:none!important;-webkit-user-select:none!important;touch-action:none!important}
-#touchLayer,#game,.tstick,.tbtn{user-select:none!important;-webkit-user-select:none!important;touch-action:none!important}
-/* Dokunmatik kontrol aktif & pick vurgulama */
-.tstick{opacity:.76;transition:opacity .12s,border-color .12s}
-.tstick.active{opacity:1;border-color:rgba(255,176,32,.65)}
-.tstick.aim.active{border-color:rgba(34,224,255,.85)}
-.tbtn{opacity:.80}
+body[data-touch="1"][data-screen="game"] #scGame{height:100%!important;user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important;touch-action:none!important}
+#touchLayer,#game,.tstick,.tbtn{user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important;touch-action:none!important}
+/* Dokunmatik kontrol aktif & pick vurgulama — sıfır sürükleme gecikmesi */
+.tstick{opacity:.78;transition:opacity .12s,border-color .12s;will-change:opacity}
+.tstick .knob{transition:none!important;will-change:transform}
+.tstick.active{opacity:1;border-color:rgba(255,176,32,.72)}
+.tstick.aim.active{border-color:rgba(34,224,255,.9)}
+.tbtn{opacity:.82;will-change:transform}
 .tbtn.press{opacity:1}
 .tbtn.pick.lit{opacity:1;border-color:var(--amber);box-shadow:0 0 18px -2px rgba(255,176,32,.85);animation:pulse .9s infinite}
 /* ---- Mobil HUD: temiz, çakışmayan bölgeler ---- */
@@ -35,7 +53,7 @@ body[data-touch="1"] .pchip .sc{font-size:12px!important}
 body[data-touch="1"] #selfCard{left:50%!important;right:auto!important;top:auto!important;
   bottom:calc(8px + var(--sab))!important;transform:translateX(-50%)!important;padding:5px 10px!important;gap:8px!important;
   background:rgba(9,13,20,.76)!important}
-body[data-touch="1"] #selfCard .hpwrap{width:78px!important}
+body[data-touch="1"] #selfCard .hpwrap{width:76px!important}
 body[data-touch="1"] #selfCard .hpnum{font-size:15px!important}
 body[data-touch="1"] #selfCard .wp{min-width:56px!important;padding-left:8px!important}
 body[data-touch="1"] #selfCard .wpn{font-size:9px!important}
@@ -49,19 +67,42 @@ body[data-touch="1"][data-screen="game"] .toast{padding:7px 12px!important;font-
 body[data-touch="1"] #killfeed{top:calc(76px + var(--sat))!important;bottom:auto!important;
   right:calc(10px + var(--sar))!important;left:auto!important;align-items:flex-end!important;max-width:42vw!important;gap:4px!important}
 body[data-touch="1"] .kf{font-size:10px!important;padding:3px 7px!important}
-/* Varsayılan dokunmatik yerleşim (tablet / geniş ekran): ergonomik çift el, çakışmasız */
-body[data-touch="1"] .tstick{width:112px!important;height:112px!important}
-body[data-touch="1"] .tstick .knob{width:48px!important;height:48px!important}
-body[data-touch="1"] .tstick.left{left:calc(16px + var(--sal))!important;bottom:calc(18px + var(--sab))!important}
-body[data-touch="1"] .tstick.aim{right:calc(16px + var(--sar))!important;bottom:calc(18px + var(--sab))!important}
-body[data-touch="1"] .tbtn.roll{left:calc(22px + var(--sal))!important;right:auto!important;bottom:calc(144px + var(--sab))!important;width:54px!important;height:54px!important;font-size:10px!important}
-body[data-touch="1"] .tbtn.jump{right:calc(140px + var(--sar))!important;bottom:calc(20px + var(--sab))!important;width:72px!important;height:72px!important;font-size:12px!important}
-body[data-touch="1"] .tbtn.punch{right:calc(146px + var(--sar))!important;bottom:calc(102px + var(--sab))!important;width:54px!important;height:54px!important;font-size:10px!important}
-body[data-touch="1"] .tbtn.pick{right:calc(84px + var(--sar))!important;bottom:calc(146px + var(--sab))!important;width:52px!important;height:52px!important;font-size:10px!important}
+/* Otomatik ölçeklenen dokunmatik kontroller — tüm telefon/tablet ekran boyutları */
+body[data-touch="1"] .tstick{width:var(--stick)!important;height:var(--stick)!important}
+body[data-touch="1"] .tstick .knob{width:var(--knob)!important;height:var(--knob)!important}
+body[data-touch="1"] .tstick.left{left:calc(14px + var(--sal))!important;bottom:calc(14px + var(--sab))!important}
+body[data-touch="1"] .tstick.aim{right:calc(14px + var(--sar))!important;bottom:calc(14px + var(--sab))!important}
+body[data-touch="1"] .tbtn.roll{
+  left:calc(20px + var(--sal))!important;right:auto!important;
+  bottom:calc(var(--stick) + 26px + var(--sab))!important;
+  width:var(--btn-act)!important;height:var(--btn-act)!important;
+  font-size:clamp(9px,2.4vh,11px)!important}
+body[data-touch="1"] .tbtn.jump{
+  right:calc(var(--stick) + 26px + var(--sar))!important;
+  bottom:calc(16px + var(--sab))!important;
+  width:var(--btn-jump)!important;height:var(--btn-jump)!important;
+  font-size:clamp(10px,2.8vh,13px)!important}
+body[data-touch="1"] .tbtn.punch{
+  right:calc(var(--stick) + 32px + var(--sar))!important;
+  bottom:calc(var(--btn-jump) + 26px + var(--sab))!important;
+  width:var(--btn-act)!important;height:var(--btn-act)!important;
+  font-size:clamp(9px,2.4vh,11px)!important}
+body[data-touch="1"] .tbtn.pick{
+  right:calc(var(--stick) * 0.66 + var(--sar))!important;
+  bottom:calc(var(--stick) + 24px + var(--sab))!important;
+  width:var(--btn-pick)!important;height:var(--btn-pick)!important;
+  font-size:clamp(9px,2.3vh,11px)!important}
 @media (max-width:760px){ body[data-touch="1"] #hudPing{display:none!important} }
-/* Yatay telefon (landscape): tüm modern telefonlar için rahat, çakışmasız kontroller ve kompakt menü */
+/* Yatay telefon (landscape): tüm modern telefonlar için rahat, çakışmasız menü & büyük kontroller */
 @media (max-height:520px) and (orientation:landscape){
-  :root{--topH:44px}
+  :root{
+    --topH:44px;
+    --stick:clamp(106px,min(31.5vh,16.5vw),136px);
+    --knob:calc(var(--stick) * 0.44);
+    --btn-jump:calc(var(--stick) * 0.60);
+    --btn-act:calc(var(--stick) * 0.44);
+    --btn-pick:calc(var(--stick) * 0.42);
+  }
   #topbar{padding-left:calc(10px + var(--sal));padding-right:calc(10px + var(--sar))}
   .mark{width:26px;height:26px}
   .w2{font-size:17px}
@@ -80,17 +121,7 @@ body[data-touch="1"] .tbtn.pick{right:calc(84px + var(--sar))!important;bottom:c
   .results{max-height:38vh;margin:10px 0}
   .bigtxt{font-size:clamp(28px,6vw,50px)!important}
   .cdnum{font-size:54px!important}
-  body[data-touch="1"] .tstick{width:100px!important;height:100px!important}
-  body[data-touch="1"] .tstick .knob{width:44px!important;height:44px!important}
   body[data-touch="1"] .tstick .cap{display:none!important}
-  body[data-touch="1"] .tstick.left{left:calc(14px + var(--sal))!important;bottom:calc(12px + var(--sab))!important}
-  body[data-touch="1"] .tstick.aim{right:calc(14px + var(--sar))!important;bottom:calc(12px + var(--sab))!important}
-  /* Sol el: hareket + üstünde TAKLA */
-  body[data-touch="1"] .tbtn.roll{left:calc(20px + var(--sal))!important;right:auto!important;bottom:calc(124px + var(--sab))!important;width:48px!important;height:48px!important;font-size:9.5px!important}
-  /* Sağ el: nişan/ateş + yanında büyük ZIPLA, üstünde YUMRUK ve AL (aim stick üst yolu açık!) */
-  body[data-touch="1"] .tbtn.jump{right:calc(124px + var(--sar))!important;bottom:calc(14px + var(--sab))!important;width:64px!important;height:64px!important;font-size:11px!important}
-  body[data-touch="1"] .tbtn.punch{right:calc(130px + var(--sar))!important;bottom:calc(88px + var(--sab))!important;width:48px!important;height:48px!important;font-size:9.5px!important}
-  body[data-touch="1"] .tbtn.pick{right:calc(74px + var(--sar))!important;bottom:calc(124px + var(--sab))!important;width:46px!important;height:46px!important;font-size:9.5px!important}
   body[data-touch="1"] #selfCard{bottom:calc(6px + var(--sab))!important;padding:4px 8px!important;gap:7px!important}
   body[data-touch="1"] #selfCard .hpwrap{width:68px!important}
   body[data-touch="1"] #selfCard .hpnum{font-size:13px!important}
@@ -100,12 +131,29 @@ body[data-touch="1"] .tbtn.pick{right:calc(84px + var(--sar))!important;bottom:c
   body[data-touch="1"] #hint,body[data-touch="1"] #specBar{top:calc(68px + var(--sat))!important}
   body[data-touch="1"] #hudPing{display:none!important}
 }
-/* Küçük ekran yüksekliği (< 375px yatay) ek güvenlik */
-@media (max-height:375px) and (orientation:landscape){
-  body[data-touch="1"] .tstick{width:88px!important;height:88px!important}
-  body[data-touch="1"] .tstick .knob{width:38px!important;height:38px!important}
-  body[data-touch="1"] .tbtn.roll{bottom:calc(108px + var(--sab))!important;width:42px!important;height:42px!important;font-size:8.5px!important}
-  body[data-touch="1"] .tbtn.jump{right:calc(110px + var(--sar))!important;bottom:calc(12px + var(--sab))!important;width:56px!important;height:56px!important;font-size:10px!important}
-  body[data-touch="1"] .tbtn.punch{right:calc(114px + var(--sar))!important;bottom:calc(76px + var(--sab))!important;width:42px!important;height:42px!important;font-size:8.5px!important}
-  body[data-touch="1"] .tbtn.pick{right:calc(66px + var(--sar))!important;bottom:calc(108px + var(--sab))!important;width:40px!important;height:40px!important;font-size:8.5px!important}
+/* Çok kısa yatay ekranlar (ör. iPhone SE 375px / Safari çubuklu ~340px) */
+@media (max-height:365px) and (orientation:landscape){
+  :root{
+    --stick:clamp(92px,min(31vh,16vw),108px);
+    --knob:calc(var(--stick) * 0.44);
+    --btn-jump:calc(var(--stick) * 0.58);
+    --btn-act:calc(var(--stick) * 0.44);
+    --btn-pick:calc(var(--stick) * 0.41);
+  }
+  body[data-touch="1"] .tstick.left{bottom:calc(10px + var(--sab))!important}
+  body[data-touch="1"] .tstick.aim{bottom:calc(10px + var(--sab))!important}
+  body[data-touch="1"] .tbtn.roll{bottom:calc(var(--stick) + 18px + var(--sab))!important}
+  body[data-touch="1"] .tbtn.jump{bottom:calc(12px + var(--sab))!important}
+  body[data-touch="1"] .tbtn.punch{bottom:calc(var(--btn-jump) + 20px + var(--sab))!important}
+  body[data-touch="1"] .tbtn.pick{bottom:calc(var(--stick) + 18px + var(--sab))!important}
+}
+/* Büyük ekran / Pro Max / geniş yatay telefonlar (≥ 410px yükseklik) — daha rahat büyük analog & tuşlar */
+@media (min-height:410px) and (max-height:520px) and (orientation:landscape){
+  :root{
+    --stick:clamp(122px,min(31.5vh,16vw),138px);
+    --knob:calc(var(--stick) * 0.44);
+    --btn-jump:calc(var(--stick) * 0.60);
+    --btn-act:calc(var(--stick) * 0.45);
+    --btn-pick:calc(var(--stick) * 0.42);
+  }
 }

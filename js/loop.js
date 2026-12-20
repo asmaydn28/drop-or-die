@@ -12,12 +12,13 @@ function frame(now){
   const attStep=COARSE?1/30:STEP;
   App.attAcc+=dt;
   const attDue=App.attAcc>=attStep;
-  while(acc>=STEP&&steps<5){
+  const maxSteps=COARSE?3:5;
+  while(acc>=STEP&&steps<maxSteps){
     if(hostSim){App.match.setInput(App.myId,localInput);App.match.step(STEP);}
     if(!inGame&&App.attract&&!document.hidden&&attDue)App.attract.step(attStep);
     acc-=STEP;steps++;}
   if(attDue)App.attAcc=0;
-  if(acc>STEP*5)acc=0;
+  if(acc>STEP*maxSteps)acc=0;
   if(hostSim)Input.clearEdges();
   if(inGame&&Net.mode==='online'&&!Net.isHost){
     App.inputAcc+=dt;

@@ -2,17 +2,18 @@
 /* ============================ EFEKT ============================ */
 class FXSys{
   constructor(){this.p=[];this.t=[];this.rings=[];this.corpses=[];this.shake=0;this.flash=0;}
-  add(o){if(this.p.length>460)this.p.splice(0,40);this.p.push(o);}
-  burst(x,y,n,col,spd,life,type,grav){const q=App.settings.fx==='high'?n:Math.ceil(n*0.45);
+  add(o){const cap=COARSE||App.settings.fx==='low'?150:420;
+    if(this.p.length>cap)this.p.splice(0,this.p.length-cap+20);this.p.push(o);}
+  burst(x,y,n,col,spd,life,type,grav){const q=App.settings.fx==='high'?n:Math.ceil(n*0.4);
     for(let i=0;i<q;i++){const a=U.rand(0,Math.PI*2),s=U.rand(spd*0.3,spd);
       this.add({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:U.rand(life*0.5,life),max:life,c:col,
         r:U.rand(1.4,3.4),type:type||'spark',g:grav===undefined?900:grav,drag:0.94});}}
-  smoke(x,y,n,col){const q=App.settings.fx==='high'?n:Math.ceil(n*0.4);
+  smoke(x,y,n,col){const q=App.settings.fx==='high'?n:Math.ceil(n*0.35);
     for(let i=0;i<q;i++)this.add({x:x+U.rand(-6,6),y:y+U.rand(-6,6),vx:U.rand(-40,40),vy:U.rand(-70,-20),
-      life:U.rand(0.5,1.2),max:1.2,c:col||'#6b7280',r:U.rand(5,13),type:'smoke',g:-30,drag:0.96});}
-  text(x,y,txt,col,size){if(this.t.length>40)this.t.shift();this.t.push({x:x,y:y,vy:-58,life:0.85,txt:txt,c:col,s:size||16});}
-  ring(x,y,max,col,life){if(this.rings.length>40)this.rings.shift();this.rings.push({x:x,y:y,r:6,max:max,life:life||0.42,ml:life||0.42,c:col});}
-  corpse(p,vx,vy){if(this.corpses.length>10)this.corpses.shift();
+      life:U.rand(0.45,1.0),max:1.0,c:col||'#6b7280',r:U.rand(5,12),type:'smoke',g:-30,drag:0.96});}
+  text(x,y,txt,col,size){const cap=COARSE?18:36;if(this.t.length>cap)this.t.shift();this.t.push({x:x,y:y,vy:-58,life:0.85,txt:txt,c:col,s:size||16});}
+  ring(x,y,max,col,life){const cap=COARSE?14:36;if(this.rings.length>cap)this.rings.shift();this.rings.push({x:x,y:y,r:6,max:max,life:life||0.42,ml:life||0.42,c:col});}
+  corpse(p,vx,vy){const cap=COARSE?5:10;if(this.corpses.length>cap)this.corpses.shift();
     this.corpses.push({x:p.x,y:p.y-22,vx:vx,vy:vy,rot:0,vr:U.rand(-7,7),c:p.color,skin:p.skin,life:7,ground:false});}
   update(dt,tiles){
     for(let i=this.p.length-1;i>=0;i--){const a=this.p[i];a.life-=dt;
