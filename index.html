@@ -401,6 +401,92 @@ body[data-touch="1"] #killfeed{top:auto;bottom:calc(252px + var(--sab));max-widt
   body[data-touch="1"] #killfeed{bottom:calc(200px + var(--sab))}
 }
 </style>
+<!-- ===================== MOBİL EKRAN YAMASI v1.3 ===================== -->
+<!-- Bunu index.html içinde </head> satırından HEMEN ÖNCE yapıştır. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DROP OR DIE">
+<style id="mobileFix">
+:root{--vvh:100vh;--vvt:0px;--vvw:100vw}
+#topbar{top:var(--vvt)!important}
+#stage{top:calc(var(--vvt) + var(--topH) + var(--sat))!important;height:auto!important;bottom:auto!important}
+body[data-touch="1"][data-screen="game"] #topbar{display:none!important}
+body[data-touch="1"][data-screen="game"] #stage{top:var(--vvt)!important;height:var(--vvh)!important}
+body[data-touch="1"][data-screen="game"] #scGame{height:100%!important}
+body[data-touch="1"] .hudtop{padding:calc(5px + var(--sat)) calc(8px + var(--sar)) 5px calc(8px + var(--sal))!important;align-items:center!important}
+body[data-touch="1"] .hudleft{gap:6px!important}
+body[data-touch="1"] .roundpill{font-size:9.5px!important;padding:5px 8px!important}
+body[data-touch="1"] .timer{font-size:17px!important;min-width:50px!important;padding:2px 8px!important;position:absolute!important;left:50%!important;top:calc(5px + var(--sat))!important;transform:translateX(-50%)!important}
+body[data-touch="1"] .hudbtn{width:31px!important;height:31px!important;font-size:13px!important}
+body[data-touch="1"] .chipsrow{top:calc(42px + var(--sat))!important;left:calc(8px + var(--sal))!important;right:calc(8px + var(--sar))!important;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;gap:5px!important;padding-bottom:2px!important;scrollbar-width:none!important}
+body[data-touch="1"] .chipsrow::-webkit-scrollbar{display:none!important}
+body[data-touch="1"] .pchip{flex:0 0 auto!important;min-width:92px!important;padding:3px 6px 3px 5px!important}
+body[data-touch="1"] .pchip .n{max-width:54px!important;font-size:10px!important}
+body[data-touch="1"] .pchip .sc{font-size:12px!important}
+body[data-touch="1"] #selfCard{left:50%!important;right:auto!important;top:auto!important;bottom:calc(8px + var(--sab))!important;transform:translateX(-50%)!important;padding:5px 10px!important;gap:8px!important}
+body[data-touch="1"] #selfCard .hpwrap{width:80px!important}
+body[data-touch="1"] #selfCard .hpnum{font-size:15px!important}
+body[data-touch="1"] #selfCard .wp{min-width:56px!important;padding-left:8px!important}
+body[data-touch="1"] #selfCard .wpn{font-size:9px!important}
+body[data-touch="1"] #selfCard .ammo{font-size:13px!important}
+body[data-touch="1"] #hint{top:calc(78px + var(--sat))!important;bottom:auto!important;font-size:11px!important;padding:6px 11px!important}
+body[data-touch="1"] #specBar{top:calc(78px + var(--sat))!important;bottom:auto!important;padding:6px 11px!important}
+body[data-touch="1"] #killfeed{top:calc(80px + var(--sat))!important;bottom:auto!important;left:calc(8px + var(--sal))!important;right:auto!important;align-items:flex-start!important;max-width:44vw!important}
+body[data-touch="1"] .tstick{width:116px!important;height:116px!important}
+body[data-touch="1"] .tstick .knob{width:50px!important;height:50px!important}
+body[data-touch="1"] .tstick.left{left:calc(14px + var(--sal))!important;bottom:calc(16px + var(--sab))!important}
+body[data-touch="1"] .tstick.aim{right:calc(14px + var(--sar))!important;bottom:calc(16px + var(--sab))!important}
+body[data-touch="1"] .tbtn.jump{right:calc(140px + var(--sar))!important;bottom:calc(20px + var(--sab))!important;width:70px!important;height:70px!important;font-size:12px!important}
+body[data-touch="1"] .tbtn.punch{right:calc(150px + var(--sar))!important;bottom:calc(100px + var(--sab))!important;width:54px!important;height:54px!important}
+body[data-touch="1"] .tbtn.pick{right:calc(84px + var(--sar))!important;bottom:calc(140px + var(--sab))!important;width:50px!important;height:50px!important}
+body[data-touch="1"] .tbtn.roll{right:calc(20px + var(--sar))!important;bottom:calc(140px + var(--sab))!important;width:50px!important;height:50px!important}
+@media (max-width:760px){ body[data-touch="1"] #hudPing{display:none!important} }
+@media (max-height:430px){
+  body[data-touch="1"] .tstick{width:100px!important;height:100px!important}
+  body[data-touch="1"] .tstick .knob{width:44px!important;height:44px!important}
+  body[data-touch="1"] .tbtn.jump{width:60px!important;height:60px!important;right:calc(122px + var(--sar))!important}
+  body[data-touch="1"] .tbtn.punch{width:46px!important;height:46px!important;right:calc(130px + var(--sar))!important;bottom:calc(88px + var(--sab))!important}
+  body[data-touch="1"] .tbtn.pick,body[data-touch="1"] .tbtn.roll{width:44px!important;height:44px!important;bottom:calc(120px + var(--sab))!important}
+}
+</style>
+<script>
+(function(){
+  var root=document.documentElement;
+  function viz(){
+    var vv=window.visualViewport;
+    var h=vv?vv.height:window.innerHeight;
+    var t=vv?vv.offsetTop:0;
+    var w=vv?vv.width:window.innerWidth;
+    root.style.setProperty('--vvh',h+'px');
+    root.style.setProperty('--vvt',t+'px');
+    root.style.setProperty('--vvw',w+'px');
+    window.dispatchEvent(new Event('resize'));
+  }
+  if(window.visualViewport){
+    visualViewport.addEventListener('resize',viz);
+    visualViewport.addEventListener('scroll',viz);
+  }
+  window.addEventListener('resize',viz);
+  window.addEventListener('orientationchange',function(){setTimeout(viz,250);});
+  viz();
+  try{
+    var icon="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23080b11'/%3E%3Cpath d='M20 4 34 12v16L20 36 6 28V12z' fill='none' stroke='%23ffb020' stroke-width='2.5'/%3E%3Cpath d='M13 24c0-6 3-9 7-9s7 2 7 7-3 8-7 8-7-2-7-6z' fill='%23ff7a18'/%3E%3C/svg%3E";
+    var man={name:"DROP OR DIE",short_name:"DROP OR DIE",display:"standalone",orientation:"landscape",background_color:"#080b11",theme_color:"#080b11",start_url:".",icons:[{src:icon,sizes:"any",type:"image/svg+xml",purpose:"any"}]};
+    var blob=new Blob([JSON.stringify(man)],{type:'application/manifest+json'});
+    var l=document.createElement('link');l.rel='manifest';l.href=URL.createObjectURL(blob);document.head.appendChild(l);
+  }catch(e){}
+  window.addEventListener('load',function(){
+    setTimeout(function(){
+      var iOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+      var b=document.getElementById('btnFull');
+      if(b&&iOS){ b.onclick=function(){ if(window.toast) toast('iPhone tam ekran: paylaş (□↑) → "Ana Ekrana Ekle", sonra ana ekran simgesinden aç.','info',6500); }; }
+      viz();
+    },400);
+  });
+})();
+</script>
+<!-- =================== /MOBİL EKRAN YAMASI =================== -->
 </head>
 <body data-screen="home" data-touch="0" data-fx="high">
 
