@@ -1,4 +1,4 @@
-<!-- index.html · DROP OR DIE v1.2 — 35 maddelik denetim listesinin düzeltilmiş sürümü -->
+<!-- index.html · DROP OR DIE v1.4 — mobil ekran düzeltmesi (stage yüksekliği + resize döngüsü) -->
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -10,6 +10,10 @@
 <meta property="og:description" content="Takma adını yaz, arenaya atla. 2-6 oyuncu, oda kodu ile arkadaşlarını çağır. PC ve telefon birlikte oynar." />
 <meta property="og:type" content="website" />
 <meta name="twitter:card" content="summary" />
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DROP OR DIE">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 2 36 11v18L20 38 4 29V11z' fill='%23080b11' stroke='%23ffb020' stroke-width='2.5'/%3E%3Cpath d='M13 24c0-6 3-9 7-9s7 2 7 7-3 8-7 8-7-2-7-6z' fill='%23ff7a18'/%3E%3C/svg%3E" />
 <title>DROP OR DIE — 2D Online Arena</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/chakra-petch/600.css">
@@ -41,7 +45,6 @@ button,input,select{font-family:inherit;color:inherit}
 button{cursor:pointer;border:none;background:none}
 h1,h2,h3{font-family:var(--disp);margin:0;letter-spacing:.02em}
 .hz{height:6px;background:repeating-linear-gradient(115deg,var(--amber) 0 14px,#0d121b 14px 28px);opacity:.85;border-radius:3px}
-
 #bgfx{position:fixed;inset:0;z-index:0;background:#05070c}
 #attract{position:absolute;inset:0;width:100%;height:100%;display:block}
 .bg-scrim{position:absolute;inset:0;background:
@@ -62,7 +65,6 @@ body[data-fx="low"] .bg-aurora{filter:blur(10px);animation-duration:40s}
 .bg-scan{position:absolute;inset:0;pointer-events:none;opacity:.16;background:repeating-linear-gradient(180deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px)}
 body[data-screen="game"] #bgfx{opacity:0;pointer-events:none;transition:opacity .4s}
 body[data-fx="low"] .bg-grain,body[data-fx="low"] .bg-scan{display:none}
-
 #topbar{position:fixed;top:0;left:0;right:0;height:calc(var(--topH) + var(--sat));z-index:40;display:flex;align-items:center;
   justify-content:space-between;gap:10px;padding:var(--sat) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
   background:linear-gradient(180deg,rgba(8,11,17,.96),rgba(8,11,17,.72));border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}
@@ -89,7 +91,6 @@ body[data-fx="low"] .bg-grain,body[data-fx="low"] .bg-scan{display:none}
 .icon-btn:hover{color:var(--text);border-color:var(--amber);transform:translateY(-1px);box-shadow:0 6px 18px -8px var(--orange)}
 .icon-btn.on{color:var(--acid);border-color:rgba(157,255,60,.45)}
 .icon-btn svg{width:16px;height:16px}
-
 #stage{position:fixed;top:calc(var(--topH) + var(--sat));left:0;right:0;bottom:0;z-index:10}
 .screen{position:absolute;inset:0;opacity:0;visibility:hidden;transform:translateY(14px);
   transition:opacity .35s ease,transform .35s ease,visibility .35s;overflow-y:auto;overflow-x:hidden}
@@ -203,7 +204,6 @@ kbd{font-family:var(--disp);font-size:11px;background:linear-gradient(180deg,#22
   font-size:10.5px;letter-spacing:.12em;color:var(--muted);transition:.15s;white-space:nowrap}
 .mini:hover{color:var(--cyan);border-color:var(--cyan)}
 .mini.ok{color:var(--acid);border-color:rgba(157,255,60,.5)}
-
 .lobby-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr);gap:20px;align-items:start}
 .codebar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .codebox{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:13px;border:1px dashed rgba(255,176,32,.5);background:rgba(255,176,32,.06)}
@@ -233,7 +233,6 @@ kbd{font-family:var(--disp);font-size:11px;background:linear-gradient(180deg,#22
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--acid));transition:width .3s linear}
 .waitline{display:flex;align-items:center;gap:9px;justify-content:center;color:var(--dim);font-size:12px;margin-top:10px}
 .spin{width:13px;height:13px;border-radius:50%;border:2px solid #2b3648;border-top-color:var(--cyan);animation:spin .9s linear infinite;flex:none}
-
 #game{position:absolute;inset:0;width:100%;height:100%;display:block;background:#05070c}
 #scGame.playing #game{cursor:none}
 #hud{position:absolute;inset:0;pointer-events:none;font-family:var(--disp)}
@@ -305,7 +304,6 @@ kbd{font-family:var(--disp);font-size:11px;background:linear-gradient(180deg,#22
 .pausebox{max-width:400px}
 .pausebox .btn{margin-top:10px}
 .pausebox .volrow{margin-top:8px}
-
 #touchLayer{position:absolute;inset:0;z-index:15;pointer-events:none;display:none}
 body[data-touch="1"] #scGame.playing #touchLayer{display:block}
 .tstick{position:absolute;width:132px;height:132px;border-radius:50%;pointer-events:auto;touch-action:none;
@@ -325,19 +323,6 @@ body[data-touch="1"] #scGame.playing #touchLayer{display:block}
 .tbtn.punch{right:calc(170px + var(--sar));bottom:calc(124px + var(--sab));width:64px;height:64px;border-color:rgba(255,46,136,.45);color:var(--magenta)}
 .tbtn.pick{right:calc(98px + var(--sar));bottom:calc(168px + var(--sab));width:60px;height:60px;border-color:rgba(255,176,32,.45);color:var(--amber)}
 .tbtn.roll{right:calc(24px + var(--sar));bottom:calc(168px + var(--sab));width:60px;height:60px;border-color:rgba(34,224,255,.45);color:var(--cyan)}
-body[data-touch="1"] .chipsrow{top:52px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-bottom:2px;scrollbar-width:none}
-body[data-touch="1"] .chipsrow::-webkit-scrollbar{display:none}
-body[data-touch="1"] .pchip{flex:0 0 auto;min-width:104px;padding:4px 7px 4px 5px}
-body[data-touch="1"] .pchip .n{max-width:64px;font-size:10.5px}
-body[data-touch="1"] #selfCard{left:auto;right:calc(12px + var(--sar));bottom:auto;top:92px;padding:7px 10px;gap:8px}
-body[data-touch="1"] #selfCard .hpwrap{width:96px}
-body[data-touch="1"] #selfCard .hpnum{font-size:17px}
-body[data-touch="1"] #selfCard .wp{min-width:74px;padding-left:8px}
-body[data-touch="1"] #selfCard .ammo{font-size:14px}
-body[data-touch="1"] #hint{bottom:auto;top:150px}
-body[data-touch="1"] #specBar{bottom:auto;top:150px}
-body[data-touch="1"] #killfeed{top:auto;bottom:calc(252px + var(--sab));max-width:52vw}
-
 .modal{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:var(--scrim);backdrop-filter:blur(7px);padding:18px}
 .modal.show{display:grid;animation:ovIn .25s ease}
 .modalbox{width:100%;max-width:520px;max-height:88vh;overflow-y:auto}
@@ -364,7 +349,6 @@ body[data-touch="1"] #killfeed{top:auto;bottom:calc(252px + var(--sab));max-widt
 .tabs{display:flex;gap:6px;margin-bottom:12px}
 .tab{flex:1;padding:9px;border-radius:9px;border:1px solid var(--line);background:#0a0e16;font-family:var(--disp);font-size:11px;letter-spacing:.14em;color:var(--muted)}
 .tab.on{color:var(--amber);border-color:var(--amber);background:rgba(255,176,32,.09)}
-
 @media (max-width:960px){
   .hero-grid,.lobby-grid,.guide{grid-template-columns:1fr}
   .title{font-size:clamp(42px,13vw,70px)}
@@ -376,67 +360,56 @@ body[data-touch="1"] #killfeed{top:auto;bottom:calc(252px + var(--sab));max-widt
   .icon-btn{padding:0 9px}
   .stats{grid-template-columns:repeat(2,1fr)}
   .set-grid{grid-template-columns:1fr}
-  .chipsrow{top:52px;gap:5px}
-  .pchip{min-width:104px;padding:4px 7px 4px 5px}
-  .pchip .n{max-width:62px;font-size:10.5px}
-  .timer{font-size:20px;min-width:62px}
-  .roundpill{font-size:10px;padding:6px 8px}
-  .rrow{grid-template-columns:26px 1fr repeat(4,42px);gap:5px;padding:8px}
-  .rrow .vv{font-size:13px}
-  .tstick{width:112px;height:112px}
-  .tstick .knob{width:48px;height:48px}
-  .tstick.left{left:calc(12px + var(--sal));bottom:calc(16px + var(--sab))}
-  .tstick.aim{right:calc(12px + var(--sar));bottom:calc(16px + var(--sab))}
-  .tbtn.jump{right:calc(136px + var(--sar));bottom:calc(22px + var(--sab));width:72px;height:72px}
-  .tbtn.punch{right:calc(140px + var(--sar));bottom:calc(104px + var(--sab));width:56px;height:56px}
-  .tbtn.pick{right:calc(80px + var(--sar));bottom:calc(142px + var(--sab));width:52px;height:52px}
-  .tbtn.roll{right:calc(18px + var(--sar));bottom:calc(142px + var(--sab));width:52px;height:52px}
   .codebox .cd{font-size:26px}
 }
-@media (max-height:460px){
-  .tstick{width:104px;height:104px}
-  .tbtn.jump{width:64px;height:64px;right:calc(126px + var(--sar))}
-  .tbtn.punch{width:50px;height:50px;right:calc(130px + var(--sar));bottom:calc(96px + var(--sab))}
-  .tbtn.pick,.tbtn.roll{width:46px;height:46px;bottom:calc(130px + var(--sab))}
-  body[data-touch="1"] #killfeed{bottom:calc(200px + var(--sab))}
-}
 </style>
-<!-- ===================== MOBİL EKRAN YAMASI v1.3 ===================== -->
-<!-- Bunu index.html içinde </head> satırından HEMEN ÖNCE yapıştır. -->
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="DROP OR DIE">
+
+<!-- ===================== MOBİL EKRAN KATMANI v1.4 ===================== -->
 <style id="mobileFix">
 :root{--vvh:100vh;--vvt:0px;--vvw:100vw}
+/* Görünür alan: iOS adres çubuğu düzeltmesi + stage'e AÇIK yükseklik (auto DEĞİL) */
 #topbar{top:var(--vvt)!important}
-#stage{top:calc(var(--vvt) + var(--topH) + var(--sat))!important;height:auto!important;bottom:auto!important}
+#stage{top:calc(var(--vvt) + var(--topH) + var(--sat))!important;
+  height:calc(var(--vvh) - var(--topH) - var(--sat))!important;bottom:auto!important}
+/* Dokunmatikte oyun sırasında: üst bar gizli, sahne tam görünür alan */
 body[data-touch="1"][data-screen="game"] #topbar{display:none!important}
 body[data-touch="1"][data-screen="game"] #stage{top:var(--vvt)!important;height:var(--vvh)!important}
 body[data-touch="1"][data-screen="game"] #scGame{height:100%!important}
+/* ---- Mobil HUD: temiz, çakışmayan bölgeler ---- */
 body[data-touch="1"] .hudtop{padding:calc(5px + var(--sat)) calc(8px + var(--sar)) 5px calc(8px + var(--sal))!important;align-items:center!important}
 body[data-touch="1"] .hudleft{gap:6px!important}
 body[data-touch="1"] .roundpill{font-size:9.5px!important;padding:5px 8px!important}
-body[data-touch="1"] .timer{font-size:17px!important;min-width:50px!important;padding:2px 8px!important;position:absolute!important;left:50%!important;top:calc(5px + var(--sat))!important;transform:translateX(-50%)!important}
+body[data-touch="1"] .timer{font-size:17px!important;min-width:50px!important;padding:2px 8px!important;
+  position:absolute!important;left:50%!important;top:calc(5px + var(--sat))!important;transform:translateX(-50%)!important}
+body[data-touch="1"] .timer.warn{font-size:12px!important;min-width:0!important;letter-spacing:0!important}
 body[data-touch="1"] .hudbtn{width:31px!important;height:31px!important;font-size:13px!important}
-body[data-touch="1"] .chipsrow{top:calc(42px + var(--sat))!important;left:calc(8px + var(--sal))!important;right:calc(8px + var(--sar))!important;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;gap:5px!important;padding-bottom:2px!important;scrollbar-width:none!important}
+body[data-touch="1"] .chipsrow{top:calc(42px + var(--sat))!important;left:calc(8px + var(--sal))!important;right:calc(8px + var(--sar))!important;
+  flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;gap:5px!important;padding-bottom:2px!important;scrollbar-width:none!important}
 body[data-touch="1"] .chipsrow::-webkit-scrollbar{display:none!important}
 body[data-touch="1"] .pchip{flex:0 0 auto!important;min-width:92px!important;padding:3px 6px 3px 5px!important}
 body[data-touch="1"] .pchip .n{max-width:54px!important;font-size:10px!important}
 body[data-touch="1"] .pchip .sc{font-size:12px!important}
-body[data-touch="1"] #selfCard{left:50%!important;right:auto!important;top:auto!important;bottom:calc(8px + var(--sab))!important;transform:translateX(-50%)!important;padding:5px 10px!important;gap:8px!important}
+/* can + silah: ALT-ORTA (iki analog arası) */
+body[data-touch="1"] #selfCard{left:50%!important;right:auto!important;top:auto!important;
+  bottom:calc(8px + var(--sab))!important;transform:translateX(-50%)!important;padding:5px 10px!important;gap:8px!important}
 body[data-touch="1"] #selfCard .hpwrap{width:80px!important}
 body[data-touch="1"] #selfCard .hpnum{font-size:15px!important}
 body[data-touch="1"] #selfCard .wp{min-width:56px!important;padding-left:8px!important}
 body[data-touch="1"] #selfCard .wpn{font-size:9px!important}
 body[data-touch="1"] #selfCard .ammo{font-size:13px!important}
+/* ipucu / izleme: üst-orta */
 body[data-touch="1"] #hint{top:calc(78px + var(--sat))!important;bottom:auto!important;font-size:11px!important;padding:6px 11px!important}
 body[data-touch="1"] #specBar{top:calc(78px + var(--sat))!important;bottom:auto!important;padding:6px 11px!important}
-body[data-touch="1"] #killfeed{top:calc(80px + var(--sat))!important;bottom:auto!important;left:calc(8px + var(--sal))!important;right:auto!important;align-items:flex-start!important;max-width:44vw!important}
+/* bildirimler ile kill-feed ayrı bantlarda */
+body[data-touch="1"][data-screen="game"] #toasts{top:calc(var(--vvt) + 106px)!important;width:min(88vw,360px)!important}
+body[data-touch="1"] #killfeed{top:calc(150px + var(--sat))!important;bottom:auto!important;
+  left:calc(8px + var(--sal))!important;right:auto!important;align-items:flex-start!important;max-width:44vw!important}
+/* analoglar: alt köşeler */
 body[data-touch="1"] .tstick{width:116px!important;height:116px!important}
 body[data-touch="1"] .tstick .knob{width:50px!important;height:50px!important}
 body[data-touch="1"] .tstick.left{left:calc(14px + var(--sal))!important;bottom:calc(16px + var(--sab))!important}
 body[data-touch="1"] .tstick.aim{right:calc(14px + var(--sar))!important;bottom:calc(16px + var(--sab))!important}
+/* aksiyon tuşları: sağ-alt küme */
 body[data-touch="1"] .tbtn.jump{right:calc(140px + var(--sar))!important;bottom:calc(20px + var(--sab))!important;width:70px!important;height:70px!important;font-size:12px!important}
 body[data-touch="1"] .tbtn.punch{right:calc(150px + var(--sar))!important;bottom:calc(100px + var(--sab))!important;width:54px!important;height:54px!important}
 body[data-touch="1"] .tbtn.pick{right:calc(84px + var(--sar))!important;bottom:calc(140px + var(--sab))!important;width:50px!important;height:50px!important}
@@ -448,20 +421,26 @@ body[data-touch="1"] .tbtn.roll{right:calc(20px + var(--sar))!important;bottom:c
   body[data-touch="1"] .tbtn.jump{width:60px!important;height:60px!important;right:calc(122px + var(--sar))!important}
   body[data-touch="1"] .tbtn.punch{width:46px!important;height:46px!important;right:calc(130px + var(--sar))!important;bottom:calc(88px + var(--sab))!important}
   body[data-touch="1"] .tbtn.pick,body[data-touch="1"] .tbtn.roll{width:44px!important;height:44px!important;bottom:calc(120px + var(--sab))!important}
+  body[data-touch="1"] #killfeed{top:calc(140px + var(--sat))!important}
 }
 </style>
 <script>
 (function(){
-  var root=document.documentElement;
+  var root=document.documentElement, busy=false;
   function viz(){
-    var vv=window.visualViewport;
-    var h=vv?vv.height:window.innerHeight;
-    var t=vv?vv.offsetTop:0;
-    var w=vv?vv.width:window.innerWidth;
-    root.style.setProperty('--vvh',h+'px');
-    root.style.setProperty('--vvt',t+'px');
-    root.style.setProperty('--vvw',w+'px');
-    window.dispatchEvent(new Event('resize'));
+    if(busy) return;            /* kendi tetiklediği resize'ı tekrar işlemesin */
+    busy=true;
+    try{
+      var vv=window.visualViewport;
+      var h=vv?vv.height:window.innerHeight;
+      var t=vv?vv.offsetTop:0;
+      var w=vv?vv.width:window.innerWidth;
+      root.style.setProperty('--vvh',Math.round(h)+'px');
+      root.style.setProperty('--vvt',Math.round(t)+'px');
+      root.style.setProperty('--vvw',Math.round(w)+'px');
+      window.dispatchEvent(new Event('resize'));
+    }catch(e){}
+    busy=false;
   }
   if(window.visualViewport){
     visualViewport.addEventListener('resize',viz);
@@ -472,9 +451,12 @@ body[data-touch="1"] .tbtn.roll{right:calc(20px + var(--sar))!important;bottom:c
   viz();
   try{
     var icon="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23080b11'/%3E%3Cpath d='M20 4 34 12v16L20 36 6 28V12z' fill='none' stroke='%23ffb020' stroke-width='2.5'/%3E%3Cpath d='M13 24c0-6 3-9 7-9s7 2 7 7-3 8-7 8-7-2-7-6z' fill='%23ff7a18'/%3E%3C/svg%3E";
-    var man={name:"DROP OR DIE",short_name:"DROP OR DIE",display:"standalone",orientation:"landscape",background_color:"#080b11",theme_color:"#080b11",start_url:".",icons:[{src:icon,sizes:"any",type:"image/svg+xml",purpose:"any"}]};
-    var blob=new Blob([JSON.stringify(man)],{type:'application/manifest+json'});
-    var l=document.createElement('link');l.rel='manifest';l.href=URL.createObjectURL(blob);document.head.appendChild(l);
+    var man={name:"DROP OR DIE",short_name:"DROP OR DIE",display:"standalone",orientation:"landscape",
+      background_color:"#080b11",theme_color:"#080b11",start_url:".",
+      icons:[{src:icon,sizes:"any",type:"image/svg+xml",purpose:"any"}]};
+    var l=document.createElement('link');l.rel='manifest';
+    l.href=URL.createObjectURL(new Blob([JSON.stringify(man)],{type:'application/manifest+json'}));
+    document.head.appendChild(l);
   }catch(e){}
   window.addEventListener('load',function(){
     setTimeout(function(){
@@ -486,7 +468,7 @@ body[data-touch="1"] .tbtn.roll{right:calc(20px + var(--sar))!important;bottom:c
   });
 })();
 </script>
-<!-- =================== /MOBİL EKRAN YAMASI =================== -->
+<!-- =================== /MOBİL EKRAN KATMANI =================== -->
 </head>
 <body data-screen="home" data-touch="0" data-fx="high">
 
@@ -504,7 +486,7 @@ body[data-touch="1"] .tbtn.roll{right:calc(20px + var(--sar))!important;bottom:c
       <path d="M12 18h16M14 14h12" stroke="#22e0ff" stroke-width="1.6" stroke-linecap="round"/>
     </svg>
     <div class="wordmark"><span class="w1">DROP OR</span><span class="w2">DIE</span></div>
-    <span class="tag">2D ARENA · v1.2</span>
+    <span class="tag">2D ARENA · v1.4</span>
   </div>
   <div class="top-actions">
     <div id="netPill" class="pill" data-s="off"><i class="dot"></i><span>HAZIR</span></div>
@@ -793,7 +775,7 @@ const BOTNAMES=['Tetik','Kabus','Gölge','Kasap','Fırtına','Pusu','Barut','Yı
 const NAMES_A=['Çılgın','Sessiz','Kara','Hızlı','Ateşli','Soğuk','Yorgun','Vahşi','Gizli','Kızgın'];
 const NAMES_B=['Tetikçi','Yumruk','Kurt','Şahin','Panter','Hayalet','Bomba','Kaptan','Ninja','Cellat'];
 
-/* ============================ DOĞRULAYICILAR (madde 01/04/23/34) ============================ */
+/* ============================ DOĞRULAYICILAR ============================ */
 const HEX=/^#[0-9a-fA-F]{6}$/;
 function safeColor(c){return HEX.test(c)?c:'#ffb020';}
 function safeName(n){const s=String(n==null?'':n).replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,14);return s||'Oyuncu';}
@@ -1602,7 +1584,6 @@ const Input={
 /* ============================ AĞ ============================ */
 const PROTO=1;
 const PREFIX='dropordie-v1-';
-/* Kendi PeerServer / TURN'ünü kullanmak için sadece bu bloğu değiştir (madde 14/15) */
 const NET_CFG={
   broker:null,
   ice:[{urls:['stun:stun.l.google.com:19302','stun:global.stun.twilio.com:3478']},
@@ -1675,7 +1656,7 @@ const App={
     this.ci=U.clamp(Math.round(U.num(STORE.get('ci',U.ri(0,5)))),0,5);
     Sound.on=STORE.get('sound',true)!==false;
     Sound.vol=U.clamp(U.num(STORE.get('vol',0.8))||0.8,0,1);
-    this.touch=STORE.get('touch',TOUCHY)!==false&&TOUCHY?true:STORE.get('touch',TOUCHY)===true;
+    this.touch=STORE.get('touch',TOUCHY)===true;
     document.body.dataset.touch=this.touch?'1':'0';
     document.body.dataset.fx=this.settings.fx;
     this.buildSwatches();this.buildMapCards();this.bindUI();Input.init();
@@ -2305,10 +2286,10 @@ const App={
     const me=sc.byId(this.myId);
     $('hudRound').textContent='TUR '+sc.round+' · HEDEF '+this.settings.wins;
     const rt=Math.max(0,Math.ceil(sc.roundTime)),tEl=$('hudTimer');
-    if(sc.sudden){tEl.textContent='ANİ ÖLÜM';tEl.classList.add('warn');tEl.style.fontSize='15px';}
-    else if(this.settings.roundTime>0){tEl.style.fontSize='';
+    if(sc.sudden){tEl.textContent='ANİ ÖLÜM';tEl.classList.add('warn');}
+    else if(this.settings.roundTime>0){
       tEl.textContent=Math.floor(rt/60)+':'+String(rt%60).padStart(2,'0');tEl.classList.toggle('warn',rt<=10);}
-    else{tEl.style.fontSize='';tEl.textContent='∞';tEl.classList.remove('warn');}
+    else{tEl.textContent='∞';tEl.classList.remove('warn');}
     $('hudPing').textContent=Net.mode==='online'
       ?(Net.isHost?('HOST · '+Net.conns.length+' kişi')
         :(Net.ping?Net.ping+' ms'+(Net._sent>4?' · %'+Math.round(Net.loss):''):'…'))
