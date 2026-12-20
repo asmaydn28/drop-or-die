@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "echo Static site ready",
+    "build": "node -e \"const fs=require('fs');fs.rmSync('public',{recursive:true,force:true});fs.mkdirSync('public',{recursive:true});fs.copyFileSync('index.html','public/index.html');fs.cpSync('css','public/css',{recursive:true});fs.cpSync('js','public/js',{recursive:true});console.log('Static site built in public/');\"",
     "lint": "node -e \"const {execFileSync}=require('child_process'),fs=require('fs');['server.js',...fs.readdirSync('js').filter(f=>f.endsWith('.js')).map(f=>'js/'+f)].forEach(f=>execFileSync(process.execPath,['--check',f],{stdio:'inherit'}))\""
   },
   "dependencies": {
