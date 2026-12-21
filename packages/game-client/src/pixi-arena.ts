@@ -19,6 +19,7 @@ import {
   Match,
   PH,
   PW,
+  ROCKET_GRAVITY,
   ROLLD,
   WEAPONS,
   WH,
@@ -188,6 +189,7 @@ export interface PixiArenaOptions {
   botLevel?: BotLevel;
   fxQuality?: FxQualityMode;
   soundEnabled?: boolean;
+  musicEnabled?: boolean;
   controlSettings?: ControlSettings;
   touchInput?: TouchInputSource;
   online?: OnlineSessionConfig;
@@ -446,6 +448,9 @@ export class PixiArenaController {
     this.perf = new PerfMonitor(options.fxQuality ?? 'auto');
     if (options.soundEnabled === false) {
       this.sound.setEnabled(false);
+    }
+    if (options.musicEnabled === false) {
+      this.sound.setMusicEnabled(false);
     }
 
     if (options.online) {
@@ -1416,8 +1421,11 @@ export class PixiArenaController {
         }
       }
 
-      // Predict bullet flight slightly between snapshots
+      // Predict bullet flight slightly between snapshots (including rocket gravity)
       for (const b of this.match.bullets) {
+        if (b.type === 'rocket') {
+          b.vy += (b.gravity ?? ROCKET_GRAVITY) * dt;
+        }
         b.x += b.vx * dt;
         b.y += b.vy * dt;
       }
@@ -1765,6 +1773,7 @@ export class PixiArenaController {
 
   private processEvents(): void {
     const tex = this.textures?.particles;
+    const localPlayer = this.match.byId(this.localId);
     for (const e of this.match.events) {
       this.onEvent?.(e);
       const ex = 'x' in e ? e.x : this.camX;
@@ -1776,7 +1785,21 @@ export class PixiArenaController {
       switch (e.t) {
         case 'shot': {
           const w = WEAPONS[e.w];
+          const isLocal = Boolean(
+            localPlayer && Math.hypot(e.x - localPlayer.x, e.y - (localPlayer.y - AIM_Y)) < 68,
+          );
           if (tex) {
+            const flashLen =
+              e.w === 'shotgun' || e.w === 'rocket'
+                ? 56
+                : e.w === 'sniper'
+                  ? 66
+                  : e.w === 'rifle'
+                    ? 44
+                    : e.w === 'uzi'
+                      ? 28
+                      : 36;
+            const flashH = e.w === 'shotgun' || e.w === 'rocket' ? 18 : e.w === 'sniper' ? 14 : 12;
             this.spawnParticle(
               true,
               'flash',
@@ -1785,9 +1808,9 @@ export class PixiArenaController {
               e.y,
               0,
               0,
-              0.08,
-              e.w === 'shotgun' || e.w === 'rocket' ? 54 : 34,
-              12,
+              e.w === 'sniper' ? 0.11 : 0.08,
+              flashLen,
+              flashH,
               0,
               1,
               0xfff2c2,
@@ -1795,24 +1818,57 @@ export class PixiArenaController {
               0,
             );
           }
-          this.burstSparks(e.x, e.y, e.w === 'shotgun' ? 8 : 4, w.c, 320, 0.22, 240);
-          this.spawnSmoke(e.x, e.y, 2, 0x8b92a0, false);
+          const sparkCount =
+            e.w === 'shotgun' ? 9 : e.w === 'sniper' || e.w === 'rocket' ? 7 : e.w === 'uzi' ? 3 : 5;
+          this.burstSparks(e.x, e.y, sparkCount, w.c, 320, 0.22, 240);
+          this.spawnSmoke(e.x, e.y, e.w === 'shotgun' || e.w === 'sniper' ? 3 : 2, 0x8b92a0, false);
           if (e.w !== 'rocket') {
             this.spawnShell(e.x - Math.cos(e.a) * 14, e.y - Math.sin(e.a) * 8, e.a);
           }
-          this.sound.play(w.snd, vol, pan);
-          const kick = e.w === 'shotgun' ? 0.34 : e.w === 'rocket' ? 0.48 : 0.11;
+          this.sound.play(w.snd, isLocal ? 1 : vol, isLocal ? 0 : pan, isLocal);
+          const kick =
+            e.w === 'rocket'
+              ? 0.48
+              : e.w === 'sniper'
+                ? 0.38
+                : e.w === 'shotgun'
+                  ? 0.34
+                  : e.w === 'rifle'
+                    ? 0.16
+                    : e.w === 'pistol'
+                      ? 0.14
+                      : 0.08;
           this.addShake(kick, -Math.cos(e.a), -Math.sin(e.a));
-          if (e.w === 'rocket') this.zoomPunch = Math.min(0.08, this.zoomPunch + 0.035);
+          if (e.w === 'rocket' || e.w === 'sniper') {
+            this.zoomPunch = Math.min(0.08, this.zoomPunch + (e.w === 'rocket' ? 0.035 : 0.025));
+          }
           break;
         }
-        case 'hit':
-          this.burstSparks(e.x, e.y, 8, '#ff2e88', 290, 0.38, 720);
-          this.spawnText(e.x, e.y - 12, `-${e.d}`, e.kind === 'boom' ? '#ff7a18' : '#ff5a3c');
-          this.sound.play('hit', vol * 0.9, pan);
-          this.addShake(0.1, Math.cos(e.dir), Math.sin(e.dir));
-          if (e.d >= 26) this.hitStopT = Math.max(this.hitStopT, 0.042);
+        case 'hit': {
+          const heavy = e.d >= 40;
+          const med = e.d >= 18;
+          this.burstSparks(
+            e.x,
+            e.y,
+            heavy ? 14 : med ? 9 : 5,
+            e.kind === 'boom' ? '#ff7a18' : '#ff2e88',
+            heavy ? 360 : 280,
+            heavy ? 0.45 : 0.34,
+            720,
+          );
+          if (e.d > 0) {
+            this.spawnText(
+              e.x,
+              e.y - 12,
+              `-${e.d}`,
+              e.kind === 'boom' ? '#ff7a18' : heavy ? '#ff2e88' : '#ff5a3c',
+            );
+          }
+          this.sound.play('hit', clamp(vol * (heavy ? 1.05 : 0.85), 0.15, 1.1), pan, heavy);
+          this.addShake(heavy ? 0.22 : med ? 0.12 : 0.07, Math.cos(e.dir), Math.sin(e.dir));
+          if (e.d >= 26) this.hitStopT = Math.max(this.hitStopT, heavy ? 0.05 : 0.036);
           break;
+        }
         case 'punch':
           this.burstSparks(e.x, e.y, e.hit ? 10 : 4, e.hit ? '#ffb020' : '#6b7280', e.hit ? 280 : 120, 0.28, 420);
           if (e.hit) {
@@ -1820,7 +1876,7 @@ export class PixiArenaController {
             this.hitStopT = Math.max(this.hitStopT, 0.038);
             this.addShake(0.22, e.f, 0);
           }
-          this.sound.play('punch', vol * (e.hit ? 1 : 0.5), pan);
+          this.sound.play('punch', vol * (e.hit ? 1 : 0.5), pan, e.hit);
           break;
         case 'boom':
           this.spawnRing(e.x, e.y, e.r * 1.18, '#ffb020', 0.5);
@@ -1831,7 +1887,7 @@ export class PixiArenaController {
           if (tex) {
             this.spawnParticle(true, 'flash', tex.flash, e.x, e.y, 0, 0, 0.16, 170, 48, 0, 1, 0xffd9a0, 0, 0);
           }
-          this.sound.play('boom', vol, pan);
+          this.sound.play('boom', vol, pan, dist < 520);
           this.addShake(0.95, 0, -1);
           this.flash = Math.min(0.85, this.flash + 0.62);
           this.zoomPunch = Math.min(0.11, this.zoomPunch + 0.075);
@@ -1842,9 +1898,11 @@ export class PixiArenaController {
           if (vp) this.spawnCorpse(vp, Math.cos(e.kb) * 220, -320);
           this.burstSparks(e.x, e.y, 22, '#ff2e88', 420, 0.65, 780);
           this.spawnSmoke(e.x, e.y, 6, 0x3a3f4a, false);
-          this.sound.play('death', vol, pan);
+          this.sound.play('death', vol, pan, true);
           this.addShake(0.35, Math.cos(e.kb), Math.sin(e.kb));
-          this.slowMoT = 0.28;
+          if (!this.onlineTransport) {
+            this.slowMoT = 0.28;
+          }
           this.hitStopT = Math.max(this.hitStopT, 0.045);
           if (e.k === this.localId && e.v !== this.localId) {
             this.streakCount += 1;
@@ -1875,12 +1933,12 @@ export class PixiArenaController {
         case 'pick':
           this.spawnRing(e.x, e.y, 32, e.c, 0.3);
           this.spawnText(e.x, e.y - 16, WEAPONS[e.w].n, e.c);
-          this.sound.play('pickup', vol, pan);
+          this.sound.play('pickup', vol, pan, true);
           break;
         case 'heal':
           this.spawnRing(e.x, e.y, 32, '#9dff3c', 0.34);
           this.spawnText(e.x, e.y - 16, '+38', '#9dff3c');
-          this.sound.play('pickup', vol, pan);
+          this.sound.play('pickup', vol, pan, true);
           break;
         case 'disarm':
           this.spawnText(e.x, e.y, 'SİLAH DÜŞTÜ!', '#ffb020');
@@ -1888,9 +1946,13 @@ export class PixiArenaController {
         case 'throw':
           this.sound.play('throw', vol, pan);
           break;
-        case 'empty':
-          this.sound.play('empty', vol * 0.7, pan);
+        case 'empty': {
+          const isLocalEmpty = Boolean(
+            localPlayer && Math.hypot(e.x - localPlayer.x, e.y - localPlayer.y) < 54,
+          );
+          this.sound.play('empty', isLocalEmpty ? 0.95 : vol * 0.6, isLocalEmpty ? 0 : pan, isLocalEmpty);
           break;
+        }
         case 'jump':
           this.spawnSmoke(e.x, e.y - 2, 3, 0x9aa4b8, true);
           this.sound.play('jump', vol * 0.5, pan);
@@ -1910,21 +1972,24 @@ export class PixiArenaController {
           this.spawnRing(e.x, e.y, 28, e.c, 0.34);
           break;
         case 'tick':
-          this.sound.play('tick', 0.9, 0);
+          this.sound.play('tick', 0.9, 0, true);
           break;
         case 'go':
-          this.sound.play('round', 1, 0);
+          this.sound.play('round', 1, 0, true);
           this.streakCount = 0;
           break;
         case 'round':
-          if (e.n > 1) this.sound.play('round', 0.8, 0);
+          if (e.n > 1) this.sound.play('round', 0.8, 0, true);
           this.corpsePool?.clear((c) => {
             c.node.visible = false;
           });
           this.syncPlayerVisuals();
           break;
+        case 'roundwin':
+          this.sound.play(e.id === this.localId ? 'win' : 'lose', 0.9, 0, true);
+          break;
         case 'sudden':
-          this.sound.play('lose', 0.8, 0);
+          this.sound.play('lose', 0.8, 0, true);
           this.bannerText = 'ANİ ÖLÜM';
           this.bannerT = 2.0;
           break;
@@ -2507,6 +2572,13 @@ export class PixiArenaController {
 
   setSoundEnabled(on: boolean): void {
     this.sound.setEnabled(on);
+    if (on) {
+      this.unlockSound();
+    }
+  }
+
+  setMusicEnabled(on: boolean): void {
+    this.sound.setMusicEnabled(on);
     if (on) {
       this.unlockSound();
     }

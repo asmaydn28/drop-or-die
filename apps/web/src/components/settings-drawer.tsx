@@ -20,9 +20,11 @@ interface SettingsDrawerProps {
   controlSettings: ControlSettings;
   fxQuality: FxQualityMode;
   soundEnabled: boolean;
+  musicEnabled: boolean;
   onChangeControls: (next: ControlSettings) => void;
   onChangeFx: (mode: FxQualityMode) => void;
   onToggleSound: () => void;
+  onToggleMusic: () => void;
   onToggleLocale: () => void;
   onClose: () => void;
 }
@@ -33,9 +35,11 @@ export function SettingsDrawer({
   controlSettings,
   fxQuality,
   soundEnabled,
+  musicEnabled,
   onChangeControls,
   onChangeFx,
   onToggleSound,
+  onToggleMusic,
   onToggleLocale,
   onClose,
 }: SettingsDrawerProps) {
@@ -248,6 +252,23 @@ export function SettingsDrawer({
                 }`}
               >
                 {soundEnabled ? t.soundOn : t.soundOff}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMusic}
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-white/10 bg-[#080b11] px-3 font-semibold text-white cursor-pointer"
+            >
+              <span>{t.music}</span>
+              <span
+                className={`rounded px-2 py-0.5 font-display text-[11px] font-bold ${
+                  musicEnabled && soundEnabled
+                    ? 'bg-[var(--cyan)]/20 text-[var(--cyan)]'
+                    : 'bg-white/10 text-[var(--muted-foreground)]'
+                }`}
+              >
+                {musicEnabled ? t.soundOn : t.soundOff}
               </span>
             </button>
 

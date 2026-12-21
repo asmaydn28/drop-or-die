@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Languages,
   Maximize2,
+  Music,
   Pause,
   Play,
   RotateCcw,
@@ -72,6 +73,7 @@ export function OfflineArena() {
     nick,
     fxQuality,
     soundEnabled,
+    musicEnabled,
     controlSettings,
     setLocale,
     setMapIdx,
@@ -81,6 +83,7 @@ export function OfflineArena() {
     setNick,
     setFxQuality,
     setSoundEnabled,
+    setMusicEnabled,
     setControlSettings,
   } = useUiStore();
 
@@ -154,6 +157,10 @@ export function OfflineArena() {
         if (savedSfx === '0' || savedSfx === '1') {
           setSoundEnabled(savedSfx === '1');
         }
+        const savedMus = localStorage.getItem('dd_v2_mus');
+        if (savedMus === '0' || savedMus === '1') {
+          setMusicEnabled(savedMus === '1');
+        }
         const savedCtrl = localStorage.getItem('dd_v2_ctrl');
         if (savedCtrl) {
           const parsed = JSON.parse(savedCtrl) as Partial<ControlSettings>;
@@ -175,6 +182,7 @@ export function OfflineArena() {
     setColorIndex,
     setFxQuality,
     setSoundEnabled,
+    setMusicEnabled,
     setControlSettings,
   ]);
 
@@ -225,6 +233,17 @@ export function OfflineArena() {
     arenaRef.current?.setSoundEnabled(next);
     try {
       localStorage.setItem('dd_v2_sfx', next ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleMusic = () => {
+    const next = !musicEnabled;
+    setMusicEnabled(next);
+    arenaRef.current?.setMusicEnabled(next);
+    try {
+      localStorage.setItem('dd_v2_mus', next ? '1' : '0');
     } catch {
       // ignore
     }
@@ -412,6 +431,15 @@ export function OfflineArena() {
               <Button
                 variant="secondary"
                 size="sm"
+                onClick={handleToggleMusic}
+                title={t.music}
+                className={`min-h-[44px] min-w-[44px] ${musicEnabled && soundEnabled ? '' : 'opacity-50'}`}
+              >
+                <Music className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => setSettingsOpen(true)}
                 className="min-h-[44px]"
               >
@@ -591,9 +619,11 @@ export function OfflineArena() {
             controlSettings={controlSettings}
             fxQuality={fxQuality}
             soundEnabled={soundEnabled}
+            musicEnabled={musicEnabled}
             onChangeControls={handleChangeControls}
             onChangeFx={handleChangeFx}
             onToggleSound={handleToggleSound}
+            onToggleMusic={handleToggleMusic}
             onToggleLocale={handleToggleLocale}
             onClose={() => setSettingsOpen(false)}
           />
@@ -643,6 +673,7 @@ export function OfflineArena() {
         botLevel={botLevel}
         fxQuality={fxQuality}
         soundEnabled={soundEnabled}
+        musicEnabled={musicEnabled}
         showHitboxes={false}
         controlSettings={controlSettings}
         touchInputRef={touchRef}
@@ -992,9 +1023,11 @@ export function OfflineArena() {
           controlSettings={controlSettings}
           fxQuality={fxQuality}
           soundEnabled={soundEnabled}
+          musicEnabled={musicEnabled}
           onChangeControls={handleChangeControls}
           onChangeFx={handleChangeFx}
           onToggleSound={handleToggleSound}
+          onToggleMusic={handleToggleMusic}
           onToggleLocale={handleToggleLocale}
           onClose={() => setSettingsOpen(false)}
         />

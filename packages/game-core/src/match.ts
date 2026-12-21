@@ -1116,7 +1116,8 @@ export class Match {
       if (!o.alive) continue;
       const d = Math.hypot(o.x - x, o.y - 26 - y);
       if (d < radius) {
-        const f = 1 - d / radius;
+        const fall = 1 - d / radius;
+        const f = fall * 0.8 + 0.2;
         const a = ang(x, y, o.x, o.y - 26);
         this.damage(o, dmg * f, src, a, 'boom');
         o.vx += Math.cos(a) * 430 * f;

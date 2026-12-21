@@ -35,18 +35,18 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
     expect(WKEYS).toHaveLength(7);
     expect(DROP_WEIGHTS).not.toContain('axe');
     expect(DROP_WEIGHTS).not.toContain('grenade');
-    expect(WEAPONS.pistol).toMatchObject({ dmg: 14, rof: 0.24, ammo: 16, spd: 920, pel: 1 });
-    expect(WEAPONS.uzi).toMatchObject({ dmg: 8, rof: 0.08, ammo: 44, spd: 960, pel: 1 });
-    expect(WEAPONS.shotgun).toMatchObject({ dmg: 9, rof: 0.68, ammo: 9, spd: 860, pel: 7 });
-    expect(WEAPONS.rifle).toMatchObject({ dmg: 21, rof: 0.165, ammo: 26, spd: 1180, pel: 1 });
+    expect(WEAPONS.pistol).toMatchObject({ dmg: 22, rof: 0.44, ammo: 12, spd: 980, pel: 1 });
+    expect(WEAPONS.uzi).toMatchObject({ dmg: 8, rof: 0.095, ammo: 32, spd: 960, pel: 1 });
+    expect(WEAPONS.shotgun).toMatchObject({ dmg: 10, rof: 0.86, ammo: 6, spd: 880, pel: 7 });
+    expect(WEAPONS.rifle).toMatchObject({ dmg: 20, rof: 0.145, ammo: 30, spd: 1200, pel: 1 });
     expect(WEAPONS.rocket).toMatchObject({
-      dmg: 54,
-      rof: 1.18,
+      dmg: 62,
+      rof: 1.5,
       ammo: 3,
-      spd: 680,
+      spd: 660,
       rocket: true,
     });
-    expect(WEAPONS.sniper).toMatchObject({ dmg: 68, ammo: 5, spd: 1480 });
+    expect(WEAPONS.sniper).toMatchObject({ dmg: 78, rof: 1.38, ammo: 5, spd: 1520, snd: 'sniper' });
     expect(WEAPONS.axe).toMatchObject({ melee: true, guaranteedDisarm: true, dmg: 48 });
   });
 
@@ -90,7 +90,7 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
 
     match.shoot(p1);
     expect(match.bullets).toHaveLength(1);
-    expect(Math.hypot(match.bullets[0]!.vx, match.bullets[0]!.vy)).toBeCloseTo(1480, 0);
+    expect(Math.hypot(match.bullets[0]!.vx, match.bullets[0]!.vy)).toBeCloseTo(1520, 0);
 
     for (let i = 0; i < 25 && p2.hp === PLAYER_MAX_HP; i++) {
       match.stepBullets(FIXED_STEP);

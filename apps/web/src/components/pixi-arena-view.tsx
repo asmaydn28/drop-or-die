@@ -25,6 +25,7 @@ export interface PixiArenaHandle {
   setShowHitboxes: (value: boolean) => void;
   setFxQuality: (mode: FxQualityMode) => void;
   setSoundEnabled: (enabled: boolean) => void;
+  setMusicEnabled: (enabled: boolean) => void;
   unlockAudio: () => void;
   setControlSettings: (settings: ControlSettings) => void;
 }
@@ -37,6 +38,7 @@ export interface PixiArenaViewProps {
   botLevel: BotLevel;
   fxQuality: FxQualityMode;
   soundEnabled: boolean;
+  musicEnabled?: boolean;
   showHitboxes?: boolean;
   controlSettings: ControlSettings;
   touchInputRef?: React.MutableRefObject<TouchInputSource>;
@@ -60,6 +62,7 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     botLevel,
     fxQuality,
     soundEnabled,
+    musicEnabled = true,
     showHitboxes = false,
     controlSettings,
     touchInputRef,
@@ -80,6 +83,7 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     botLevel,
     fxQuality,
     soundEnabled,
+    musicEnabled,
     showHitboxes,
     controlSettings,
     touchInputRef,
@@ -120,6 +124,12 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
         const ctrl = controllerRef.current;
         if (ctrl && 'setSoundEnabled' in ctrl) {
           ctrl.setSoundEnabled(enabled);
+        }
+      },
+      setMusicEnabled: (enabled) => {
+        const ctrl = controllerRef.current;
+        if (ctrl && 'setMusicEnabled' in ctrl) {
+          ctrl.setMusicEnabled(enabled);
         }
       },
       unlockAudio: () => {
@@ -201,6 +211,7 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
           botLevel: init.botLevel,
           fxQuality: init.fxQuality,
           soundEnabled: init.soundEnabled,
+          musicEnabled: init.musicEnabled,
           controlSettings: init.controlSettings,
           touchInput: init.touchInputRef?.current,
           online: init.online,
@@ -253,6 +264,13 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
       ctrl.setSoundEnabled(soundEnabled);
     }
   }, [soundEnabled]);
+
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (ctrl && 'setMusicEnabled' in ctrl) {
+      ctrl.setMusicEnabled(musicEnabled);
+    }
+  }, [musicEnabled]);
 
   useEffect(() => {
     const ctrl = controllerRef.current;

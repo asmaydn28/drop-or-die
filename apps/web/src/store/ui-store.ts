@@ -20,6 +20,7 @@ interface UiState {
   nick: string;
   fxQuality: FxQualityMode;
   soundEnabled: boolean;
+  musicEnabled: boolean;
   controlSettings: ControlSettings;
   setLocale: (locale: Locale) => void;
   setMapIdx: (mapIdx: number) => void;
@@ -31,6 +32,7 @@ interface UiState {
   setNick: (nick: string) => void;
   setFxQuality: (fxQuality: FxQualityMode) => void;
   setSoundEnabled: (soundEnabled: boolean) => void;
+  setMusicEnabled: (musicEnabled: boolean) => void;
   setControlSettings: (controlSettings: ControlSettings) => void;
 }
 
@@ -48,6 +50,7 @@ export const useUiStore = create<UiState>((set) => ({
   nick: 'Oyuncu',
   fxQuality: 'auto',
   soundEnabled: true,
+  musicEnabled: true,
   controlSettings: { ...DEFAULT_CONTROL_SETTINGS },
   setLocale: (locale) => set({ locale }),
   setMapIdx: (mapIdx) => set({ mapIdx }),
@@ -59,5 +62,6 @@ export const useUiStore = create<UiState>((set) => ({
   setNick: (nick) => set({ nick }),
   setFxQuality: (fxQuality) => set({ fxQuality }),
   setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
+  setMusicEnabled: (musicEnabled) => set({ musicEnabled }),
   setControlSettings: (controlSettings) => set({ controlSettings }),
 }));
