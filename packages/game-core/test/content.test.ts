@@ -31,9 +31,10 @@ function makePlayers() {
 }
 
 describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
-  it('defines 8 weapons with dodgeable projectile speeds and excludes axe from ground drops', () => {
-    expect(WKEYS).toHaveLength(8);
+  it('defines 7 weapons with dodgeable projectile speeds and excludes axe and grenade from ground drops', () => {
+    expect(WKEYS).toHaveLength(7);
     expect(DROP_WEIGHTS).not.toContain('axe');
+    expect(DROP_WEIGHTS).not.toContain('grenade');
     expect(WEAPONS.pistol).toMatchObject({ dmg: 14, rof: 0.24, ammo: 16, spd: 920, pel: 1 });
     expect(WEAPONS.uzi).toMatchObject({ dmg: 8, rof: 0.08, ammo: 44, spd: 960, pel: 1 });
     expect(WEAPONS.shotgun).toMatchObject({ dmg: 9, rof: 0.68, ammo: 9, spd: 860, pel: 7 });
@@ -46,7 +47,6 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
       rocket: true,
     });
     expect(WEAPONS.sniper).toMatchObject({ dmg: 68, ammo: 5, spd: 1480 });
-    expect(WEAPONS.grenade).toMatchObject({ bounce: true, blastRadius: 132, blastDamage: 60 });
     expect(WEAPONS.axe).toMatchObject({ melee: true, guaranteedDisarm: true, dmg: 48 });
   });
 
@@ -96,44 +96,6 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
       match.stepBullets(FIXED_STEP);
     }
     expect(p2.hp).toBe(PLAYER_MAX_HP - WEAPONS.sniper.dmg);
-  });
-
-  it('grenade bounces off solid floor and explodes when fuse expires', () => {
-    const { clock } = makeClock();
-    const match = new Match(0, safeSettings({ map: 0, barrels: false }), makePlayers(), {
-      rng: createSeededRng(11),
-      clock,
-    });
-    const p1 = match.byId('p1')!;
-    const p2 = match.byId('p2')!;
-    p1.x = 200;
-    p1.y = 820;
-    p1.invT = 0;
-    p1.weapon = 'grenade';
-    p1.ammo = WEAPONS.grenade.ammo;
-    p1.aim = 0.25;
-    p2.x = 1450;
-    p2.y = 820;
-    p2.invT = 0;
-    match.phase = 'playing';
-
-    match.shoot(p1);
-    expect(match.bullets[0]?.bounce).toBe(true);
-
-    let bounced = false;
-    let exploded = false;
-    for (let i = 0; i < 140; i++) {
-      match.events.length = 0;
-      match.stepBullets(FIXED_STEP);
-      if (match.events.some((e) => e.t === 'spark')) bounced = true;
-      if (match.events.some((e) => e.t === 'boom')) {
-        exploded = true;
-        break;
-      }
-    }
-    expect(bounced).toBe(true);
-    expect(exploded).toBe(true);
-    expect(match.bullets).toHaveLength(0);
   });
 
   it('axe melee hits close targets and guarantees disarm', () => {

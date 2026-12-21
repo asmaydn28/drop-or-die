@@ -335,6 +335,11 @@ export class Match {
       p.boomAt = 0;
       p.facing = p.x < WW / 2 ? 1 : -1;
       p.aim = p.facing > 0 ? 0 : Math.PI;
+      if (p.bot) {
+        p.ai.t = randRange(this.rng, 0.35, 0.85);
+        p.ai.fireT = randRange(this.rng, 0.8, 1.6);
+        p.ai.jumpT = randRange(this.rng, 0.4, 0.9);
+      }
       this.resolveSolids(p, true);
     });
 
@@ -619,8 +624,15 @@ export class Match {
     if (!rolling) {
       const acc = p.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
       const dec = p.onGround ? PHYSICS.groundDecel : PHYSICS.airDecel;
+      const speedMult = p.bot
+        ? this.settings.botLevel === 'easy'
+          ? 0.62
+          : this.settings.botLevel === 'normal'
+            ? 0.76
+            : 0.88
+        : 1;
       if (mx !== 0) {
-        p.vx = approach(p.vx, mx * MOVE, acc * dt);
+        p.vx = approach(p.vx, mx * MOVE * speedMult, acc * dt);
       } else {
         p.vx = approach(p.vx, 0, dec * dt);
       }
@@ -697,6 +709,9 @@ export class Match {
           bd = d;
           best = o;
         }
+      }
+      if (!best && mx !== 0) {
+        p.facing = mx > 0 ? 1 : -1;
       }
       p.aim = best ? ang(p.x, p.y - AIM_Y, best.x, best.y - 28) : p.facing > 0 ? 0 : Math.PI;
     }
@@ -1357,7 +1372,7 @@ export class Match {
 
     const needsGun = !p.weapon || p.ammo <= 0;
     if (p.ai.t <= 0) {
-      p.ai.t = 0.18 + this.rng.next() * 0.14;
+      p.ai.t = 0.28 + this.rng.next() * 0.24;
       let en: PlayerState | null = null;
       let ed = 1e9;
       for (const o of this.players) {
@@ -1517,16 +1532,17 @@ export class Match {
       if (p.weapon && p.ammo > 0 && w) {
         if (clear && dist < w.range * 1.5 && p.ai.fireT <= 0) {
           inp.fire = true;
-          if (this.rng.next() < 0.25) {
-            p.ai.fireT = D.react * randRange(this.rng, 0.4, 1.2);
+          if (this.rng.next() < 0.38) {
+            p.ai.fireT = D.react * randRange(this.rng, 0.7, 1.5);
           }
         } else {
           inp.fire = false;
         }
       } else if (!p.weapon) {
         inp.fire = false;
-        // Yakın mesafede aktif ve gerçekçi yumruk at
-        const punchChance = this.settings.botLevel === 'easy' ? 0.72 : this.settings.botLevel === 'normal' ? 0.92 : 1;
+        // Yakın mesafede insan temposunda yumruk at
+        const punchChance =
+          this.settings.botLevel === 'easy' ? 0.45 : this.settings.botLevel === 'normal' ? 0.68 : 0.85;
         if (dist < 60 && Math.abs(en.y - p.y) < 56 && p.punchCd <= 0 && this.rng.next() < punchChance) {
           inp.punch = true;
         }
@@ -1535,7 +1551,7 @@ export class Match {
         inp.pick = true;
       }
 
-      // Gelen mermiye/ateşe karşı yuvarlanarak kaçınma
+      // Gelen mermiye/ateşe karşı daha insansı sıklıkta yuvarlanarak kaçınma
       if (p.rollCd <= 0) {
         let incoming = false;
         for (const b of this.bullets) {
@@ -1543,14 +1559,14 @@ export class Match {
           const bx = p.x - b.x;
           const by = p.y - 28 - b.y;
           const bd = Math.hypot(bx, by);
-          if (bd < 190 && bx * b.vx + by * b.vy > 0) {
+          if (bd < 180 && bx * b.vx + by * b.vy > 0) {
             incoming = true;
             break;
           }
         }
         if (
-          (incoming && this.rng.next() < 0.14 * D.aggr) ||
-          (dist < 300 && en.input.fire && this.rng.next() < 0.025 * D.aggr)
+          (incoming && this.rng.next() < 0.08 * D.aggr) ||
+          (dist < 280 && en.input.fire && this.rng.next() < 0.015 * D.aggr)
         ) {
           inp.roll = true;
         }

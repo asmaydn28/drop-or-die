@@ -159,8 +159,10 @@ export function computeTouchInput(
     mx = clamp(scaled * 1.18, -1, 1);
   }
 
-  // Sol analog yalnızca hareket içindir; dikey eksen zıplama veya platformdan inme tetiklemez
-  const down = false;
+  // Sol analog aşağı itilip ZIPLA'ya basıldığında tek yönlü platformdan inmek için down aktif olur.
+  // Yukarı itiş zıplatmaz ve flick takla atmaz.
+  const down =
+    src.moveActive && src.moveY >= 0.58 && Math.abs(src.moveX) < 0.72;
 
   const aimMag = Math.hypot(src.aimX, src.aimY);
   let aimMode: 'stick' | 'auto' | 'none' = 'none';

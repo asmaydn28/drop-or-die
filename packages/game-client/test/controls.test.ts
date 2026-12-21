@@ -52,17 +52,19 @@ describe('computeTouchInput & updateMoveStickState', () => {
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).mx).toBe(-1);
   });
 
-  it('does not trigger jump, roll, or platform drop from left analog vertical/flick input', () => {
+  it('does not trigger jump or roll from left analog vertical/flick input, and sets down for platform drop', () => {
     const src = createTouchInputSource();
     updateMoveStickState(src, 0, -0.95, 0, 0.016);
     expect(src.edgeJump).toBe(false);
     expect(src.edgeRoll).toBe(false);
+    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
     updateMoveStickState(src, 0.95, 0, 0.1, 0.02);
     expect(src.edgeRoll).toBe(false);
+    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
     updateMoveStickState(src, 0.1, 0.9, 0.1, 0.016);
-    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
+    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(true);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).jump).toBe(false);
   });
 

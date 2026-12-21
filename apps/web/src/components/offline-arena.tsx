@@ -5,8 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
-  Crosshair,
-  GraduationCap,
   Languages,
   Maximize2,
   Pause,
@@ -26,7 +24,7 @@ import {
   type HudSnapshot,
   type TransportStatus,
 } from '@drop-or-die/game-client';
-import type { OnlineSessionConfig, TutorialAction } from '@drop-or-die/game-client/pixi';
+import type { OnlineSessionConfig } from '@drop-or-die/game-client/pixi';
 import { MAPS, WEAPONS } from '@drop-or-die/game-core';
 import {
   PCOLORS,
@@ -43,7 +41,6 @@ import { OfflineIndicator, PWAInstallButton } from '@/components/pwa-controls';
 import { RotateBlocker } from '@/components/rotate-blocker';
 import { SettingsDrawer } from '@/components/settings-drawer';
 import { TouchControls } from '@/components/touch-controls';
-import { TUTORIAL_STEPS, TutorialOverlay } from '@/components/tutorial-overlay';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useViewport } from '@/hooks/use-viewport';
@@ -87,13 +84,10 @@ export function OfflineArena() {
     setControlSettings,
   } = useUiStore();
 
-  const [mode, setMode] = useState<'menu' | 'lobby' | 'online' | 'match' | 'tutorial'>('menu');
+  const [mode, setMode] = useState<'menu' | 'lobby' | 'online' | 'match'>('menu');
   const [hud, setHud] = useState<HudSnapshot | null>(null);
-  const [hitboxes, setHitboxes] = useState(false);
   const [showPerf, setShowPerf] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [tutStep, setTutStep] = useState(0);
-  const [tutDone, setTutDone] = useState(false);
   const [stats, setStats] = useState<LocalStats>(EMPTY_STATS);
 
   // Online multiplayer state (low-frequency UI state only; 60 Hz sim runs outside React)
@@ -105,14 +99,12 @@ export function OfflineArena() {
   const [initialRoomCode, setInitialRoomCode] = useState('');
   const [onlineSession, setOnlineSession] = useState<OnlineSessionConfig | null>(null);
 
-  const inGame = mode === 'match' || mode === 'tutorial' || mode === 'online';
+  const inGame = mode === 'match' || mode === 'online';
   const isMatchLike = mode === 'match' || mode === 'online';
   const viewport = useViewport(inGame);
   const arenaRef = useRef<PixiArenaHandle | null>(null);
   const transportRef = useRef<WebSocketTransport | null>(null);
   const touchRef = useRef(createTouchInputSource());
-  const tutStepRef = useRef(0);
-  const tutDoneRef = useRef(false);
   const recordedMatchRef = useRef(false);
 
   const t = MESSAGES[locale];
@@ -127,18 +119,18 @@ export function OfflineArena() {
     () =>
       safeSettings({
         wins: 3,
-        roundTime: mode === 'tutorial' ? 600 : 90,
+        roundTime: 90,
         maxPlayers: 6,
-        botCount: mode === 'tutorial' ? 1 : botCount,
-        botLevel: mode === 'tutorial' ? 'easy' : botLevel,
-        rate: mode === 'tutorial' ? 'low' : 'normal',
-        barrels: mode !== 'tutorial',
+        botCount,
+        botLevel,
+        rate: 'normal',
+        barrels: true,
         shake: true,
         fx: fxQuality === 'low' ? 'low' : 'high',
-        map: mode === 'tutorial' ? 0 : mapIdx,
+        map: mapIdx,
         mode: 'ffa',
       }),
-    [botCount, botLevel, fxQuality, mapIdx, mode],
+    [botCount, botLevel, fxQuality, mapIdx],
   );
 
   // Hydration-safe localStorage okuma (SSR sırasında çalışmaz)
@@ -285,12 +277,6 @@ export function OfflineArena() {
     arenaRef.current?.restart(matchSettings, nick, colorIndex, 'soldier');
   };
 
-  const handleToggleHitboxes = () => {
-    const next = !hitboxes;
-    setHitboxes(next);
-    arenaRef.current?.setShowHitboxes(next);
-  };
-
   const persistProfile = () => {
     try {
       localStorage.setItem('dd_v2_nick', nick);
@@ -396,40 +382,6 @@ export function OfflineArena() {
     transportRef.current?.send({ t: 'room:settings', settings: patch });
   };
 
-  const startTutorial = () => {
-    persistProfile();
-    recordedMatchRef.current = false;
-    tutStepRef.current = 0;
-    tutDoneRef.current = false;
-    setTutStep(0);
-    setTutDone(false);
-    setHud(null);
-    setSettingsOpen(false);
-    setMode('tutorial');
-  };
-
-  const handleTutorialAction = useCallback((action: TutorialAction) => {
-    if (tutDoneRef.current) return;
-    const expected = TUTORIAL_STEPS[tutStepRef.current];
-    if (action !== expected) return;
-    const next = tutStepRef.current + 1;
-    if (next >= TUTORIAL_STEPS.length) {
-      tutDoneRef.current = true;
-      setTutDone(true);
-    } else {
-      tutStepRef.current = next;
-      setTutStep(next);
-    }
-  }, []);
-
-  const handleReplayTutorial = () => {
-    tutStepRef.current = 0;
-    tutDoneRef.current = false;
-    setTutStep(0);
-    setTutDone(false);
-    arenaRef.current?.restart(matchSettings, nick, colorIndex, 'soldier');
-  };
-
   const sortedPlayers = useMemo(() => {
     if (!hud) return [];
     return [...hud.players].sort((a, b) => b.score - a.score || b.kills - a.kills || b.dmg - a.dmg);
@@ -529,15 +481,6 @@ export function OfflineArena() {
                   {t.playOnline}
                 </Button>
               </div>
-              <Button
-                variant="secondary"
-                size="lg"
-                className="w-full min-h-[44px]"
-                onClick={startTutorial}
-              >
-                <GraduationCap className="h-4 w-4" />
-                {t.startTutorial}
-              </Button>
             </Card>
 
             <Card className="p-4 sm:p-5 space-y-4">
@@ -700,14 +643,12 @@ export function OfflineArena() {
         botLevel={botLevel}
         fxQuality={fxQuality}
         soundEnabled={soundEnabled}
-        showHitboxes={hitboxes}
+        showHitboxes={false}
         controlSettings={controlSettings}
         touchInputRef={touchRef}
-        tutorial={mode === 'tutorial'}
         online={mode === 'online' && onlineSession ? onlineSession : undefined}
         loadingLabel={t.loadingEngine}
         onHudUpdate={handleHudUpdate}
-        onTutorialAction={handleTutorialAction}
       />
 
       {/* Dokunmatik yüzen çift analog + sağ kenar butonlar */}
@@ -801,15 +742,6 @@ export function OfflineArena() {
           <Button
             variant="secondary"
             size="sm"
-            className="hidden min-h-[44px] min-w-[44px] px-2 sm:inline-flex"
-            onClick={handleToggleHitboxes}
-            title={t.hitboxes}
-          >
-            <Crosshair className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
             className="min-h-[44px] min-w-[44px] px-2"
             onClick={() => setSettingsOpen(true)}
             title={t.settings}
@@ -827,19 +759,6 @@ export function OfflineArena() {
           </Button>
         </div>
       </div>
-
-      {/* Eğitim rehber şeridi */}
-      {mode === 'tutorial' && !showRotateBlocker && (
-        <TutorialOverlay
-          t={t}
-          stepIndex={tutStep}
-          done={tutDone}
-          isTouch={showTouch}
-          onSkip={() => setMode('menu')}
-          onReplay={handleReplayTutorial}
-          onPlayMatch={startMatch}
-        />
-      )}
 
       {/* Performans tanı kutusu (F3) */}
       {showPerf && hud && (

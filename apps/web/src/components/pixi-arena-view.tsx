@@ -11,7 +11,6 @@ import {
 import type {
   OnlineSessionConfig,
   PixiArenaController,
-  TutorialAction,
 } from '@drop-or-die/game-client/pixi';
 import type { BotLevel, CostumeId, MatchSettings } from '@drop-or-die/shared';
 
@@ -38,14 +37,12 @@ export interface PixiArenaViewProps {
   botLevel: BotLevel;
   fxQuality: FxQualityMode;
   soundEnabled: boolean;
-  showHitboxes: boolean;
+  showHitboxes?: boolean;
   controlSettings: ControlSettings;
   touchInputRef?: React.MutableRefObject<TouchInputSource>;
-  tutorial?: boolean;
   online?: OnlineSessionConfig;
   loadingLabel: string;
   onHudUpdate: (hud: HudSnapshot) => void;
-  onTutorialAction?: (action: TutorialAction) => void;
 }
 
 type ActiveController = PixiArenaController | DebugArenaController;
@@ -63,21 +60,18 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     botLevel,
     fxQuality,
     soundEnabled,
-    showHitboxes,
+    showHitboxes = false,
     controlSettings,
     touchInputRef,
-    tutorial,
     online,
     loadingLabel,
     onHudUpdate,
-    onTutorialAction,
   },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ActiveController | null>(null);
   const onHudUpdateRef = useRef(onHudUpdate);
-  const onTutorialActionRef = useRef(onTutorialAction);
   const initialPropsRef = useRef({
     settings,
     nick,
@@ -89,7 +83,6 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     showHitboxes,
     controlSettings,
     touchInputRef,
-    tutorial,
     online,
   });
 
@@ -98,10 +91,6 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
   useEffect(() => {
     onHudUpdateRef.current = onHudUpdate;
   }, [onHudUpdate]);
-
-  useEffect(() => {
-    onTutorialActionRef.current = onTutorialAction;
-  }, [onTutorialAction]);
 
   useImperativeHandle(
     ref,
@@ -188,9 +177,7 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
         nick: init.nick,
         colorIndex: init.colorIndex,
         botLevel: init.botLevel,
-        tutorial: init.tutorial,
         onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
-        onTutorialAction: (action) => onTutorialActionRef.current?.(action),
       });
       fallback.setShowHitboxes(init.showHitboxes);
       activeCtrl = fallback;
@@ -216,10 +203,8 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
           soundEnabled: init.soundEnabled,
           controlSettings: init.controlSettings,
           touchInput: init.touchInputRef?.current,
-          tutorial: init.tutorial,
           online: init.online,
           onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
-          onTutorialAction: (action) => onTutorialActionRef.current?.(action),
           onFatalRenderError: (err) => switchToCanvasFallback(err),
         });
         ctrl.setShowHitboxes(init.showHitboxes);

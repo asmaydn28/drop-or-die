@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  getActionButtonSizePx,
   getStickRadiusPx,
   resetTouchInputSource,
   updateMoveStickState,
@@ -66,21 +65,30 @@ export function TouchControls({
   const knobSize = Math.round(stickRadius * 0.76);
   const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
 
-  // Ekran genişliğine ve yüksekliğine göre eşit boyutlu & eşit aralıklı 3'lü buton sırası (ZIPLA / YUVARLAN / AL)
-  const guideSize = Math.round(clampVal(baseSize * 0.76, 74, 118));
-  const rawBtnSize = getActionButtonSizePx(settings.controlSize, safeW, safeH);
-  const maxBtnFromWidth = Math.floor((safeW * 0.44 - 20) / 3);
-  const maxBtnFromHeight = Math.floor((safeH - guideSize - 92) * 0.75);
-  const btnSize = Math.round(
-    clampVal(Math.min(rawBtnSize, maxBtnFromWidth, Math.max(44, maxBtnFromHeight)), 44, 68),
-  );
-  const btnGap = Math.round(clampVal(btnSize * 0.18, 8, 14));
-  const edgeOffsetPx = Math.round(clampVal(safeW * 0.022, 12, 24));
-  const stickBottomPx = Math.round(clampVal(safeH * 0.032, 10, 22));
-  const rowBottomPx = stickBottomPx + guideSize + Math.round(clampVal(safeH * 0.032, 12, 20));
-  const rowWidthPx = btnSize * 3 + btnGap * 2;
-  // Guide dairesini buton sırasının merkezine göre hizala ki her telefonda dengeli dursun
-  const guideSideOffsetPx = edgeOffsetPx + Math.max(0, Math.round((rowWidthPx - guideSize) / 2));
+  // Ekran boyutuna göre sağ analoğun merkezine eş uzaklıkta yay üzerinde hizalanmış eşit yuvarlak butonlar
+  const sizeScale = settings.controlSize === 'sm' ? 0.9 : settings.controlSize === 'lg' ? 1.08 : 1;
+  const guideSize = Math.round(clampVal(baseSize * 0.74, 72, 112));
+  const btnSize = Math.round(clampVal(safeH * 0.152 * sizeScale, 52, 68));
+  const btnGap = Math.round(clampVal(btnSize * 0.3, 15, 22));
+  const edgeOffsetPx = Math.round(clampVal(safeW * 0.02, 10, 22));
+  const stickBottomPx = Math.round(clampVal(safeH * 0.028, 10, 20));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.16, 6, 12));
+
+  // Sağ analog rehber halkasının merkezi ve eş merkezli yay yarıçapı
+  const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
+  const guideCenterBottomPx = stickBottomPx + guideSize / 2;
+  const orbitRadius = guideSize / 2 + btnSize / 2 + btnGap;
+  const diag = orbitRadius * Math.SQRT1_2; // 45°
+
+  // Çeyrek daire yay konumları (90° AL, 45° YUVARLAN, 0° ZIPLA — sol el modunda otomatik aynalanır)
+  const alSidePx = Math.round(guideCenterSidePx - btnSize / 2);
+  const alBottomPx = Math.round(guideCenterBottomPx + orbitRadius - btnSize / 2);
+
+  const rollSidePx = Math.round(guideCenterSidePx + diag - btnSize / 2);
+  const rollBottomPx = Math.round(guideCenterBottomPx + diag - btnSize / 2);
+
+  const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
+  const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
 
   const stateRef = useRef({
     movePid: null as number | null,
@@ -365,7 +373,30 @@ export function TouchControls({
 
   const leftIsMove = !settings.leftHanded;
   const pickHighlighted = Boolean(nearPickupLabel);
-  const labelFontPx = Math.max(8, Math.min(10, Math.round(btnSize * 0.18)));
+  const labelFontPx = Math.round(clampVal(btnSize * 0.175, 9, 11));
+  const rollFontPx = Math.round(clampVal(btnSize * 0.15, 8, 10));
+
+  const placeArcButton = (
+    sidePx: number,
+    bottomPx: number,
+    fontSize: number = labelFontPx,
+  ): React.CSSProperties => {
+    const bottomDelta = bottomPx - stickBottomPx;
+    const sideDelta = sidePx - guideSideOffsetPx;
+    return {
+      width: btnSize,
+      height: btnSize,
+      fontSize,
+      bottom: `calc(max(${stickBottomPx}px, env(safe-area-inset-bottom)) + ${bottomDelta}px)`,
+      ...(leftIsMove
+        ? {
+            right: `calc(max(${guideSideOffsetPx}px, env(safe-area-inset-right)) + ${sideDelta}px)`,
+          }
+        : {
+            left: `calc(max(${guideSideOffsetPx}px, env(safe-area-inset-left)) + ${sideDelta}px)`,
+          }),
+    };
+  };
 
   return (
     <div
@@ -401,7 +432,7 @@ export function TouchControls({
           </div>
         )}
 
-        {/* Dinamik yüzen hareket analoğu (sadece yatay hareket) */}
+        {/* Dinamik yüzen hareket analoğu (yatay hareket + aşağı itince platformdan inme) */}
         <div
           ref={moveBaseRef}
           className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--cyan)]/65 bg-[#080b11]/35 will-change-transform"
@@ -456,58 +487,47 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* Sağ analoğun üstünde eşit boyutlu ve eşit aralıklı ZIPLA / YUVARLAN / AL tuşları */}
-      <div
-        className="pointer-events-auto fixed z-30 flex items-center"
-        style={{
-          gap: btnGap,
-          bottom: `max(${rowBottomPx}px, calc(env(safe-area-inset-bottom) + ${rowBottomPx - 8}px))`,
-          ...(leftIsMove
-            ? { right: `max(${edgeOffsetPx}px, env(safe-area-inset-right))` }
-            : { left: `max(${edgeOffsetPx}px, env(safe-area-inset-left))` }),
-        }}
+      {/* Sağ analoğu yay şeklinde saran eşit boyutlu yuvarlak tuşlar (AL / YUVARLAN / ZIPLA) */}
+      <button
+        type="button"
+        {...bindAction('pick')}
+        style={placeArcButton(alSidePx, alBottomPx)}
+        className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
+          pickHighlighted
+            ? 'animate-pickup-pulse border-[var(--amber)] bg-[var(--amber)]/30 text-[var(--amber)]'
+            : pressedBtn === 'pick'
+              ? 'scale-95 border-[var(--amber)] bg-[var(--amber)]/50 text-white'
+              : 'border-[var(--amber)]/75 bg-[#080b11]/74 text-[var(--amber)]'
+        }`}
       >
-        <button
-          type="button"
-          {...bindAction('jump')}
-          style={{ width: btnSize, height: btnSize, fontSize: labelFontPx }}
-          className={`flex shrink-0 items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
-            pressedBtn === 'jump'
-              ? 'scale-95 border-[var(--acid)] bg-[var(--acid)]/50 text-white'
-              : 'border-[var(--acid)]/75 bg-[#080b11]/72 text-[var(--acid)]'
-          }`}
-        >
-          {t.touchJump}
-        </button>
+        {nearPickupLabel || !hasWeapon ? t.touchPick : t.touchThrow}
+      </button>
 
-        <button
-          type="button"
-          {...bindAction('roll')}
-          style={{ width: btnSize, height: btnSize, fontSize: labelFontPx }}
-          className={`flex shrink-0 items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-tight transition-transform touch-none ${
-            pressedBtn === 'roll'
-              ? 'scale-95 border-[var(--cyan)] bg-[var(--cyan)]/50 text-white'
-              : 'border-[var(--cyan)]/75 bg-[#080b11]/72 text-[var(--cyan)]'
-          }`}
-        >
-          {t.touchRoll}
-        </button>
+      <button
+        type="button"
+        {...bindAction('roll')}
+        style={placeArcButton(rollSidePx, rollBottomPx, rollFontPx)}
+        className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-tight transition-transform touch-none ${
+          pressedBtn === 'roll'
+            ? 'scale-95 border-[var(--cyan)] bg-[var(--cyan)]/50 text-white'
+            : 'border-[var(--cyan)]/75 bg-[#080b11]/74 text-[var(--cyan)]'
+        }`}
+      >
+        {t.touchRoll}
+      </button>
 
-        <button
-          type="button"
-          {...bindAction('pick')}
-          style={{ width: btnSize, height: btnSize, fontSize: labelFontPx }}
-          className={`flex shrink-0 items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
-            pickHighlighted
-              ? 'animate-pickup-pulse border-[var(--amber)] bg-[var(--amber)]/30 text-[var(--amber)]'
-              : pressedBtn === 'pick'
-                ? 'scale-95 border-[var(--amber)] bg-[var(--amber)]/50 text-white'
-                : 'border-[var(--amber)]/70 bg-[#080b11]/72 text-[var(--amber)]'
-          }`}
-        >
-          {nearPickupLabel || !hasWeapon ? t.touchPick : t.touchThrow}
-        </button>
-      </div>
+      <button
+        type="button"
+        {...bindAction('jump')}
+        style={placeArcButton(jumpSidePx, jumpBottomPx)}
+        className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
+          pressedBtn === 'jump'
+            ? 'scale-95 border-[var(--acid)] bg-[var(--acid)]/50 text-white'
+            : 'border-[var(--acid)]/75 bg-[#080b11]/74 text-[var(--acid)]'
+        }`}
+      >
+        {t.touchJump}
+      </button>
     </div>
   );
 }

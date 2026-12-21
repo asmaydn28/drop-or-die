@@ -170,8 +170,6 @@ interface BarrelVisual {
   pulse: Sprite;
 }
 
-export type TutorialAction = 'move' | 'jump' | 'pick' | 'shoot' | 'punch' | 'roll';
-
 export interface OnlineSessionConfig {
   transport: Transport;
   roomCode: string;
@@ -192,11 +190,9 @@ export interface PixiArenaOptions {
   soundEnabled?: boolean;
   controlSettings?: ControlSettings;
   touchInput?: TouchInputSource;
-  tutorial?: boolean;
   online?: OnlineSessionConfig;
   onHudUpdate: (hud: HudSnapshot) => void;
   onEvent?: (ev: GameEvent) => void;
-  onTutorialAction?: (action: TutorialAction) => void;
   onFatalRenderError?: (err: unknown) => void;
 }
 
@@ -307,10 +303,7 @@ export class PixiArenaController {
   private soundUnlocked = false;
   private controlSettings: ControlSettings = { ...DEFAULT_CONTROL_SETTINGS };
   private touchInput: TouchInputSource | null = null;
-  private tutorial = false;
-  private onTutorialAction?: (action: TutorialAction) => void;
   private lastMeHp = 100;
-  private lastMoveReported = 0;
 
   private readonly labelStyle = new TextStyle({
     fontFamily: '"Chakra Petch", sans-serif',
@@ -445,9 +438,7 @@ export class PixiArenaController {
     this.canvas = options.canvas;
     this.onHudUpdate = options.onHudUpdate;
     this.onEvent = options.onEvent;
-    this.onTutorialAction = options.onTutorialAction;
     this.onFatalRenderError = options.onFatalRenderError;
-    this.tutorial = Boolean(options.tutorial);
     this.touchInput = options.touchInput ?? null;
     if (options.controlSettings) {
       this.controlSettings = { ...options.controlSettings };
@@ -488,9 +479,6 @@ export class PixiArenaController {
       );
       this.match = new Match(mergedSettings.map, mergedSettings, roster);
       this.match.localId = this.localId;
-      if (this.tutorial) {
-        this.prepareTutorialState();
-      }
     }
   }
 
@@ -672,47 +660,6 @@ export class PixiArenaController {
       } else {
         this.match.events.length = 0;
       }
-    }
-  }
-
-  private prepareTutorialState(): void {
-    // Eğitim modunda hızlı başlangıç: geri sayımı atla ve yakına silah yerleştir
-    if (this.match.phase === 'countdown') {
-      this.match.phase = 'playing';
-      this.match.phaseT = 0;
-    }
-    this.match.roundTime = 600;
-    const me = this.match.byId(this.localId);
-    if (me) {
-      me.hp = 100;
-      me.invT = 0;
-      this.lastMeHp = 100;
-      this.match.pickups = [
-        {
-          id: 901,
-          x: clamp(me.x + 150, 120, WW - 120),
-          y: me.y - 16,
-          vx: 0,
-          vy: 0,
-          kind: 'weapon',
-          w: 'pistol',
-          ammo: WEAPONS.pistol.ammo,
-          life: 600,
-          bob: 0,
-        },
-        {
-          id: 902,
-          x: clamp(me.x - 170, 120, WW - 120),
-          y: me.y - 16,
-          vx: 0,
-          vy: 0,
-          kind: 'weapon',
-          w: 'rifle',
-          ammo: WEAPONS.rifle.ammo,
-          life: 600,
-          bob: 1,
-        },
-      ];
     }
   }
 
@@ -1489,9 +1436,6 @@ export class PixiArenaController {
       const input = this.buildLocalInput();
       let steps = 0;
       while (this.acc >= FIXED_STEP && steps < 5) {
-        if (this.tutorial) {
-          this.keepTutorialAlive();
-        }
         this.match.setInput(this.localId, input);
         this.match.step(FIXED_STEP);
         input.jump = false;
@@ -1538,38 +1482,6 @@ export class PixiArenaController {
     this.appliedResolution = target;
     app.renderer.resolution = target;
     app.renderer.resize(this.viewW, this.viewH);
-  }
-
-  private keepTutorialAlive(): void {
-    this.match.roundTime = 600;
-    const me = this.match.byId(this.localId);
-    if (me && me.alive && me.hp < 50) me.hp = 100;
-    for (const p of this.match.players) {
-      if (p.id === this.localId) continue;
-      // Eğitim botu pasif hedef gibi davranır
-      p.input.fire = false;
-      p.input.punch = false;
-      p.input.mx = 0;
-      if (p.hp < 40) p.hp = 100;
-      if (!p.alive) {
-        p.alive = true;
-        p.hp = 100;
-      }
-    }
-    if (this.match.pickups.length === 0 && me) {
-      this.match.pickups.push({
-        id: 905,
-        x: clamp(me.x + 140, 120, WW - 120),
-        y: me.y - 16,
-        vx: 0,
-        vy: 0,
-        kind: 'weapon',
-        w: 'pistol',
-        ammo: WEAPONS.pistol.ammo,
-        life: 600,
-        bob: 0,
-      });
-    }
   }
 
   private buildLocalInput(): InputState {
@@ -1636,18 +1548,13 @@ export class PixiArenaController {
       inp.aim = Math.atan2(wy - (me.y - AIM_Y), wx - me.x);
     }
 
-    if (this.tutorial && this.onTutorialAction) {
-      if (Math.abs(inp.mx) > 0.25) {
-        const now = performance.now();
-        if (now - this.lastMoveReported > 120) {
-          this.lastMoveReported = now;
-          this.onTutorialAction('move');
-        }
-      }
-      if (inp.jump) this.onTutorialAction('jump');
-      if (inp.punch) this.onTutorialAction('punch');
-      if (inp.roll) this.onTutorialAction('roll');
-      if (inp.fire && me?.weapon) this.onTutorialAction('shoot');
+    if (
+      (recentTouch || this.touchInput?.moveActive) &&
+      !this.touchInput?.aimActive &&
+      Math.abs(inp.mx) > 0.1
+    ) {
+      inp.aimMode = 'stick';
+      inp.aim = inp.mx < 0 ? Math.PI : 0;
     }
 
     return inp;
@@ -1969,9 +1876,6 @@ export class PixiArenaController {
           this.spawnRing(e.x, e.y, 32, e.c, 0.3);
           this.spawnText(e.x, e.y - 16, WEAPONS[e.w].n, e.c);
           this.sound.play('pickup', vol, pan);
-          if (this.tutorial && this.onTutorialAction) {
-            this.onTutorialAction('pick');
-          }
           break;
         case 'heal':
           this.spawnRing(e.x, e.y, 32, '#9dff3c', 0.34);
@@ -2035,9 +1939,6 @@ export class PixiArenaController {
         const me = this.match.byId(this.localId);
         if (me && Math.hypot(e.x - me.x, e.y - (me.y - AIM_Y)) < 68) {
           triggerHaptic('light', this.controlSettings.haptics);
-          if (this.tutorial && this.onTutorialAction) {
-            this.onTutorialAction('shoot');
-          }
         }
       }
     }
@@ -2571,9 +2472,6 @@ export class PixiArenaController {
     const roster = this.buildRoster(nextNick, nextCi, nextSettings.botCount, nextCostume);
     this.match = new Match(nextSettings.map, nextSettings, roster);
     this.match.localId = this.localId;
-    if (this.tutorial) {
-      this.prepareTutorialState();
-    }
     this.loadMapCache(this.match.mapIdx);
     this.syncPlayerVisuals();
     this.clearFxPools();

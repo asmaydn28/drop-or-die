@@ -130,10 +130,8 @@ export interface DebugArenaOptions {
   colorIndex: number;
   costume?: CostumeId;
   botLevel?: BotLevel;
-  tutorial?: boolean;
   onHudUpdate: (hud: HudSnapshot) => void;
   onEvent?: (ev: GameEvent) => void;
-  onTutorialAction?: (action: 'move' | 'jump' | 'pick' | 'shoot' | 'punch' | 'roll') => void;
 }
 
 interface BurstEffect {
@@ -165,11 +163,6 @@ export class DebugArenaController {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly onHudUpdate: (hud: HudSnapshot) => void;
   private readonly onEvent?: (ev: GameEvent) => void;
-  private readonly tutorial: boolean;
-  private readonly onTutorialAction?: (
-    action: 'move' | 'jump' | 'pick' | 'shoot' | 'punch' | 'roll',
-  ) => void;
-  private lastMoveReported = 0;
   private readonly localId = 'me';
 
   private match: Match;
@@ -283,8 +276,6 @@ export class DebugArenaController {
     this.ctx = context;
     this.onHudUpdate = options.onHudUpdate;
     this.onEvent = options.onEvent;
-    this.tutorial = Boolean(options.tutorial);
-    this.onTutorialAction = options.onTutorialAction;
 
     const mergedSettings: MatchSettings = {
       ...options.settings,
@@ -294,69 +285,10 @@ export class DebugArenaController {
     const roster = this.buildRoster(options.nick, options.colorIndex, mergedSettings.botCount);
     this.match = new Match(mergedSettings.map, mergedSettings, roster);
     this.match.localId = this.localId;
-    if (this.tutorial) {
-      this.prepareTutorialState();
-    }
 
     this.resize();
     this.bindEvents();
     this.emitHud();
-  }
-
-  private prepareTutorialState(): void {
-    if (this.match.phase === 'countdown') {
-      this.match.phase = 'playing';
-      this.match.phaseT = 0;
-    }
-    this.match.roundTime = 600;
-    const me = this.match.byId(this.localId);
-    if (me) {
-      me.hp = 100;
-      me.invT = 0;
-      this.match.pickups = [
-        {
-          id: 901,
-          x: clamp(me.x + 150, 120, WW - 120),
-          y: me.y - 16,
-          vx: 0,
-          vy: 0,
-          kind: 'weapon',
-          w: 'pistol',
-          ammo: WEAPONS.pistol.ammo,
-          life: 600,
-          bob: 0,
-        },
-        {
-          id: 902,
-          x: clamp(me.x - 170, 120, WW - 120),
-          y: me.y - 16,
-          vx: 0,
-          vy: 0,
-          kind: 'weapon',
-          w: 'rifle',
-          ammo: WEAPONS.rifle.ammo,
-          life: 600,
-          bob: 1,
-        },
-      ];
-    }
-  }
-
-  private keepTutorialAlive(): void {
-    this.match.roundTime = 600;
-    const me = this.match.byId(this.localId);
-    if (me && me.alive && me.hp < 50) me.hp = 100;
-    for (const p of this.match.players) {
-      if (p.id === this.localId) continue;
-      p.input.fire = false;
-      p.input.punch = false;
-      p.input.mx = 0;
-      if (p.hp < 40) p.hp = 100;
-      if (!p.alive) {
-        p.alive = true;
-        p.hp = 100;
-      }
-    }
   }
 
   private buildRoster(nick: string, colorIndex: number, botCount: number): RosterEntry[] {
@@ -426,9 +358,6 @@ export class DebugArenaController {
         const input = this.buildLocalInput();
         let steps = 0;
         while (this.acc >= FIXED_STEP && steps < 5) {
-          if (this.tutorial) {
-            this.keepTutorialAlive();
-          }
           this.match.setInput(this.localId, input);
           this.match.step(FIXED_STEP);
           input.jump = false;
@@ -466,9 +395,6 @@ export class DebugArenaController {
     const roster = this.buildRoster(nextNick, nextCi, nextSettings.botCount);
     this.match = new Match(nextSettings.map, nextSettings, roster);
     this.match.localId = this.localId;
-    if (this.tutorial) {
-      this.prepareTutorialState();
-    }
     this.rings = [];
     this.labels = [];
     this.shake = 0;
@@ -549,19 +475,6 @@ export class DebugArenaController {
       inp.aimMode = 'mouse';
       inp.aim = Math.atan2(wy - (me.y - AIM_Y), wx - me.x);
     }
-    if (this.tutorial && this.onTutorialAction) {
-      if (Math.abs(inp.mx) > 0.25) {
-        const now = performance.now();
-        if (now - this.lastMoveReported > 120) {
-          this.lastMoveReported = now;
-          this.onTutorialAction('move');
-        }
-      }
-      if (inp.jump) this.onTutorialAction('jump');
-      if (inp.punch) this.onTutorialAction('punch');
-      if (inp.roll) this.onTutorialAction('roll');
-      if (inp.fire && me?.weapon) this.onTutorialAction('shoot');
-    }
     return inp;
   }
 
@@ -587,8 +500,6 @@ export class DebugArenaController {
         this.labels.push({ x: ev.x, y: ev.y, vy: -45, text: '+38', color: '#9dff3c', life: 0.8 });
       } else if (ev.t === 'shot') {
         this.rings.push({ x: ev.x, y: ev.y, r: 3, maxR: 16, color: '#fff3c4', life: 0.08, maxLife: 0.08 });
-      } else if (ev.t === 'pick' && this.tutorial && this.onTutorialAction) {
-        this.onTutorialAction('pick');
       }
     }
     this.match.events.length = 0;

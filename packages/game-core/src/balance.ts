@@ -7,7 +7,6 @@ export type WeaponKey =
   | 'rifle'
   | 'rocket'
   | 'sniper'
-  | 'grenade'
   | 'axe';
 
 export type WeaponSoundKey = 'pistol' | 'uzi' | 'shotgun' | 'rifle' | 'rocket' | 'punch';
@@ -232,26 +231,6 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
     range: 640,
     life: 1.95,
   },
-  grenade: {
-    key: 'grenade',
-    n: 'BOMBA',
-    dmg: 60,
-    rof: 0.85,
-    ammo: 4,
-    spd: 640,
-    spread: 0.02,
-    pel: 1,
-    rec: 65,
-    c: '#facc15',
-    snd: 'rocket',
-    range: 320,
-    life: 1.6,
-    rocket: true,
-    gravity: 920,
-    blastRadius: 132,
-    blastDamage: 60,
-    bounce: true,
-  },
   axe: {
     key: 'axe',
     n: 'BALTA',
@@ -278,7 +257,6 @@ export const WKEYS: readonly WeaponKey[] = [
   'rifle',
   'rocket',
   'sniper',
-  'grenade',
   'axe',
 ];
 
@@ -292,7 +270,6 @@ export const DROP_WEIGHTS: readonly WeaponKey[] = [
   'rifle',
   'rocket',
   'sniper',
-  'grenade',
 ];
 
 /** Silah Oyunu (Gun Game) ilerleme sırası */
@@ -303,14 +280,13 @@ export const GUNGAME_ORDER: readonly WeaponKey[] = [
   'rifle',
   'sniper',
   'axe',
-  'grenade',
   'rocket',
 ];
 
 export const BOTDIFF: Readonly<Record<BotLevel, BotDifficultyParams>> = {
-  easy: { err: 0.22, react: 0.44, aggr: 0.6 },
-  normal: { err: 0.11, react: 0.26, aggr: 0.85 },
-  hard: { err: 0.05, react: 0.13, aggr: 1 },
+  easy: { err: 0.34, react: 0.85, aggr: 0.42 },
+  normal: { err: 0.2, react: 0.52, aggr: 0.62 },
+  hard: { err: 0.11, react: 0.3, aggr: 0.78 },
 };
 
 export function isWeaponKey(value: unknown): value is WeaponKey {
