@@ -26,6 +26,7 @@ export interface PixiArenaHandle {
   setShowHitboxes: (value: boolean) => void;
   setFxQuality: (mode: FxQualityMode) => void;
   setSoundEnabled: (enabled: boolean) => void;
+  unlockAudio: () => void;
   setControlSettings: (settings: ControlSettings) => void;
 }
 
@@ -130,6 +131,12 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
         const ctrl = controllerRef.current;
         if (ctrl && 'setSoundEnabled' in ctrl) {
           ctrl.setSoundEnabled(enabled);
+        }
+      },
+      unlockAudio: () => {
+        const ctrl = controllerRef.current;
+        if (ctrl && 'unlockAudio' in ctrl) {
+          ctrl.unlockAudio();
         }
       },
       setControlSettings: (next) => {

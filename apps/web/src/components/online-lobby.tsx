@@ -15,7 +15,6 @@ import {
 import type { TransportStatus } from '@drop-or-die/game-client';
 import { MAPS } from '@drop-or-die/game-core';
 import {
-  COSTUMES,
   normalizeRoomCode,
   type BotLevel,
   type MatchSettings,
@@ -23,12 +22,10 @@ import {
 } from '@drop-or-die/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import type { Locale } from '@/i18n';
 import type { TranslationDict } from '@/i18n/tr';
 
 interface OnlineLobbyProps {
   t: TranslationDict;
-  locale: Locale;
   connStatus: TransportStatus;
   pingMs: number;
   clientId: string | null;
@@ -46,7 +43,6 @@ interface OnlineLobbyProps {
 
 export function OnlineLobby({
   t,
-  locale,
   connStatus,
   pingMs,
   clientId,
@@ -207,24 +203,19 @@ export function OnlineLobby({
               </div>
 
               <div className="space-y-2">
-                {room.players.map((p) => {
-                  const cost = COSTUMES.find((c) => c.id === p.costume) ?? COSTUMES[0]!;
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#080b11] px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="h-3.5 w-3.5 shrink-0 rounded-sm"
-                          style={{ backgroundColor: p.color }}
-                        />
-                        <span className="truncate text-sm font-semibold text-white">{p.name}</span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
-                          {locale === 'en' ? cost.nEn : cost.n}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                {room.players.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#080b11] px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-sm"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      <span className="truncate text-sm font-semibold text-white">{p.name}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
                         {p.host ? (
                           <span className="flex items-center gap-1 rounded bg-[var(--amber)]/15 px-2 py-0.5 font-display text-[10px] font-bold text-[var(--amber)]">
                             <Crown className="h-3 w-3" />
@@ -241,10 +232,9 @@ export function OnlineLobby({
                             {p.ready ? t.readyBtn : t.notReadyBtn}
                           </span>
                         )}
-                      </div>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
 
               <div className="flex gap-2">

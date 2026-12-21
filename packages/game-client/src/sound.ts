@@ -80,9 +80,44 @@ export class SoundEngine {
     this.setIntensity(this.intensity);
   }
 
+  unlock(): void {
+    if (!this.ac) {
+      this.init();
+    }
+    const ac = this.ac;
+    if (!ac) return;
+    const state = ac.state as string;
+    if (state === 'suspended' || state === 'interrupted') {
+      try {
+        void ac.resume();
+      } catch {
+        // ignore resume errors on restricted browsers
+      }
+    }
+    // iOS Safari donanım ses hattını ilk dokunuşta açmak için sessiz 1 örnekli tampon çal
+    try {
+      const buf = ac.createBuffer(1, 1, 22050);
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      src.connect(ac.destination);
+      src.start(0);
+    } catch {
+      // ignore unlock buffer failure
+    }
+    if (this.nextNoteTime < ac.currentTime) {
+      this.nextNoteTime = ac.currentTime + 0.05;
+    }
+  }
+
   resume(): void {
-    if (this.ac && this.ac.state === 'suspended') {
-      void this.ac.resume();
+    if (!this.ac) return;
+    const state = this.ac.state as string;
+    if (state === 'suspended' || state === 'interrupted') {
+      try {
+        void this.ac.resume();
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -195,6 +230,12 @@ export class SoundEngine {
 
   play(name: SoundName, vol = 1, pan = 0): void {
     if (!this.ready || !this.enabled || this.volume <= 0) return;
+    if (this.ac) {
+      const state = this.ac.state as string;
+      if (state === 'suspended' || state === 'interrupted') {
+        this.resume();
+      }
+    }
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const prev = this.lastPlayed.get(name) ?? 0;
     if (now - prev < 26) return;

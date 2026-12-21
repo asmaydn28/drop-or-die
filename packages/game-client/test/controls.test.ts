@@ -52,40 +52,18 @@ describe('computeTouchInput & updateMoveStickState', () => {
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).mx).toBe(-1);
   });
 
-  it('triggers jump once on upward push and rearms only after returning down', () => {
+  it('does not trigger jump, roll, or platform drop from left analog vertical/flick input', () => {
     const src = createTouchInputSource();
-    updateMoveStickState(src, 0, -0.8, 0, 0.016);
-    expect(src.edgeJump).toBe(true);
-    expect(src.moveJumpArmed).toBe(false);
-
-    // Clear consumed edge while still holding up — must NOT re-trigger
-    src.edgeJump = false;
-    updateMoveStickState(src, 0, -0.85, 0, 0.016);
+    updateMoveStickState(src, 0, -0.95, 0, 0.016);
     expect(src.edgeJump).toBe(false);
+    expect(src.edgeRoll).toBe(false);
 
-    // Return near center to rearm
-    updateMoveStickState(src, 0, -0.1, 0, 0.016);
-    expect(src.moveJumpArmed).toBe(true);
+    updateMoveStickState(src, 0.95, 0, 0.1, 0.02);
+    expect(src.edgeRoll).toBe(false);
 
-    updateMoveStickState(src, 0, -0.75, 0, 0.016);
-    expect(src.edgeJump).toBe(true);
-  });
-
-  it('triggers one-way drop only when pushing down without heavy sideways input', () => {
-    const src = createTouchInputSource();
-    src.moveActive = true;
-    src.moveX = 0.2;
-    src.moveY = 0.85;
-    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(true);
-
-    src.moveX = 0.85;
+    updateMoveStickState(src, 0.1, 0.9, 0.1, 0.016);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
-  });
-
-  it('triggers roll on fast outward horizontal flick', () => {
-    const src = createTouchInputSource();
-    updateMoveStickState(src, 0.95, 0, 0.4, 0.02);
-    expect(src.edgeRoll).toBe(true);
+    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).jump).toBe(false);
   });
 
   it('supports right stick directional aim, deadzone auto-aim, and autoFire toggle', () => {

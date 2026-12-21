@@ -32,7 +32,6 @@ import {
 } from '@drop-or-die/game-core';
 import {
   BOTNAMES,
-  COSTUMES,
   PCOLORS,
   applyDeltaSnapshot,
   createDefaultInput,
@@ -814,21 +813,30 @@ export class PixiArenaController {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  private readonly handleAudioUnlock = (): void => {
+    this.unlockSound();
+  };
+
+  unlockAudio(): void {
+    this.unlockSound();
+  }
+
   private unlockSound(): void {
     if (!this.soundUnlocked) {
       this.soundUnlocked = true;
       this.sound.init();
-      this.sound.setIntensity(1);
+      this.sound.setIntensity(this.paused ? 0 : 1);
     }
-    this.sound.resume();
+    this.sound.unlock();
   }
 
   private buildRoster(
     nick: string,
     colorIndex: number,
     botCount: number,
-    costume?: CostumeId,
+    _costume?: CostumeId,
   ): RosterEntry[] {
+    void _costume;
     const safeCi = Math.abs(Math.trunc(colorIndex)) % PCOLORS.length;
     const meColor = PCOLORS[safeCi] ?? PCOLORS[0]!;
     const roster: RosterEntry[] = [
@@ -840,7 +848,7 @@ export class PixiArenaController {
         bot: false,
         host: true,
         ready: true,
-        costume: costume ?? 'soldier',
+        costume: 'soldier',
       },
     ];
     const count = clamp(botCount, 1, 5);
@@ -848,7 +856,6 @@ export class PixiArenaController {
       const ci = (safeCi + i + 1) % PCOLORS.length;
       const col = PCOLORS[ci] ?? PCOLORS[0]!;
       const name = BOTNAMES[i % BOTNAMES.length] ?? `Bot${i + 1}`;
-      const botCostume = COSTUMES[(i + 1) % COSTUMES.length]?.id ?? 'soldier';
       roster.push({
         id: `b${i}`,
         name,
@@ -857,7 +864,7 @@ export class PixiArenaController {
         bot: true,
         host: false,
         ready: true,
-        costume: botCostume,
+        costume: 'soldier',
       });
     }
     return roster;
@@ -1346,6 +1353,11 @@ export class PixiArenaController {
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('mouseup', this.handleMouseUp);
+    // Capture fazında dinle ki dokunmatik analog/buton katmanı preventDefault/stopPropagation yapsa bile ses kilidi açılsın
+    window.addEventListener('touchstart', this.handleAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('touchend', this.handleAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('pointerdown', this.handleAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('click', this.handleAudioUnlock, { passive: true, capture: true });
     window.addEventListener('blur', this.handleBlur);
     window.addEventListener('pagehide', this.handleBlur);
     window.addEventListener('orientationchange', this.handleOrientationChange);
@@ -2373,38 +2385,12 @@ export class PixiArenaController {
       vis.visor.position.set(p.facing * 4.5, -47);
       vis.torsoShade.position.set(p.facing > 0 ? -6.5 : 6.5, -22);
 
-      // Karakter kostüm silüeti (değiştiğinde bir kez çizilir, kare başına zero-GC)
-      if (vis.lastCostume !== p.costume) {
-        vis.lastCostume = p.costume;
-        const g = vis.headgear;
-        const col = hexToNum(p.color);
-        g.clear();
-        vis.helmet.visible = p.costume === 'soldier' || p.costume === 'pilot';
-        vis.band.visible = p.costume === 'soldier' || p.costume === 'ninja';
-        if (p.costume === 'ninja') {
-          g.moveTo(-9, -51).lineTo(-19, -55).lineTo(-15, -47).closePath().fill(col);
-        } else if (p.costume === 'pilot') {
-          g.rect(-9, -53, 18, 5).fill(0x1f2937);
-          g.circle(-3, -50, 3.6).fill(0x22e0ff);
-          g.circle(4, -50, 3.6).fill(0x22e0ff);
-        } else if (p.costume === 'robot') {
-          g.rect(-10, -59, 20, 11).fill(0x334155);
-          g.rect(-7, -56, 14, 4).fill(col);
-          g.rect(-1, -66, 2, 7).fill(0x94a3b8);
-          g.circle(0, -67, 2.5).fill(col);
-        } else if (p.costume === 'punk') {
-          g.moveTo(-6, -56).lineTo(-2, -67).lineTo(2, -57).lineTo(5, -66).lineTo(8, -55).closePath().fill(col);
-        } else if (p.costume === 'crown') {
-          g.moveTo(-9, -56)
-            .lineTo(-9, -65)
-            .lineTo(-3, -60)
-            .lineTo(0, -67)
-            .lineTo(3, -60)
-            .lineTo(9, -65)
-            .lineTo(9, -56)
-            .closePath()
-            .fill(0xfacc15);
-        }
+      // Tek tip karakter silüeti (sadece renkler farklı)
+      if (vis.lastCostume !== 'soldier') {
+        vis.lastCostume = 'soldier';
+        vis.headgear.clear();
+        vis.helmet.visible = true;
+        vis.band.visible = true;
       }
       vis.headgear.scale.set(p.facing, 1);
 
@@ -2623,6 +2609,9 @@ export class PixiArenaController {
 
   setSoundEnabled(on: boolean): void {
     this.sound.setEnabled(on);
+    if (on) {
+      this.unlockSound();
+    }
   }
 
   setControlSettings(settings: ControlSettings): void {
@@ -2666,6 +2655,10 @@ export class PixiArenaController {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('mouseup', this.handleMouseUp);
+    window.removeEventListener('touchstart', this.handleAudioUnlock, true);
+    window.removeEventListener('touchend', this.handleAudioUnlock, true);
+    window.removeEventListener('pointerdown', this.handleAudioUnlock, true);
+    window.removeEventListener('click', this.handleAudioUnlock, true);
     window.removeEventListener('blur', this.handleBlur);
     window.removeEventListener('pagehide', this.handleBlur);
     window.removeEventListener('orientationchange', this.handleOrientationChange);

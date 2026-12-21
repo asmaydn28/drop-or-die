@@ -132,35 +132,20 @@ export const FLICK_ROLL_SPEED = 4.6; // normalized stick units/sec
 export const DOUBLE_TAP_ROLL_MS = 280;
 
 /**
- * Sol hareket analoğu güncellenirken yukarı itişle zıplama kenar tetiğini ve
- * hızlı dışa savurma (flick) ile takla tetiğini günceller.
+ * Sol hareket analoğu yalnızca yatay hareket içindir (yukarı itiş zıplatmaz, flick takla atmaz).
  */
 export function updateMoveStickState(
   src: TouchInputSource,
   nx: number,
   ny: number,
-  prevX: number,
-  dtSec: number,
+  _prevX: number,
+  _dtSec: number,
 ): void {
+  void _prevX;
+  void _dtSec;
   src.moveX = clamp(nx, -1, 1);
   src.moveY = clamp(ny, -1, 1);
   src.moveActive = true;
-
-  // Yukarı itiş: tek seferlik zıpla kenar tetiği (parmak kaldırılmadan ateş+zıplama)
-  if (src.moveY <= JUMP_UP_THRESHOLD && src.moveJumpArmed) {
-    src.edgeJump = true;
-    src.moveJumpArmed = false;
-  } else if (src.moveY >= JUMP_REARM_THRESHOLD) {
-    src.moveJumpArmed = true;
-  }
-
-  // Yatay dışa flick: hızlı çekişte takla tetiği
-  if (dtSec > 0.004 && dtSec < 0.08) {
-    const vx = (src.moveX - prevX) / dtSec;
-    if (Math.abs(src.moveX) >= 0.88 && Math.abs(vx) >= FLICK_ROLL_SPEED && Math.sign(vx) === Math.sign(src.moveX)) {
-      src.edgeRoll = true;
-    }
-  }
 }
 
 export function computeTouchInput(
@@ -174,8 +159,8 @@ export function computeTouchInput(
     mx = clamp(scaled * 1.18, -1, 1);
   }
 
-  const down =
-    src.moveActive && src.moveY >= DROP_DOWN_THRESHOLD && Math.abs(src.moveX) < DROP_MAX_X;
+  // Sol analog yalnızca hareket içindir; dikey eksen zıplama veya platformdan inme tetiklemez
+  const down = false;
 
   const aimMag = Math.hypot(src.aimX, src.aimY);
   let aimMode: 'stick' | 'auto' | 'none' = 'none';

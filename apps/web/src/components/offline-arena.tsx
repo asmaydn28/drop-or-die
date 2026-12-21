@@ -29,12 +29,10 @@ import {
 import type { OnlineSessionConfig, TutorialAction } from '@drop-or-die/game-client/pixi';
 import { MAPS, WEAPONS } from '@drop-or-die/game-core';
 import {
-  COSTUMES,
   PCOLORS,
   normalizeRoomCode,
   safeSettings,
   type BotLevel,
-  type CostumeId,
   type MatchSettings,
   type RoomStatePayload,
   type ServerMessage,
@@ -74,7 +72,6 @@ export function OfflineArena() {
     botCount,
     botLevel,
     colorIndex,
-    costume,
     nick,
     fxQuality,
     soundEnabled,
@@ -84,7 +81,6 @@ export function OfflineArena() {
     setBotCount,
     setBotLevel,
     setColorIndex,
-    setCostume,
     setNick,
     setFxQuality,
     setSoundEnabled,
@@ -160,10 +156,6 @@ export function OfflineArena() {
             setColorIndex(Math.trunc(parsed));
           }
         }
-        const savedCostume = localStorage.getItem('dd_v2_costume');
-        if (savedCostume && COSTUMES.some((c) => c.id === savedCostume)) {
-          setCostume(savedCostume as CostumeId);
-        }
         const savedFx = localStorage.getItem('dd_v2_fx');
         if (isFxMode(savedFx)) setFxQuality(savedFx);
         const savedSfx = localStorage.getItem('dd_v2_sfx');
@@ -189,7 +181,6 @@ export function OfflineArena() {
     setLocale,
     setNick,
     setColorIndex,
-    setCostume,
     setFxQuality,
     setSoundEnabled,
     setControlSettings,
@@ -291,7 +282,7 @@ export function OfflineArena() {
       transportRef.current?.send({ t: 'room:rematch' });
       return;
     }
-    arenaRef.current?.restart(matchSettings, nick, colorIndex, costume);
+    arenaRef.current?.restart(matchSettings, nick, colorIndex, 'soldier');
   };
 
   const handleToggleHitboxes = () => {
@@ -304,7 +295,6 @@ export function OfflineArena() {
     try {
       localStorage.setItem('dd_v2_nick', nick);
       localStorage.setItem('dd_v2_ci', String(colorIndex));
-      localStorage.setItem('dd_v2_costume', costume);
     } catch {
       // ignore
     }
@@ -380,7 +370,7 @@ export function OfflineArena() {
     setRoomError(null);
     ensureTransport().send({
       t: 'room:create',
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex, costume },
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex, costume: 'soldier' },
       settings: matchSettings,
     });
   };
@@ -390,7 +380,7 @@ export function OfflineArena() {
     ensureTransport().send({
       t: 'room:join',
       code,
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex, costume },
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex, costume: 'soldier' },
     });
   };
 
@@ -437,7 +427,7 @@ export function OfflineArena() {
     tutDoneRef.current = false;
     setTutStep(0);
     setTutDone(false);
-    arenaRef.current?.restart(matchSettings, nick, colorIndex, costume);
+    arenaRef.current?.restart(matchSettings, nick, colorIndex, 'soldier');
   };
 
   const sortedPlayers = useMemo(() => {
@@ -520,28 +510,6 @@ export function OfflineArena() {
                       }`}
                       style={{ backgroundColor: col.c }}
                     />
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.costumeLabel}
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {COSTUMES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setCostume(c.id)}
-                      className={`min-h-[44px] rounded-lg border px-2 py-1.5 text-[11px] font-bold tracking-wide transition-colors cursor-pointer ${
-                        costume === c.id
-                          ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/30'
-                      }`}
-                    >
-                      {locale === 'en' ? c.nEn : c.n}
-                    </button>
                   ))}
                 </div>
               </div>
@@ -697,7 +665,6 @@ export function OfflineArena() {
       <>
         <OnlineLobby
           t={t}
-          locale={locale}
           connStatus={connStatus}
           pingMs={pingMs}
           clientId={clientId}
@@ -729,7 +696,7 @@ export function OfflineArena() {
         settings={mode === 'online' && onlineSession ? onlineSession.settings : matchSettings}
         nick={nick}
         colorIndex={colorIndex}
-        costume={costume}
+        costume="soldier"
         botLevel={botLevel}
         fxQuality={fxQuality}
         soundEnabled={soundEnabled}
@@ -753,6 +720,7 @@ export function OfflineArena() {
           hasWeapon={Boolean(hud?.me?.weapon)}
           nearPickupLabel={hud?.nearPickupLabel ?? null}
           t={t}
+          onUserGesture={() => arenaRef.current?.unlockAudio()}
         />
       )}
 

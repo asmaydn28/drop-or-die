@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  DOUBLE_TAP_ROLL_MS,
   getActionButtonSizePx,
   getStickRadiusPx,
   resetTouchInputSource,
@@ -12,15 +11,9 @@ import {
 } from '@drop-or-die/game-client';
 import type { TranslationDict } from '@/i18n/tr';
 
-interface StickVisual {
-  active: boolean;
-  cx: number;
-  cy: number;
-  kx: number;
-  ky: number;
+function clampVal(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
 }
-
-const IDLE_STICK: StickVisual = { active: false, cx: 0, cy: 0, kx: 0, ky: 0 };
 
 interface TouchControlsProps {
   touchRef: React.MutableRefObject<TouchInputSource>;
@@ -30,14 +23,15 @@ interface TouchControlsProps {
   hasWeapon: boolean;
   nearPickupLabel: string | null;
   t: TranslationDict;
+  onUserGesture?: () => void;
 }
 
 /**
- * İki başparmaklı yüzen (floating) sanal analog ve eylem butonları.
- * - Sol yarı: hareket, yukarı itişte zıplama, aşağı itişte platformdan inme, flick/çift dokunuşta takla.
- * - Sağ yarı: nişan + otomatik ateş (ayarlanabilir).
- * - Her kontrol kendi pointerId'sini takip eder; iOS Safari takılı parmak korumalıdır.
- * - 60 Hz konum değerleri yalnızca `touchRef` içine yazılır (React re-render olmaz).
+ * İki başparmaklı mobil dokunmatik kontrol katmanı:
+ * - Sol analog (%42 sol alan): YALNIZCA yatay hareket (yukarı itince zıplamaz, flick takla atmaz).
+ * - Sağ analog (%42 sağ alan): nişan + otomatik ateş (silahsızken yumruk).
+ * - Ortadaki %16 ölü bölge sayesinde iki analog asla ekran ortasında üst üste binmez veya kaymaz.
+ * - Sağ analoğun üstünde eşit boyutlu ve eşit aralıklı ZIPLA, YUVARLAN ve AL butonları yer alır.
  */
 export function TouchControls({
   touchRef,
@@ -47,6 +41,7 @@ export function TouchControls({
   hasWeapon,
   nearPickupLabel,
   t,
+  onUserGesture,
 }: TouchControlsProps) {
   const moveZoneRef = useRef<HTMLDivElement | null>(null);
   const aimZoneRef = useRef<HTMLDivElement | null>(null);
@@ -54,29 +49,48 @@ export function TouchControls({
   const moveBaseRef = useRef<HTMLDivElement | null>(null);
   const aimKnobRef = useRef<HTMLDivElement | null>(null);
   const aimBaseRef = useRef<HTMLDivElement | null>(null);
+  const onUserGestureRef = useRef(onUserGesture);
 
   const [moveActiveUi, setMoveActiveUi] = useState(false);
   const [aimActiveUi, setAimActiveUi] = useState(false);
-  const [pressedBtn, setPressedBtn] = useState<'punch' | 'pick' | 'roll' | null>(null);
+  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | null>(null);
 
-  const stickRadius = getStickRadiusPx(settings.controlSize, viewW, viewH);
-  const btnSize = getActionButtonSizePx(settings.controlSize, viewW, viewH);
-  const knobSize = Math.round(stickRadius * 0.78);
+  useEffect(() => {
+    onUserGestureRef.current = onUserGesture;
+  }, [onUserGesture]);
+
+  const safeW = Math.max(320, viewW || 667);
+  const safeH = Math.max(300, viewH || 375);
+  const stickRadius = getStickRadiusPx(settings.controlSize, safeW, safeH);
   const baseSize = stickRadius * 2;
-  const maxTravel = Math.max(24, stickRadius - knobSize * 0.36);
+  const knobSize = Math.round(stickRadius * 0.76);
+  const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
+
+  // Ekran genişliğine ve yüksekliğine göre eşit boyutlu & eşit aralıklı 3'lü buton sırası (ZIPLA / YUVARLAN / AL)
+  const guideSize = Math.round(clampVal(baseSize * 0.76, 74, 118));
+  const rawBtnSize = getActionButtonSizePx(settings.controlSize, safeW, safeH);
+  const maxBtnFromWidth = Math.floor((safeW * 0.44 - 20) / 3);
+  const maxBtnFromHeight = Math.floor((safeH - guideSize - 92) * 0.75);
+  const btnSize = Math.round(
+    clampVal(Math.min(rawBtnSize, maxBtnFromWidth, Math.max(44, maxBtnFromHeight)), 44, 68),
+  );
+  const btnGap = Math.round(clampVal(btnSize * 0.18, 8, 14));
+  const edgeOffsetPx = Math.round(clampVal(safeW * 0.022, 12, 24));
+  const stickBottomPx = Math.round(clampVal(safeH * 0.032, 10, 22));
+  const rowBottomPx = stickBottomPx + guideSize + Math.round(clampVal(safeH * 0.032, 12, 20));
+  const rowWidthPx = btnSize * 3 + btnGap * 2;
+  // Guide dairesini buton sırasının merkezine göre hizala ki her telefonda dengeli dursun
+  const guideSideOffsetPx = edgeOffsetPx + Math.max(0, Math.round((rowWidthPx - guideSize) / 2));
 
   const stateRef = useRef({
     movePid: null as number | null,
     moveOriginX: 0,
     moveOriginY: 0,
     moveLastAt: 0,
-    moveLastTapAt: 0,
     aimPid: null as number | null,
     aimOriginX: 0,
     aimOriginY: 0,
     aimLastAt: 0,
-    visMove: { ...IDLE_STICK },
-    visAim: { ...IDLE_STICK },
   });
 
   useEffect(() => {
@@ -94,7 +108,7 @@ export function TouchControls({
     ) => {
       if (baseEl) {
         baseEl.style.opacity = active ? '1' : '0';
-        baseEl.style.transform = `translate3d(${cx - stickRadius}px, ${cy - stickRadius}px, 0)`;
+        baseEl.style.transform = `translate3d(${(cx - stickRadius).toFixed(1)}px, ${(cy - stickRadius).toFixed(1)}px, 0)`;
       }
       if (knobEl) {
         knobEl.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
@@ -146,7 +160,15 @@ export function TouchControls({
         }
         const prevX = src.moveX;
         updateMoveStickState(src, dx / maxTravel, dy / maxTravel, prevX, dt);
-        applyBase(moveBaseRef.current, moveKnobRef.current, st.moveOriginX, st.moveOriginY, dx, dy, true);
+        applyBase(
+          moveBaseRef.current,
+          moveKnobRef.current,
+          st.moveOriginX,
+          st.moveOriginY,
+          dx,
+          dy,
+          true,
+        );
       } else if (st.aimPid !== null && e.pointerId === st.aimPid) {
         st.aimLastAt = now;
         const zone = aimZoneRef.current?.getBoundingClientRect();
@@ -162,7 +184,15 @@ export function TouchControls({
         src.aimX = dx / maxTravel;
         src.aimY = dy / maxTravel;
         src.aimActive = true;
-        applyBase(aimBaseRef.current, aimKnobRef.current, st.aimOriginX, st.aimOriginY, dx, dy, true);
+        applyBase(
+          aimBaseRef.current,
+          aimKnobRef.current,
+          st.aimOriginX,
+          st.aimOriginY,
+          dx,
+          dy,
+          true,
+        );
       }
     };
 
@@ -212,30 +242,28 @@ export function TouchControls({
   }, [maxTravel, stickRadius, touchRef]);
 
   const handleMoveDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    onUserGestureRef.current?.();
     const src = touchRef.current;
     const st = stateRef.current;
-    const now = performance.now();
-    src.lastTouchAt = now;
-    if (st.movePid !== null && now - st.moveLastAt < 650) return;
+    // Başka bir parmak zaten sol analogdaysa veya aynı parmak sağ analogdaysa yoksay
+    if (st.movePid !== null || e.pointerId === st.aimPid) return;
 
     e.preventDefault();
+    e.stopPropagation();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // ignore capture failures on older Safari
+      // Eski Safari'de capture başarısız olursa pencere listener'ı devralır
     }
 
-    // Çift dokunuş: takla
-    if (now - st.moveLastTapAt < DOUBLE_TAP_ROLL_MS) {
-      src.edgeRoll = true;
-      st.moveLastTapAt = 0;
-    } else {
-      st.moveLastTapAt = now;
-    }
+    const now = performance.now();
+    src.lastTouchAt = now;
 
     const rect = e.currentTarget.getBoundingClientRect();
-    const ox = e.clientX - rect.left;
-    const oy = e.clientY - rect.top;
+    const pad = stickRadius + 6;
+    const ox = clampVal(e.clientX - rect.left, pad, Math.max(pad, rect.width - pad));
+    const oy = clampVal(e.clientY - rect.top, pad, Math.max(pad, rect.height - pad));
+
     st.movePid = e.pointerId;
     st.moveOriginX = ox;
     st.moveOriginY = oy;
@@ -243,12 +271,11 @@ export function TouchControls({
     src.moveActive = true;
     src.moveX = 0;
     src.moveY = 0;
-    src.moveJumpArmed = true;
     setMoveActiveUi(true);
 
     if (moveBaseRef.current) {
       moveBaseRef.current.style.opacity = '1';
-      moveBaseRef.current.style.transform = `translate3d(${ox - stickRadius}px, ${oy - stickRadius}px, 0)`;
+      moveBaseRef.current.style.transform = `translate3d(${(ox - stickRadius).toFixed(1)}px, ${(oy - stickRadius).toFixed(1)}px, 0)`;
     }
     if (moveKnobRef.current) {
       moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
@@ -256,22 +283,28 @@ export function TouchControls({
   };
 
   const handleAimDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    onUserGestureRef.current?.();
     const src = touchRef.current;
     const st = stateRef.current;
-    const now = performance.now();
-    src.lastTouchAt = now;
-    if (st.aimPid !== null && now - st.aimLastAt < 650) return;
+    // Başka bir parmak zaten sağ analogdaysa veya aynı parmak sol analogdaysa yoksay
+    if (st.aimPid !== null || e.pointerId === st.movePid) return;
 
     e.preventDefault();
+    e.stopPropagation();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // ignore
     }
 
+    const now = performance.now();
+    src.lastTouchAt = now;
+
     const rect = e.currentTarget.getBoundingClientRect();
-    const ox = e.clientX - rect.left;
-    const oy = e.clientY - rect.top;
+    const pad = stickRadius + 6;
+    const ox = clampVal(e.clientX - rect.left, pad, Math.max(pad, rect.width - pad));
+    const oy = clampVal(e.clientY - rect.top, pad, Math.max(pad, rect.height - pad));
+
     st.aimPid = e.pointerId;
     st.aimOriginX = ox;
     st.aimOriginY = oy;
@@ -283,25 +316,24 @@ export function TouchControls({
 
     if (aimBaseRef.current) {
       aimBaseRef.current.style.opacity = '1';
-      aimBaseRef.current.style.transform = `translate3d(${ox - stickRadius}px, ${oy - stickRadius}px, 0)`;
+      aimBaseRef.current.style.transform = `translate3d(${(ox - stickRadius).toFixed(1)}px, ${(oy - stickRadius).toFixed(1)}px, 0)`;
     }
     if (aimKnobRef.current) {
       aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
     }
   };
 
-  const handleLostCapture = (which: 'move' | 'aim') => {
+  const handleLostCapture = (which: 'move' | 'aim', e: React.PointerEvent<HTMLDivElement>) => {
     const src = touchRef.current;
     const st = stateRef.current;
-    if (which === 'move') {
+    if (which === 'move' && st.movePid === e.pointerId) {
       st.movePid = null;
       src.moveActive = false;
       src.moveX = 0;
       src.moveY = 0;
-      src.moveJumpArmed = true;
       setMoveActiveUi(false);
       if (moveBaseRef.current) moveBaseRef.current.style.opacity = '0';
-    } else {
+    } else if (which === 'aim' && st.aimPid === e.pointerId) {
       st.aimPid = null;
       src.aimActive = false;
       src.aimX = 0;
@@ -311,42 +343,41 @@ export function TouchControls({
     }
   };
 
-  const bindAction = (kind: 'punch' | 'pick' | 'roll') => ({
+  const bindAction = (kind: 'jump' | 'roll' | 'pick') => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      onUserGestureRef.current?.();
       e.stopPropagation();
       e.preventDefault();
       const src = touchRef.current;
       src.lastTouchAt = performance.now();
       setPressedBtn(kind);
-      if (kind === 'punch') src.edgePunch = true;
-      else if (kind === 'pick') src.edgePick = true;
-      else src.edgeRoll = true;
+      if (kind === 'jump') src.edgeJump = true;
+      else if (kind === 'roll') src.edgeRoll = true;
+      else src.edgePick = true;
     },
-    onPointerUp: () => setPressedBtn(null),
-    onPointerCancel: () => setPressedBtn(null),
-    onLostPointerCapture: () => setPressedBtn(null),
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      setPressedBtn((prev) => (prev === kind ? null : prev));
+    },
+    onPointerCancel: () => setPressedBtn((prev) => (prev === kind ? null : prev)),
+    onLostPointerCapture: () => setPressedBtn((prev) => (prev === kind ? null : prev)),
   });
 
   const leftIsMove = !settings.leftHanded;
   const pickHighlighted = Boolean(nearPickupLabel);
-  const sidePos = leftIsMove
-    ? { right: 'max(0.75rem, env(safe-area-inset-right))' }
-    : { left: 'max(0.75rem, env(safe-area-inset-left))' };
-  const rollSidePos = leftIsMove
-    ? { left: 'max(0.75rem, env(safe-area-inset-left))' }
-    : { right: 'max(0.75rem, env(safe-area-inset-right))' };
+  const labelFontPx = Math.max(8, Math.min(10, Math.round(btnSize * 0.18)));
 
   return (
     <div
-      className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-20 overflow-hidden touch-none select-none"
       style={{ opacity: settings.opacity }}
     >
-      {/* Sol yarım (veya sol-el modunda sağ yarım) yüzen analog alanı */}
+      {/* Sol alan (%42 genişlik — ortadaki %16 boşluk sayesinde merkeze analog gelmez) */}
       <div
         ref={moveZoneRef}
         onPointerDown={handleMoveDown}
-        onLostPointerCapture={() => handleLostCapture('move')}
-        className={`pointer-events-auto absolute top-14 bottom-0 w-1/2 touch-none ${
+        onLostPointerCapture={(e) => handleLostCapture('move', e)}
+        className={`pointer-events-auto absolute top-16 bottom-0 w-[42%] touch-none ${
           leftIsMove ? 'left-0' : 'right-0'
         }`}
         aria-label={t.touchMoveTag}
@@ -354,60 +385,59 @@ export function TouchControls({
         {/* Sönük rehber halka (parmak basılı değilken) */}
         {!moveActiveUi && (
           <div
-            className="pointer-events-none absolute flex items-center justify-center rounded-full border border-white/20 bg-white/[0.04]"
+            className="pointer-events-none absolute flex items-center justify-center rounded-full border border-white/25 bg-white/[0.04]"
             style={{
-              width: Math.round(baseSize * 0.72),
-              height: Math.round(baseSize * 0.72),
-              bottom: 'max(1.1rem, env(safe-area-inset-bottom))',
+              width: guideSize,
+              height: guideSize,
+              bottom: `max(${stickBottomPx}px, env(safe-area-inset-bottom))`,
               ...(leftIsMove
-                ? { left: 'max(1.2rem, env(safe-area-inset-left))' }
-                : { right: 'max(1.2rem, env(safe-area-inset-right))' }),
+                ? { left: `max(${guideSideOffsetPx}px, env(safe-area-inset-left))` }
+                : { right: `max(${guideSideOffsetPx}px, env(safe-area-inset-right))` }),
             }}
           >
-            <span className="font-display text-[10px] font-bold tracking-widest text-white/35">
-              {t.touchMoveTag}
+            <span className="font-display text-[10px] font-bold tracking-widest text-white/45">
+              ‹ {t.touchMoveTag} ›
             </span>
           </div>
         )}
 
-        {/* Dinamik yüzen analog */}
+        {/* Dinamik yüzen hareket analoğu (sadece yatay hareket) */}
         <div
           ref={moveBaseRef}
-          className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--cyan)]/60 bg-[#080b11]/35 transition-opacity duration-75"
+          className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--cyan)]/65 bg-[#080b11]/35 will-change-transform"
           style={{ width: baseSize, height: baseSize, opacity: 0 }}
         >
-          <div className="absolute top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--acid)]/80" />
           <div
             ref={moveKnobRef}
-            className="rounded-full border-2 border-[var(--cyan)] bg-[var(--cyan)]/35 shadow-lg"
+            className="rounded-full border-2 border-[var(--cyan)] bg-[var(--cyan)]/35 shadow-lg will-change-transform"
             style={{ width: knobSize, height: knobSize }}
           />
         </div>
       </div>
 
-      {/* Sağ yarım (veya sol-el modunda sol yarım) yüzen nişan + ateş analog alanı */}
+      {/* Sağ alan (%42 genişlik — nişan + otomatik ateş / silahsızken yumruk) */}
       <div
         ref={aimZoneRef}
         onPointerDown={handleAimDown}
-        onLostPointerCapture={() => handleLostCapture('aim')}
-        className={`pointer-events-auto absolute top-14 bottom-0 w-1/2 touch-none ${
+        onLostPointerCapture={(e) => handleLostCapture('aim', e)}
+        className={`pointer-events-auto absolute top-16 bottom-0 w-[42%] touch-none ${
           leftIsMove ? 'right-0' : 'left-0'
         }`}
         aria-label={t.touchAimTag}
       >
         {!aimActiveUi && (
           <div
-            className="pointer-events-none absolute flex items-center justify-center rounded-full border border-[var(--amber)]/25 bg-[var(--amber)]/[0.04]"
+            className="pointer-events-none absolute flex items-center justify-center rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/[0.05]"
             style={{
-              width: Math.round(baseSize * 0.72),
-              height: Math.round(baseSize * 0.72),
-              bottom: 'max(1.1rem, env(safe-area-inset-bottom))',
+              width: guideSize,
+              height: guideSize,
+              bottom: `max(${stickBottomPx}px, env(safe-area-inset-bottom))`,
               ...(leftIsMove
-                ? { right: 'max(1.6rem, env(safe-area-inset-right))' }
-                : { left: 'max(1.6rem, env(safe-area-inset-left))' }),
+                ? { right: `max(${guideSideOffsetPx}px, env(safe-area-inset-right))` }
+                : { left: `max(${guideSideOffsetPx}px, env(safe-area-inset-left))` }),
             }}
           >
-            <span className="font-display text-[10px] font-bold tracking-widest text-[var(--amber)]/45">
+            <span className="font-display text-[10px] font-bold tracking-widest text-[var(--amber)]/60">
               {t.touchAimTag}
             </span>
           </div>
@@ -415,72 +445,69 @@ export function TouchControls({
 
         <div
           ref={aimBaseRef}
-          className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--amber)]/70 bg-[#080b11]/35 transition-opacity duration-75"
+          className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--amber)]/75 bg-[#080b11]/35 will-change-transform"
           style={{ width: baseSize, height: baseSize, opacity: 0 }}
         >
           <div
             ref={aimKnobRef}
-            className="rounded-full border-2 border-[var(--amber)] bg-[var(--amber)]/40 shadow-lg"
+            className="rounded-full border-2 border-[var(--amber)] bg-[var(--amber)]/40 shadow-lg will-change-transform"
             style={{ width: knobSize, height: knobSize }}
           />
         </div>
       </div>
 
-      {/* Sağ kenar ergonomik eylem butonları (≥ 46px; analog merkezini kapatmaz) */}
+      {/* Sağ analoğun üstünde eşit boyutlu ve eşit aralıklı ZIPLA / YUVARLAN / AL tuşları */}
       <div
-        className="pointer-events-auto absolute flex flex-col gap-2.5"
+        className="pointer-events-auto fixed z-30 flex items-center"
         style={{
-          ...sidePos,
-          top: '34%',
+          gap: btnGap,
+          bottom: `max(${rowBottomPx}px, calc(env(safe-area-inset-bottom) + ${rowBottomPx - 8}px))`,
+          ...(leftIsMove
+            ? { right: `max(${edgeOffsetPx}px, env(safe-area-inset-right))` }
+            : { left: `max(${edgeOffsetPx}px, env(safe-area-inset-left))` }),
         }}
       >
         <button
           type="button"
-          {...bindAction('punch')}
-          style={{ width: btnSize, height: btnSize }}
-          className={`flex items-center justify-center rounded-full border-2 font-display text-[10px] font-bold tracking-wider text-white transition-transform touch-none ${
-            pressedBtn === 'punch'
-              ? 'scale-95 border-[var(--magenta)] bg-[var(--magenta)]/55'
-              : 'border-[var(--magenta)]/75 bg-[#080b11]/70'
+          {...bindAction('jump')}
+          style={{ width: btnSize, height: btnSize, fontSize: labelFontPx }}
+          className={`flex shrink-0 items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
+            pressedBtn === 'jump'
+              ? 'scale-95 border-[var(--acid)] bg-[var(--acid)]/50 text-white'
+              : 'border-[var(--acid)]/75 bg-[#080b11]/72 text-[var(--acid)]'
           }`}
         >
-          {t.touchPunch}
+          {t.touchJump}
+        </button>
+
+        <button
+          type="button"
+          {...bindAction('roll')}
+          style={{ width: btnSize, height: btnSize, fontSize: labelFontPx }}
+          className={`flex shrink-0 items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-tight transition-transform touch-none ${
+            pressedBtn === 'roll'
+              ? 'scale-95 border-[var(--cyan)] bg-[var(--cyan)]/50 text-white'
+              : 'border-[var(--cyan)]/75 bg-[#080b11]/72 text-[var(--cyan)]'
+          }`}
+        >
+          {t.touchRoll}
         </button>
 
         <button
           type="button"
           {...bindAction('pick')}
-          style={{ width: btnSize, height: btnSize }}
-          className={`flex items-center justify-center rounded-full border-2 font-display text-[10px] font-bold tracking-wider transition-transform touch-none ${
+          style={{ width: btnSize, height: btnSize, fontSize: labelFontPx }}
+          className={`flex shrink-0 items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
             pickHighlighted
               ? 'animate-pickup-pulse border-[var(--amber)] bg-[var(--amber)]/30 text-[var(--amber)]'
               : pressedBtn === 'pick'
                 ? 'scale-95 border-[var(--amber)] bg-[var(--amber)]/50 text-white'
-                : 'border-white/30 bg-[#080b11]/65 text-white/85'
+                : 'border-[var(--amber)]/70 bg-[#080b11]/72 text-[var(--amber)]'
           }`}
         >
           {nearPickupLabel || !hasWeapon ? t.touchPick : t.touchThrow}
         </button>
       </div>
-
-      {/* İsteğe bağlı küçük TAKLA butonu (hareket tarafının üst-kenarı) */}
-      <button
-        type="button"
-        {...bindAction('roll')}
-        style={{
-          ...rollSidePos,
-          width: Math.max(46, Math.round(btnSize * 0.92)),
-          height: Math.max(46, Math.round(btnSize * 0.92)),
-          top: '44%',
-        }}
-        className={`pointer-events-auto absolute flex items-center justify-center rounded-full border-2 font-display text-[10px] font-bold tracking-wider text-[var(--cyan)] transition-transform touch-none ${
-          pressedBtn === 'roll'
-            ? 'scale-95 border-[var(--cyan)] bg-[var(--cyan)]/45 text-white'
-            : 'border-[var(--cyan)]/60 bg-[#080b11]/65'
-        }`}
-      >
-        {t.touchRoll}
-      </button>
     </div>
   );
 }
