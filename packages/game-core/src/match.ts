@@ -1357,7 +1357,7 @@ export class Match {
 
     const needsGun = !p.weapon || p.ammo <= 0;
     if (p.ai.t <= 0) {
-      p.ai.t = 0.2 + this.rng.next() * 0.18;
+      p.ai.t = 0.18 + this.rng.next() * 0.14;
       let en: PlayerState | null = null;
       let ed = 1e9;
       for (const o of this.players) {
@@ -1382,14 +1382,20 @@ export class Match {
         }
       }
 
-      p.ai.goal =
-        needsGun && pk
-          ? pk
-          : p.hp < 40 && pk && pk.kind === 'health' && pd < 320
-            ? pk
-            : (en ?? pk);
+      if (p.hp < 40 && pk && pk.kind === 'health' && pd < 300) {
+        p.ai.goal = pk;
+      } else if (needsGun) {
+        // Silahsızken yakında rakip varsa ya da yerdeki silah daha uzaktaysa gidip yumruk at
+        if (en && (!pk || ed < 240 || ed < pd * 0.85)) {
+          p.ai.goal = en;
+        } else {
+          p.ai.goal = pk ?? en;
+        }
+      } else {
+        p.ai.goal = en ?? pk;
+      }
 
-      if (this.rng.next() < 0.3) {
+      if (this.rng.next() < 0.25) {
         p.ai.strafe = this.rng.next() < 0.5 ? -1 : 1;
       }
     }
@@ -1402,20 +1408,28 @@ export class Match {
       return;
     }
 
+    // Mermisi bitmiş silahı hemen bırak ki yumruk atabilsin
+    if (p.weapon && p.ammo <= 0) {
+      inp.pick = true;
+    }
+
     const dx = goal.x - p.x;
     const dy = goal.y - p.y;
     const dist = Math.hypot(dx, dy);
     const isPick = isPickupGoal(goal);
     const w = p.weapon && p.ammo > 0 ? WEAPONS[p.weapon] : null;
-    const want = w ? w.range * 0.72 : 34;
+    const want = w ? w.range * 0.72 : 30;
 
     let mx = 0;
     if (isPick) {
-      mx = Math.abs(dx) > 14 ? Math.sign(dx) : 0;
+      mx = Math.abs(dx) > 12 ? Math.sign(dx) : 0;
+    } else if (!w) {
+      // Silahsızken rakibe kararlı biçimde yaklaş ve yumruk mesafesine gir
+      mx = Math.abs(dx) > 22 ? Math.sign(dx) : 0;
     } else {
       if (dist > want * 1.15) mx = Math.sign(dx);
       else if (dist < want * 0.55) mx = -Math.sign(dx);
-      else mx = p.ai.strafe * (this.rng.next() < 0.6 ? 1 : 0);
+      else mx = p.ai.strafe * (this.rng.next() < 0.65 ? 1 : 0);
       if (Math.abs(dx) < 12) mx = 0;
     }
 
@@ -1433,7 +1447,7 @@ export class Match {
       if (!ground) {
         if (p.ai.jumpT <= 0 && dx * mx > 0) {
           inp.jump = true;
-          p.ai.jumpT = 0.45;
+          p.ai.jumpT = 0.55;
         } else if (p.ai.turnT <= 0) {
           mx = -mx;
           p.ai.strafe = mx >= 0 ? 1 : -1;
@@ -1444,29 +1458,50 @@ export class Match {
 
     inp.mx = mx;
 
-    if (p.onGround && p.ai.jumpT <= 0) {
-      let jump = false;
-      if (dy < -44 && Math.abs(dx) < 340) jump = true;
-      const aheadX = p.x + Math.sign(mx || p.facing) * 36;
-      for (const t of this.solids) {
-        if (aheadX > t.x - 8 && aheadX < t.x + t.w + 8 && p.y > t.y + 6 && p.y - PH < t.y + t.h) {
-          jump = true;
-        }
-      }
-      if (en && this.rng.next() < 0.012 * D.aggr) jump = true;
-      if (jump) {
+    if (p.onGround && p.ai.jumpT <= 0 && !inp.jump) {
+      // Hedef tek yönlü platformun belirgin şekilde altındaysa aşağı in
+      if (p.onOneWay && dy > 72 && Math.abs(dx) < 260) {
+        inp.down = true;
         inp.jump = true;
-        p.ai.jumpT = 0.42;
+        p.ai.jumpT = 0.72;
+      } else {
+        let jump = false;
+        let nextCd = 0.85;
+        // Üstteki platform/hedefe sadece yatayda yeterince yakınsa zıpla
+        if (dy < -64 && Math.abs(dx) < 210) {
+          jump = true;
+          nextCd = 0.82 + this.rng.next() * 0.35;
+        }
+        // Önünde katı duvar/engel varsa aşmak için zıpla
+        const aheadX = p.x + Math.sign(mx || p.facing) * 34;
+        for (const t of this.solids) {
+          if (aheadX > t.x - 6 && aheadX < t.x + t.w + 6 && p.y > t.y + 8 && p.y - PH < t.y + t.h) {
+            jump = true;
+            nextCd = 0.62;
+            break;
+          }
+        }
+        if (jump) {
+          inp.jump = true;
+          p.ai.jumpT = nextCd;
+        }
       }
     }
 
+    // Silah almaya giderken bile burnunun dibindeki düşmana yumruk at
     if (isPick) {
-      if (dist < 50 && (!p.weapon || p.ammo <= 0 || goal.kind === 'health')) {
+      if (dist < 54 && (!p.weapon || p.ammo <= 0 || goal.kind === 'health')) {
         inp.pick = true;
       }
       inp.fire = false;
       inp.aimMode = 'auto';
-      if (en) p.aim = ang(p.x, p.y - AIM_Y, en.x, en.y - 28);
+      if (en) {
+        p.aim = ang(p.x, p.y - AIM_Y, en.x, en.y - 28);
+        const enDist = Math.hypot(en.x - p.x, en.y - p.y);
+        if (!p.weapon && enDist < 60 && p.punchCd <= 0) {
+          inp.punch = true;
+        }
+      }
       return;
     }
 
@@ -1490,7 +1525,9 @@ export class Match {
         }
       } else if (!p.weapon) {
         inp.fire = false;
-        if (dist < 46 && p.punchCd <= 0 && this.rng.next() < 0.5) {
+        // Yakın mesafede aktif ve gerçekçi yumruk at
+        const punchChance = this.settings.botLevel === 'easy' ? 0.72 : this.settings.botLevel === 'normal' ? 0.92 : 1;
+        if (dist < 60 && Math.abs(en.y - p.y) < 56 && p.punchCd <= 0 && this.rng.next() < punchChance) {
           inp.punch = true;
         }
       } else {
@@ -1498,8 +1535,25 @@ export class Match {
         inp.pick = true;
       }
 
-      if (dist < 300 && en.input.fire && this.rng.next() < 0.02 * D.aggr && p.rollCd <= 0) {
-        inp.roll = true;
+      // Gelen mermiye/ateşe karşı yuvarlanarak kaçınma
+      if (p.rollCd <= 0) {
+        let incoming = false;
+        for (const b of this.bullets) {
+          if (b.own === p.id) continue;
+          const bx = p.x - b.x;
+          const by = p.y - 28 - b.y;
+          const bd = Math.hypot(bx, by);
+          if (bd < 190 && bx * b.vx + by * b.vy > 0) {
+            incoming = true;
+            break;
+          }
+        }
+        if (
+          (incoming && this.rng.next() < 0.14 * D.aggr) ||
+          (dist < 300 && en.input.fire && this.rng.next() < 0.025 * D.aggr)
+        ) {
+          inp.roll = true;
+        }
       }
     } else {
       inp.fire = false;

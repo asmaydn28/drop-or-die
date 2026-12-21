@@ -147,23 +147,59 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     if (!container) return;
 
     let cancelled = false;
+    let activeCtrl: ActiveController | null = null;
+    let fellBack = false;
     const init = initialPropsRef.current;
+
     const createCanvas = (): HTMLCanvasElement => {
       container.replaceChildren();
       const cv = document.createElement('canvas');
-      cv.className = 'block h-full w-full cursor-crosshair touch-none';
+      cv.className = 'absolute inset-0 block h-full w-full cursor-crosshair touch-none';
       container.appendChild(cv);
       return cv;
     };
 
+    const disposeLocal = () => {
+      if (!activeCtrl) return;
+      const toDestroy = activeCtrl;
+      activeCtrl = null;
+      if (controllerRef.current === toDestroy) {
+        controllerRef.current = null;
+      }
+      toDestroy.destroy();
+    };
+
+    const switchToCanvasFallback = (reason: unknown) => {
+      if (cancelled || fellBack || !containerRef.current) return;
+      fellBack = true;
+      console.warn('PixiJS WebGL başlatılamadı veya kesildi, Canvas 2D moduna geçiliyor:', reason);
+      disposeLocal();
+      const fallbackCanvas = createCanvas();
+      const fallback = new DebugArenaController({
+        canvas: fallbackCanvas,
+        settings: init.settings,
+        nick: init.nick,
+        colorIndex: init.colorIndex,
+        botLevel: init.botLevel,
+        tutorial: init.tutorial,
+        onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
+        onTutorialAction: (action) => onTutorialActionRef.current?.(action),
+      });
+      fallback.setShowHitboxes(init.showHitboxes);
+      activeCtrl = fallback;
+      controllerRef.current = fallback;
+      fallback.start();
+      setReady(true);
+    };
+
     const mount = async () => {
-      let activeCanvas = createCanvas();
+      const initialCanvas = createCanvas();
       try {
         const { PixiArenaController: Controller } = await import('@drop-or-die/game-client/pixi');
         if (cancelled || !containerRef.current) return;
 
         const ctrl = new Controller({
-          canvas: activeCanvas,
+          canvas: initialCanvas,
           settings: init.settings,
           nick: init.nick,
           colorIndex: init.colorIndex,
@@ -177,37 +213,25 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
           online: init.online,
           onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
           onTutorialAction: (action) => onTutorialActionRef.current?.(action),
+          onFatalRenderError: (err) => switchToCanvasFallback(err),
         });
         ctrl.setShowHitboxes(init.showHitboxes);
+        activeCtrl = ctrl;
         controllerRef.current = ctrl;
         await ctrl.start();
-        if (cancelled) {
-          ctrl.destroy();
-          controllerRef.current = null;
+        if (cancelled || fellBack) {
+          if (activeCtrl === ctrl) {
+            disposeLocal();
+          }
           return;
         }
         setReady(true);
       } catch (err) {
-        console.warn('PixiJS WebGL başlatılamadı, Canvas 2D moduna geçiliyor:', err);
-        if (controllerRef.current) {
-          controllerRef.current.destroy();
-          controllerRef.current = null;
+        if (cancelled) {
+          disposeLocal();
+          return;
         }
-        // WebGL başarısız olursa taze bir <canvas> üzerinde Canvas 2D referans motoruna düş
-        if (cancelled || !containerRef.current) return;
-        activeCanvas = createCanvas();
-        const fallback = new DebugArenaController({
-          canvas: activeCanvas,
-          settings: init.settings,
-          nick: init.nick,
-          colorIndex: init.colorIndex,
-          botLevel: init.botLevel,
-          onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
-        });
-        fallback.setShowHitboxes(init.showHitboxes);
-        controllerRef.current = fallback;
-        fallback.start();
-        setReady(true);
+        switchToCanvasFallback(err);
       }
     };
 
@@ -215,10 +239,7 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
 
     return () => {
       cancelled = true;
-      if (controllerRef.current) {
-        controllerRef.current.destroy();
-        controllerRef.current = null;
-      }
+      disposeLocal();
       container.replaceChildren();
     };
   }, []);
@@ -249,8 +270,8 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
   }, [controlSettings]);
 
   return (
-    <div className="relative h-full w-full">
-      <div ref={containerRef} className="h-full w-full" />
+    <div className="relative h-full w-full overflow-hidden">
+      <div ref={containerRef} className="relative h-full w-full overflow-hidden" />
       {!ready && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#080b11]">
           <div className="font-display text-sm font-semibold tracking-widest text-[var(--cyan)]">

@@ -5,6 +5,7 @@ const allowedHost = process.env.NG_ALLOWED_HOSTS?.split(',').map((h) => h.trim()
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  supportsImmutableAssets: false,
   allowedDevOrigins: allowedHost.length > 0 ? allowedHost : undefined,
   transpilePackages: [
     '@drop-or-die/shared',

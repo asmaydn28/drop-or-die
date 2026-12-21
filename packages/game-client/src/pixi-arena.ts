@@ -198,6 +198,7 @@ export interface PixiArenaOptions {
   onHudUpdate: (hud: HudSnapshot) => void;
   onEvent?: (ev: GameEvent) => void;
   onTutorialAction?: (action: TutorialAction) => void;
+  onFatalRenderError?: (err: unknown) => void;
 }
 
 /**
@@ -229,8 +230,12 @@ export class PixiArenaController {
   private match: Match;
   private destroyed = false;
   private initialized = false;
+  private fatalTriggered = false;
   private paused = false;
   private showHitboxes = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeRafId: number | null = null;
+  private readonly onFatalRenderError?: (err: unknown) => void;
 
   // Sahne katmanları
   private bgSky: Sprite | null = null;
@@ -347,12 +352,15 @@ export class PixiArenaController {
     }
     const k = e.key.toLowerCase();
     const c = e.code || '';
-    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k) || c === 'Space') {
+    if (
+      ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k) ||
+      ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)
+    ) {
       e.preventDefault();
     }
-    if (e.repeat) return;
     this.keys.add(k);
     if (c) this.codes.add(c);
+    if (e.repeat) return;
     if (k === 'w' || k === ' ' || c === 'Space' || k === 'arrowup' || c === 'KeyW' || c === 'ArrowUp') {
       this.edges.jump = true;
     }
@@ -429,11 +437,17 @@ export class PixiArenaController {
     this.unlockSound();
   };
 
+  private readonly handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.triggerFatalError(new Error('WebGL context lost'));
+  };
+
   constructor(options: PixiArenaOptions) {
     this.canvas = options.canvas;
     this.onHudUpdate = options.onHudUpdate;
     this.onEvent = options.onEvent;
     this.onTutorialAction = options.onTutorialAction;
+    this.onFatalRenderError = options.onFatalRenderError;
     this.tutorial = Boolean(options.tutorial);
     this.touchInput = options.touchInput ?? null;
     if (options.controlSettings) {
@@ -703,13 +717,39 @@ export class PixiArenaController {
     }
   }
 
+  private triggerFatalError(err: unknown): void {
+    if (this.fatalTriggered || this.destroyed) return;
+    this.fatalTriggered = true;
+    if (this.onFatalRenderError) {
+      this.onFatalRenderError(err);
+    } else {
+      console.error('PixiArenaController fatal render error:', err);
+    }
+  }
+
+  private isContextLost(): boolean {
+    const renderer = this.app?.renderer as { gl?: WebGLRenderingContext } | undefined;
+    return Boolean(renderer?.gl && renderer.gl.isContextLost());
+  }
+
+  private readViewportSize(): { w: number; h: number } {
+    const parentRect = this.canvas.parentElement?.getBoundingClientRect();
+    const rect = this.canvas.getBoundingClientRect();
+    const rawW = parentRect && parentRect.width > 0 ? parentRect.width : rect.width;
+    const rawH = parentRect && parentRect.height > 0 ? parentRect.height : rect.height;
+    return {
+      w: Math.max(1, Math.round(rawW || window.innerWidth || 1280)),
+      h: Math.max(1, Math.round(rawH || window.innerHeight || 720)),
+    };
+  }
+
   async start(): Promise<void> {
     if (this.initialized || this.destroyed) return;
     this.initialized = true;
 
-    const rect = this.canvas.getBoundingClientRect();
-    this.viewW = Math.max(1, rect.width || window.innerWidth);
-    this.viewH = Math.max(1, rect.height || window.innerHeight);
+    const { w, h } = this.readViewportSize();
+    this.viewW = w;
+    this.viewH = h;
     this.baseDpr = Math.min(window.devicePixelRatio || 1, 2);
     this.appliedResolution = this.baseDpr * this.perf.resolutionScale;
 
@@ -720,7 +760,6 @@ export class PixiArenaController {
       height: this.viewH,
       background: 0x080b11,
       antialias: false,
-      powerPreference: 'high-performance',
       preference: 'webgl',
       resolution: this.appliedResolution,
       autoDensity: true,
@@ -734,18 +773,41 @@ export class PixiArenaController {
     this.app = app;
     app.ticker.stop(); // Kendi sabit adımlı requestAnimationFrame döngümüzü kullanırız.
 
-    this.textures = createCoreTextures();
-    this.buildSceneGraph(app);
-    this.loadMapCache(this.match.mapIdx);
-    this.syncPlayerVisuals();
-    this.updateCamera(0.016);
-    this.renderScene(0, performance.now());
+    if (this.isContextLost()) {
+      app.destroy(false, { children: true, texture: true });
+      this.app = null;
+      throw new Error('WebGL context lost immediately after initialization');
+    }
+
+    try {
+      this.textures = createCoreTextures();
+      this.buildSceneGraph(app);
+      this.loadMapCache(this.match.mapIdx);
+      this.syncPlayerVisuals();
+      this.updateCamera(0.016);
+      this.renderScene(0, performance.now());
+    } catch (err) {
+      this.mapCache?.destroy();
+      this.mapCache = null;
+      this.textures?.destroy();
+      this.textures = null;
+      this.playerVisuals.clear();
+      this.app.destroy(false, { children: true, texture: false });
+      this.app = null;
+      throw err;
+    }
+
     this.bindEvents();
+    this.resize();
+    this.resizeRafId = requestAnimationFrame(() => {
+      this.resizeRafId = null;
+      if (!this.destroyed) this.resize();
+    });
     this.emitHud();
 
     this.lastTs = performance.now();
     const tick = (now: number): void => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.fatalTriggered) return;
       this.rafId = requestAnimationFrame(tick);
       this.frame(now);
     };
@@ -961,7 +1023,8 @@ export class PixiArenaController {
     for (let i = 0; i < 64; i++) {
       const container = new Container();
       const tracer = new Sprite(tex.particles.spark);
-      tracer.anchor.set(0.85, 0.5);
+      tracer.anchor.set(0.92, 0.5);
+      tracer.blendMode = 'add';
       const core = new Sprite(tex.particles.dot);
       core.anchor.set(0.5);
       container.addChild(tracer, core);
@@ -1043,12 +1106,16 @@ export class PixiArenaController {
     const w = this.viewW;
     const h = this.viewH;
     if (this.bgSky) {
+      this.bgSky.visible = true;
       this.bgSky.width = w;
       this.bgSky.height = h;
     }
     if (this.bgShafts) {
       this.bgShafts.width = w;
       this.bgShafts.height = h;
+    }
+    if (this.tileSprite) {
+      this.tileSprite.visible = true;
     }
     if (this.vignetteSprite) {
       this.vignetteSprite.width = w;
@@ -1288,6 +1355,14 @@ export class PixiArenaController {
     this.canvas.addEventListener('mousemove', this.handleMouseMove);
     this.canvas.addEventListener('mousedown', this.handleMouseDown);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost, false);
+    if (typeof ResizeObserver !== 'undefined') {
+      const target = this.canvas.parentElement ?? this.canvas;
+      this.resizeObserver = new ResizeObserver(() => {
+        if (!this.destroyed) this.resize();
+      });
+      this.resizeObserver.observe(target);
+    }
   }
 
   private frame(now: number): void {
@@ -1388,12 +1463,14 @@ export class PixiArenaController {
         b.y += b.vy * dt;
       }
 
-      this.edges = { jump: false, punch: false, pick: false, roll: false };
-      if (this.touchInput) {
-        this.touchInput.edgeJump = false;
-        this.touchInput.edgePunch = false;
-        this.touchInput.edgePick = false;
-        this.touchInput.edgeRoll = false;
+      if (steps > 0) {
+        this.edges = { jump: false, punch: false, pick: false, roll: false };
+        if (this.touchInput) {
+          this.touchInput.edgeJump = false;
+          this.touchInput.edgePunch = false;
+          this.touchInput.edgePick = false;
+          this.touchInput.edgeRoll = false;
+        }
       }
     } else if (!this.paused && simDt > 0) {
       this.acc += simDt;
@@ -1413,19 +1490,26 @@ export class PixiArenaController {
         steps += 1;
       }
       if (steps >= 5) this.acc = 0;
-      this.edges = { jump: false, punch: false, pick: false, roll: false };
-      if (this.touchInput) {
-        this.touchInput.edgeJump = false;
-        this.touchInput.edgePunch = false;
-        this.touchInput.edgePick = false;
-        this.touchInput.edgeRoll = false;
+      if (steps > 0) {
+        this.edges = { jump: false, punch: false, pick: false, roll: false };
+        if (this.touchInput) {
+          this.touchInput.edgeJump = false;
+          this.touchInput.edgePunch = false;
+          this.touchInput.edgePick = false;
+          this.touchInput.edgeRoll = false;
+        }
       }
       this.processEvents();
     }
 
     this.updateEffects(dt);
     this.updateCamera(dt);
-    this.renderScene(dt, now);
+    try {
+      this.renderScene(dt, now);
+    } catch (err) {
+      this.triggerFatalError(err);
+      return;
+    }
 
     this.hudAcc += dt;
     if (this.hudAcc >= 0.1) {
@@ -1482,11 +1566,20 @@ export class PixiArenaController {
       this.keys.has('a') || this.codes.has('KeyA') || this.keys.has('arrowleft') || this.codes.has('ArrowLeft');
     const right =
       this.keys.has('d') || this.codes.has('KeyD') || this.keys.has('arrowright') || this.codes.has('ArrowRight');
+    const meNow = this.match.byId(this.localId);
     let mx = (left ? -1 : 0) + (right ? 1 : 0);
     let down =
       this.keys.has('s') || this.codes.has('KeyS') || this.keys.has('arrowdown') || this.codes.has('ArrowDown');
     let fire = this.mouseDown || this.keys.has('j') || this.codes.has('KeyJ');
-    let jump = this.edges.jump;
+    const jumpHeld =
+      this.codes.has('Space') ||
+      this.keys.has(' ') ||
+      this.codes.has('KeyW') ||
+      this.keys.has('w') ||
+      this.codes.has('ArrowUp') ||
+      this.keys.has('arrowup');
+    // Tuş basılı tutulurken de (aşağı inme tuşu hariç) zemindeyken zıplama kaçmasın
+    let jump = this.edges.jump || (jumpHeld && !down && Boolean(meNow?.onGround));
     let punch = this.edges.punch;
     let pick = this.edges.pick;
     let roll = this.edges.roll;
@@ -2418,23 +2511,26 @@ export class PixiArenaController {
       bv.container.rotation = ang;
       if (b.type === 'rocket') {
         bv.tracer.tint = 0xffb020;
-        bv.tracer.width = 24;
-        bv.tracer.height = 12;
-        bv.tracer.alpha = 0.85;
+        bv.tracer.width = 34;
+        bv.tracer.height = 16;
+        bv.tracer.alpha = 0.95;
         bv.core.tint = 0xff5a3c;
-        bv.core.width = 11;
-        bv.core.height = 11;
-        if (!lowFx && Math.random() < 0.7) {
-          this.spawnSmoke(b.x - Math.cos(ang) * 8, b.y - Math.sin(ang) * 8, 1, 0x9ca3af, false);
+        bv.core.width = 13;
+        bv.core.height = 13;
+        if (!lowFx && Math.random() < 0.75) {
+          this.spawnSmoke(b.x - Math.cos(ang) * 10, b.y - Math.sin(ang) * 10, 1, 0x9ca3af, false);
         }
       } else {
+        const spd = Math.hypot(b.vx, b.vy);
+        const isFast = spd >= 1300;
+        const isShotgun = b.dmg <= 10;
         bv.tracer.tint = hexToNum(b.c);
-        bv.tracer.width = 26;
-        bv.tracer.height = 4.2;
-        bv.tracer.alpha = 0.95;
+        bv.tracer.width = isFast ? 76 : isShotgun ? 40 : 56;
+        bv.tracer.height = isFast ? 9.5 : isShotgun ? 6.5 : 8;
+        bv.tracer.alpha = 1;
         bv.core.tint = 0xffffff;
-        bv.core.width = 4.2;
-        bv.core.height = 4.2;
+        bv.core.width = isFast ? 11.5 : isShotgun ? 8.5 : 10;
+        bv.core.height = isFast ? 11.5 : isShotgun ? 8.5 : 10;
       }
     }
 
@@ -2467,7 +2563,12 @@ export class PixiArenaController {
     }
 
     // Pixi ticker durdurulduğu için kareyi açıkça WebGL sahnesine çiz
-    this.app?.renderer.render(this.app.stage);
+    const app = this.app;
+    if (!app) return;
+    if (this.isContextLost()) {
+      throw new Error('WebGL context lost');
+    }
+    app.renderer.render({ container: app.stage });
   }
 
   restart(
@@ -2534,15 +2635,17 @@ export class PixiArenaController {
 
   resize(): void {
     const app = this.app;
-    if (!app) return;
-    const rect = this.canvas.getBoundingClientRect();
-    this.viewW = Math.max(1, rect.width || window.innerWidth);
-    this.viewH = Math.max(1, rect.height || window.innerHeight);
+    if (!app || this.destroyed) return;
+    const { w, h } = this.readViewportSize();
+    this.viewW = w;
+    this.viewH = h;
     this.baseDpr = Math.min(window.devicePixelRatio || 1, 2);
     const nextRes = clamp(this.baseDpr * this.perf.resolutionScale, 0.75, 2);
     this.appliedResolution = nextRes;
     app.renderer.resolution = nextRes;
     app.renderer.resize(this.viewW, this.viewH);
+    this.canvas.style.width = '100%';
+    this.canvas.style.height = '100%';
     this.layoutScreenOverlays();
   }
 
@@ -2551,6 +2654,14 @@ export class PixiArenaController {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.resizeRafId !== null) {
+      cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = null;
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
     }
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
@@ -2564,6 +2675,7 @@ export class PixiArenaController {
     this.canvas.removeEventListener('mousemove', this.handleMouseMove);
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost, false);
     if (this.onlineUnsub) {
       this.onlineUnsub();
       this.onlineUnsub = null;

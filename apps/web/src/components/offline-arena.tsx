@@ -27,7 +27,7 @@ import {
   type TransportStatus,
 } from '@drop-or-die/game-client';
 import type { OnlineSessionConfig, TutorialAction } from '@drop-or-die/game-client/pixi';
-import { GUNGAME_ORDER, MAPS, WEAPONS } from '@drop-or-die/game-core';
+import { MAPS, WEAPONS } from '@drop-or-die/game-core';
 import {
   COSTUMES,
   PCOLORS,
@@ -75,7 +75,6 @@ export function OfflineArena() {
     botLevel,
     colorIndex,
     costume,
-    gameMode,
     nick,
     fxQuality,
     soundEnabled,
@@ -86,7 +85,6 @@ export function OfflineArena() {
     setBotLevel,
     setColorIndex,
     setCostume,
-    setGameMode,
     setNick,
     setFxQuality,
     setSoundEnabled,
@@ -142,9 +140,9 @@ export function OfflineArena() {
         shake: true,
         fx: fxQuality === 'low' ? 'low' : 'high',
         map: mode === 'tutorial' ? 0 : mapIdx,
-        mode: mode === 'tutorial' ? 'ffa' : gameMode,
+        mode: 'ffa',
       }),
-    [botCount, botLevel, fxQuality, gameMode, mapIdx, mode],
+    [botCount, botLevel, fxQuality, mapIdx, mode],
   );
 
   // Hydration-safe localStorage okuma (SSR sırasında çalışmaz)
@@ -577,28 +575,6 @@ export function OfflineArena() {
             <Card className="p-4 sm:p-5 space-y-4">
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.modeLabel}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['ffa', 'gungame'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setGameMode(m)}
-                      className={`min-h-[44px] rounded-lg border px-2 py-2 text-xs font-bold tracking-wide transition-colors cursor-pointer ${
-                        gameMode === m
-                          ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/30'
-                      }`}
-                    >
-                      {m === 'gungame' ? t.modeGunGame : t.modeFfa}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.map}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -806,23 +782,9 @@ export function OfflineArena() {
                   {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
                 </div>
                 <div className="font-display text-xs font-bold leading-tight text-[var(--amber)] sm:text-sm">
-                  {hud.mode === 'gungame'
-                    ? '∞'
-                    : hud.me.weapon
-                      ? `${hud.me.ammo}/${hud.me.maxAmmo}`
-                      : '∞'}
+                  {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
                 </div>
               </div>
-              {hud.mode === 'gungame' && (
-                <div className="border-l border-white/15 pl-2">
-                  <div className="text-[9px] font-semibold leading-none tracking-wider text-[var(--muted-foreground)]">
-                    {t.weaponTier}
-                  </div>
-                  <div className="font-display text-xs font-bold leading-tight text-[var(--cyan)] sm:text-sm">
-                    {Math.min((hud.me.kills ?? 0) + 1, GUNGAME_ORDER.length)}/{GUNGAME_ORDER.length}
-                  </div>
-                </div>
-              )}
             </div>
           )}
 

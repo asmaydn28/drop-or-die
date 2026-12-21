@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DROP_WEIGHTS,
   FIXED_STEP,
   GUNGAME_ORDER,
   MAPS,
@@ -30,20 +31,21 @@ function makePlayers() {
 }
 
 describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
-  it('defines 8 weapons while preserving all 5 original Section 5 weapons verbatim', () => {
+  it('defines 8 weapons with dodgeable projectile speeds and excludes axe from ground drops', () => {
     expect(WKEYS).toHaveLength(8);
-    expect(WEAPONS.pistol).toMatchObject({ dmg: 14, rof: 0.24, ammo: 16, spd: 1380, pel: 1 });
-    expect(WEAPONS.uzi).toMatchObject({ dmg: 8, rof: 0.08, ammo: 44, spd: 1460, pel: 1 });
-    expect(WEAPONS.shotgun).toMatchObject({ dmg: 9, rof: 0.68, ammo: 9, spd: 1240, pel: 7 });
-    expect(WEAPONS.rifle).toMatchObject({ dmg: 21, rof: 0.165, ammo: 26, spd: 1820, pel: 1 });
+    expect(DROP_WEIGHTS).not.toContain('axe');
+    expect(WEAPONS.pistol).toMatchObject({ dmg: 14, rof: 0.24, ammo: 16, spd: 920, pel: 1 });
+    expect(WEAPONS.uzi).toMatchObject({ dmg: 8, rof: 0.08, ammo: 44, spd: 960, pel: 1 });
+    expect(WEAPONS.shotgun).toMatchObject({ dmg: 9, rof: 0.68, ammo: 9, spd: 860, pel: 7 });
+    expect(WEAPONS.rifle).toMatchObject({ dmg: 21, rof: 0.165, ammo: 26, spd: 1180, pel: 1 });
     expect(WEAPONS.rocket).toMatchObject({
       dmg: 54,
       rof: 1.18,
       ammo: 3,
-      spd: 780,
+      spd: 680,
       rocket: true,
     });
-    expect(WEAPONS.sniper).toMatchObject({ dmg: 68, ammo: 5, spd: 2400 });
+    expect(WEAPONS.sniper).toMatchObject({ dmg: 68, ammo: 5, spd: 1480 });
     expect(WEAPONS.grenade).toMatchObject({ bounce: true, blastRadius: 132, blastDamage: 60 });
     expect(WEAPONS.axe).toMatchObject({ melee: true, guaranteedDisarm: true, dmg: 48 });
   });
@@ -88,9 +90,9 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
 
     match.shoot(p1);
     expect(match.bullets).toHaveLength(1);
-    expect(Math.hypot(match.bullets[0]!.vx, match.bullets[0]!.vy)).toBeCloseTo(2400, 0);
+    expect(Math.hypot(match.bullets[0]!.vx, match.bullets[0]!.vy)).toBeCloseTo(1480, 0);
 
-    for (let i = 0; i < 20 && p2.hp === PLAYER_MAX_HP; i++) {
+    for (let i = 0; i < 25 && p2.hp === PLAYER_MAX_HP; i++) {
       match.stepBullets(FIXED_STEP);
     }
     expect(p2.hp).toBe(PLAYER_MAX_HP - WEAPONS.sniper.dmg);

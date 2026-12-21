@@ -130,8 +130,10 @@ export interface DebugArenaOptions {
   colorIndex: number;
   costume?: CostumeId;
   botLevel?: BotLevel;
+  tutorial?: boolean;
   onHudUpdate: (hud: HudSnapshot) => void;
   onEvent?: (ev: GameEvent) => void;
+  onTutorialAction?: (action: 'move' | 'jump' | 'pick' | 'shoot' | 'punch' | 'roll') => void;
 }
 
 interface BurstEffect {
@@ -163,6 +165,11 @@ export class DebugArenaController {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly onHudUpdate: (hud: HudSnapshot) => void;
   private readonly onEvent?: (ev: GameEvent) => void;
+  private readonly tutorial: boolean;
+  private readonly onTutorialAction?: (
+    action: 'move' | 'jump' | 'pick' | 'shoot' | 'punch' | 'roll',
+  ) => void;
+  private lastMoveReported = 0;
   private readonly localId = 'me';
 
   private match: Match;
@@ -205,12 +212,15 @@ export class DebugArenaController {
     }
     const k = e.key.toLowerCase();
     const c = e.code || '';
-    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k) || c === 'Space') {
+    if (
+      ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k) ||
+      ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)
+    ) {
       e.preventDefault();
     }
-    if (e.repeat) return;
     this.keys.add(k);
     if (c) this.codes.add(c);
+    if (e.repeat) return;
     if (k === 'w' || k === ' ' || c === 'Space' || k === 'arrowup' || c === 'KeyW' || c === 'ArrowUp') {
       this.edges.jump = true;
     }
@@ -273,6 +283,8 @@ export class DebugArenaController {
     this.ctx = context;
     this.onHudUpdate = options.onHudUpdate;
     this.onEvent = options.onEvent;
+    this.tutorial = Boolean(options.tutorial);
+    this.onTutorialAction = options.onTutorialAction;
 
     const mergedSettings: MatchSettings = {
       ...options.settings,
@@ -282,10 +294,69 @@ export class DebugArenaController {
     const roster = this.buildRoster(options.nick, options.colorIndex, mergedSettings.botCount);
     this.match = new Match(mergedSettings.map, mergedSettings, roster);
     this.match.localId = this.localId;
+    if (this.tutorial) {
+      this.prepareTutorialState();
+    }
 
     this.resize();
     this.bindEvents();
     this.emitHud();
+  }
+
+  private prepareTutorialState(): void {
+    if (this.match.phase === 'countdown') {
+      this.match.phase = 'playing';
+      this.match.phaseT = 0;
+    }
+    this.match.roundTime = 600;
+    const me = this.match.byId(this.localId);
+    if (me) {
+      me.hp = 100;
+      me.invT = 0;
+      this.match.pickups = [
+        {
+          id: 901,
+          x: clamp(me.x + 150, 120, WW - 120),
+          y: me.y - 16,
+          vx: 0,
+          vy: 0,
+          kind: 'weapon',
+          w: 'pistol',
+          ammo: WEAPONS.pistol.ammo,
+          life: 600,
+          bob: 0,
+        },
+        {
+          id: 902,
+          x: clamp(me.x - 170, 120, WW - 120),
+          y: me.y - 16,
+          vx: 0,
+          vy: 0,
+          kind: 'weapon',
+          w: 'rifle',
+          ammo: WEAPONS.rifle.ammo,
+          life: 600,
+          bob: 1,
+        },
+      ];
+    }
+  }
+
+  private keepTutorialAlive(): void {
+    this.match.roundTime = 600;
+    const me = this.match.byId(this.localId);
+    if (me && me.alive && me.hp < 50) me.hp = 100;
+    for (const p of this.match.players) {
+      if (p.id === this.localId) continue;
+      p.input.fire = false;
+      p.input.punch = false;
+      p.input.mx = 0;
+      if (p.hp < 40) p.hp = 100;
+      if (!p.alive) {
+        p.alive = true;
+        p.hp = 100;
+      }
+    }
   }
 
   private buildRoster(nick: string, colorIndex: number, botCount: number): RosterEntry[] {
@@ -355,6 +426,9 @@ export class DebugArenaController {
         const input = this.buildLocalInput();
         let steps = 0;
         while (this.acc >= FIXED_STEP && steps < 5) {
+          if (this.tutorial) {
+            this.keepTutorialAlive();
+          }
           this.match.setInput(this.localId, input);
           this.match.step(FIXED_STEP);
           input.jump = false;
@@ -365,7 +439,9 @@ export class DebugArenaController {
           steps += 1;
         }
         if (steps >= 5) this.acc = 0;
-        this.edges = { jump: false, punch: false, pick: false, roll: false };
+        if (steps > 0) {
+          this.edges = { jump: false, punch: false, pick: false, roll: false };
+        }
         this.processEvents();
       }
 
@@ -390,6 +466,9 @@ export class DebugArenaController {
     const roster = this.buildRoster(nextNick, nextCi, nextSettings.botCount);
     this.match = new Match(nextSettings.map, nextSettings, roster);
     this.match.localId = this.localId;
+    if (this.tutorial) {
+      this.prepareTutorialState();
+    }
     this.rings = [];
     this.labels = [];
     this.shake = 0;
@@ -445,16 +524,23 @@ export class DebugArenaController {
       this.keys.has('a') || this.codes.has('KeyA') || this.keys.has('arrowleft') || this.codes.has('ArrowLeft');
     const right =
       this.keys.has('d') || this.codes.has('KeyD') || this.keys.has('arrowright') || this.codes.has('ArrowRight');
+    const me = this.match.byId(this.localId);
     inp.mx = (left ? -1 : 0) + (right ? 1 : 0);
     inp.down =
       this.keys.has('s') || this.codes.has('KeyS') || this.keys.has('arrowdown') || this.codes.has('ArrowDown');
     inp.fire = this.mouseDown || this.keys.has('j') || this.codes.has('KeyJ');
-    inp.jump = this.edges.jump;
+    const jumpHeld =
+      this.codes.has('Space') ||
+      this.keys.has(' ') ||
+      this.codes.has('KeyW') ||
+      this.keys.has('w') ||
+      this.codes.has('ArrowUp') ||
+      this.keys.has('arrowup');
+    inp.jump = this.edges.jump || (jumpHeld && !inp.down && Boolean(me?.onGround));
     inp.punch = this.edges.punch;
     inp.pick = this.edges.pick;
     inp.roll = this.edges.roll;
 
-    const me = this.match.byId(this.localId);
     if (this.mouseActive && me && this.camScale > 0) {
       const wx = (this.mouseX - this.viewW / 2) / this.camScale + this.camX;
       const wy = (this.mouseY - this.viewH / 2) / this.camScale + this.camY;
@@ -462,6 +548,19 @@ export class DebugArenaController {
       inp.ay = wy;
       inp.aimMode = 'mouse';
       inp.aim = Math.atan2(wy - (me.y - AIM_Y), wx - me.x);
+    }
+    if (this.tutorial && this.onTutorialAction) {
+      if (Math.abs(inp.mx) > 0.25) {
+        const now = performance.now();
+        if (now - this.lastMoveReported > 120) {
+          this.lastMoveReported = now;
+          this.onTutorialAction('move');
+        }
+      }
+      if (inp.jump) this.onTutorialAction('jump');
+      if (inp.punch) this.onTutorialAction('punch');
+      if (inp.roll) this.onTutorialAction('roll');
+      if (inp.fire && me?.weapon) this.onTutorialAction('shoot');
     }
     return inp;
   }
@@ -488,6 +587,8 @@ export class DebugArenaController {
         this.labels.push({ x: ev.x, y: ev.y, vy: -45, text: '+38', color: '#9dff3c', life: 0.8 });
       } else if (ev.t === 'shot') {
         this.rings.push({ x: ev.x, y: ev.y, r: 3, maxR: 16, color: '#fff3c4', life: 0.08, maxLife: 0.08 });
+      } else if (ev.t === 'pick' && this.tutorial && this.onTutorialAction) {
+        this.onTutorialAction('pick');
       }
     }
     this.match.events.length = 0;
@@ -713,22 +814,43 @@ export class DebugArenaController {
       ctx.restore();
     }
 
-    // Mermiler
+    // Mermiler (yüksek görünürlüklü iz + parlak çekirdek)
     for (const b of this.match.bullets) {
       if (b.type === 'rocket') {
+        ctx.fillStyle = 'rgba(255, 176, 32, 0.45)';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 12, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#ff5a3c';
         ctx.beginPath();
-        ctx.arc(b.x, b.y, 5.5, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, 7, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        const tx = b.x - b.vx * 0.048;
+        const ty = b.y - b.vy * 0.048;
         ctx.strokeStyle = b.c;
-        ctx.lineWidth = 2.5;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(b.x, b.y);
-        ctx.lineTo(b.x - b.vx * 0.02, b.y - b.vy * 0.02);
+        ctx.lineTo(tx, ty);
         ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
+    ctx.globalAlpha = 1;
 
     // Efekt halkaları
     for (const r of this.rings) {

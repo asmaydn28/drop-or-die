@@ -277,29 +277,6 @@ export function OnlineLobby({
             <Card className="p-5 space-y-4">
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.modeLabel}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['ffa', 'gungame'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => onUpdateSettings({ mode: m })}
-                      className={`min-h-[44px] rounded-lg border px-2 py-2 text-xs font-bold tracking-wide transition-colors ${
-                        (room.settings.mode ?? 'ffa') === m
-                          ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
-                      } ${isHost ? 'cursor-pointer hover:border-white/30' : 'opacity-75 cursor-default'}`}
-                    >
-                      {m === 'gungame' ? t.modeGunGame : t.modeFfa}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.map}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
