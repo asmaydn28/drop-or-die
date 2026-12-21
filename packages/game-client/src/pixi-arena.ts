@@ -37,7 +37,6 @@ import {
   applyDeltaSnapshot,
   createDefaultInput,
   type BotLevel,
-  type CostumeId,
   type InputState,
   type MatchSettings,
   type MatchSnapshot,
@@ -148,7 +147,6 @@ interface PlayerVisual {
   runDustAcc: number;
   lastHp: number;
   lastName: string;
-  lastCostume: CostumeId | '';
 }
 
 interface BulletVisual {
@@ -185,7 +183,6 @@ export interface PixiArenaOptions {
   settings: MatchSettings;
   nick: string;
   colorIndex: number;
-  costume?: CostumeId;
   botLevel?: BotLevel;
   fxQuality?: FxQualityMode;
   soundEnabled?: boolean;
@@ -199,7 +196,7 @@ export interface PixiArenaOptions {
 }
 
 /**
- * Faz 2 PixiJS v8 WebGL render + juice kontrolcüsü.
+ * PixiJS v8 WebGL render + efekt kontrolcüsü.
  * - Statik katmanlar (gökyüzü, paralaks şehir, karolar, ışık hüzmeleri, vinyet) BİR KEZ dokuya önbelleklenir.
  * - Parçacıklar ParticleContainer + sabit boyutlu SlotPool ile çizilir (her karede splice/new yok).
  * - Dinamik çözünürlük ve otomatik düşük efekt geçişi PerfMonitor üzerinden yapılır.
@@ -480,7 +477,6 @@ export class PixiArenaController {
         options.nick,
         options.colorIndex,
         mergedSettings.botCount,
-        options.costume,
       );
       this.match = new Match(mergedSettings.map, mergedSettings, roster);
       this.match.localId = this.localId;
@@ -786,9 +782,7 @@ export class PixiArenaController {
     nick: string,
     colorIndex: number,
     botCount: number,
-    _costume?: CostumeId,
   ): RosterEntry[] {
-    void _costume;
     const safeCi = Math.abs(Math.trunc(colorIndex)) % PCOLORS.length;
     const meColor = PCOLORS[safeCi] ?? PCOLORS[0]!;
     const roster: RosterEntry[] = [
@@ -800,7 +794,6 @@ export class PixiArenaController {
         bot: false,
         host: true,
         ready: true,
-        costume: 'soldier',
       },
     ];
     const count = clamp(botCount, 1, 5);
@@ -816,7 +809,6 @@ export class PixiArenaController {
         bot: true,
         host: false,
         ready: true,
-        costume: 'soldier',
       });
     }
     return roster;
@@ -1288,7 +1280,6 @@ export class PixiArenaController {
         runDustAcc: 0,
         lastHp: -1,
         lastName: p.name,
-        lastCostume: '',
       });
     }
 
@@ -2352,12 +2343,8 @@ export class PixiArenaController {
       vis.torsoShade.position.set(p.facing > 0 ? -6.5 : 6.5, -22);
 
       // Tek tip karakter silüeti (sadece renkler farklı)
-      if (vis.lastCostume !== 'soldier') {
-        vis.lastCostume = 'soldier';
-        vis.headgear.clear();
-        vis.helmet.visible = true;
-        vis.band.visible = true;
-      }
+      vis.helmet.visible = true;
+      vis.band.visible = true;
       vis.headgear.scale.set(p.facing, 1);
 
       // Kol + silah/yumruk
@@ -2527,14 +2514,12 @@ export class PixiArenaController {
     settings?: MatchSettings,
     nick?: string,
     colorIndex?: number,
-    costume?: CostumeId,
   ): void {
     const nextSettings = settings ?? this.match.settings;
     const me = this.match.byId(this.localId);
     const nextNick = nick ?? me?.name ?? 'Oyuncu';
     const nextCi = colorIndex ?? me?.ci ?? 0;
-    const nextCostume = costume ?? me?.costume ?? 'soldier';
-    const roster = this.buildRoster(nextNick, nextCi, nextSettings.botCount, nextCostume);
+    const roster = this.buildRoster(nextNick, nextCi, nextSettings.botCount);
     this.match = new Match(nextSettings.map, nextSettings, roster);
     this.match.localId = this.localId;
     this.loadMapCache(this.match.mapIdx);
@@ -2706,7 +2691,6 @@ export class PixiArenaController {
       matchWinnerName: matchWinnerPlayer?.name ?? null,
       mapName: MAPS[this.match.mapIdx]?.name ?? this.match.map.name,
       localId: this.localId,
-      mode: this.match.settings.mode ?? 'ffa',
       me,
       players,
       fps: this.perf.fps,

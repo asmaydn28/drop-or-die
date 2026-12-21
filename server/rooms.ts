@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { FIXED_STEP, Match } from '../packages/game-core/src/index';
 import {
+  ALLOWED_WINS,
   BOTNAMES,
-  COSTUMES,
   ClientMessageSchema,
   NET_PROTO_VERSION,
   PCOLORS,
@@ -41,7 +41,6 @@ interface RoomMember {
   id: string;
   name: string;
   colorIndex: number;
-  costume: RosterEntry['costume'];
   ready: boolean;
   connected: boolean;
   disconnectedAt: number;
@@ -66,10 +65,32 @@ interface Room {
   simAcc: number;
 }
 
+interface QueueEntry {
+  clientId: string;
+  profile: { name: string; colorIndex: number };
+  joinedAt: number;
+}
+
+interface QueueBucket {
+  entries: QueueEntry[];
+  countdownEndsAt: number | null;
+  lastBroadcastSec: number | null;
+}
+
 const MAX_ROOMS = 200;
 const SNAPSHOT_INTERVAL_SEC = 1 / 20; // 20 Hz delta snapshots
 const FULL_SNAPSHOT_EVERY = 15;
 const RECONNECT_GRACE_MS = 45_000;
+const QUICK_MATCH_MIN_PLAYERS = 2;
+const QUICK_MATCH_MAX_PLAYERS = 6;
+const QUICK_MATCH_WAIT_MS = 10_000;
+
+function normalizeQuickMatchWins(rawWins: number | undefined): number {
+  if (typeof rawWins === 'number' && (ALLOWED_WINS as readonly number[]).includes(rawWins)) {
+    return rawWins;
+  }
+  return 3;
+}
 
 export interface RoomManagerOptions {
   now?: () => number;
@@ -90,6 +111,7 @@ function tokensEqual(a: string, b: string): boolean {
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly clients = new Map<string, ClientConnection>();
+  private readonly matchQueues = new Map<number, QueueBucket>();
   private readonly now: () => number;
   private readonly rand: () => number;
   private idCounter = 1;
@@ -218,6 +240,18 @@ export class RoomManager {
         this.handleStart(client, true);
         return;
       }
+      case 'queue:join': {
+        if (!allow(client, 'queue', 10, 5000, now)) {
+          this.sendError(client, 'RATE_LIMITED', 'Çok sık istek gönderdin.');
+          return;
+        }
+        this.handleQueueJoin(client, msg.profile, msg.wins);
+        return;
+      }
+      case 'queue:leave': {
+        this.handleQueueLeave(client);
+        return;
+      }
     }
   }
 
@@ -225,6 +259,7 @@ export class RoomManager {
     const client = this.resolveClient(rawClient);
     client.connected = false;
     client.disconnectedAt = this.now();
+    this.removeFromQueue(client.id, true);
     if (!client.roomCode) {
       this.clients.delete(client.id);
       return;
@@ -266,6 +301,8 @@ export class RoomManager {
     if (!Number.isFinite(dtSec) || dtSec <= 0) return;
     const clampedDt = Math.min(dtSec, 0.1);
     const now = this.now();
+
+    this.tickQueues(now);
 
     for (const [code, room] of this.rooms.entries()) {
       // Cleanup expired disconnected members
@@ -333,6 +370,7 @@ export class RoomManager {
     client: ClientConnection,
     msg: Extract<ClientMessage, { t: 'room:create' }>,
   ): void {
+    this.removeFromQueue(client.id, true);
     this.leaveRoom(client, true);
     if (this.rooms.size >= MAX_ROOMS) {
       this.sendError(client, 'ROOM_FULL', 'Sunucu şu an dolu, birazdan tekrar dene.');
@@ -355,7 +393,6 @@ export class RoomManager {
       shake: true,
       fx: 'high',
       map: 0,
-      mode: 'ffa',
       ...(msg.settings ?? {}),
     });
 
@@ -400,10 +437,298 @@ export class RoomManager {
       return;
     }
 
+    this.removeFromQueue(client.id, true);
     this.leaveRoom(client, true);
     room.members.set(client.id, this.createMember(client.id, profile, false));
     client.roomCode = room.code;
     this.broadcastRoomState(room);
+  }
+
+  private handleQueueJoin(
+    client: ClientConnection,
+    rawProfile: { name: string; colorIndex: number },
+    rawWins?: number,
+  ): void {
+    const wins = normalizeQuickMatchWins(rawWins);
+    const now = this.now();
+
+    this.leaveRoom(client, true);
+    this.removeFromQueue(client.id, true);
+
+    const cleanProfile = {
+      name: safeName(rawProfile.name),
+      colorIndex: Math.max(0, Math.min(PCOLORS.length - 1, Math.trunc(rawProfile.colorIndex))),
+    };
+
+    const bucket = this.getOrCreateBucket(wins);
+    this.pruneBucket(bucket);
+
+    bucket.entries.push({
+      clientId: client.id,
+      profile: cleanProfile,
+      joinedAt: now,
+    });
+
+    if (bucket.entries.length >= QUICK_MATCH_MAX_PLAYERS) {
+      this.launchQuickMatch(wins, bucket);
+      return;
+    }
+
+    if (bucket.entries.length >= QUICK_MATCH_MIN_PLAYERS && bucket.countdownEndsAt === null) {
+      bucket.countdownEndsAt = now + QUICK_MATCH_WAIT_MS;
+      bucket.lastBroadcastSec = null;
+    }
+
+    this.broadcastQueueStatus(wins, bucket);
+  }
+
+  private handleQueueLeave(client: ClientConnection): void {
+    const leftWins = this.removeFromQueue(client.id, true);
+    this.safeSend(client, {
+      t: 'queue:status',
+      searching: false,
+      position: 0,
+      waiting: 0,
+      maxPlayers: QUICK_MATCH_MAX_PLAYERS,
+      wins: leftWins ?? 3,
+      countdownSec: null,
+    });
+  }
+
+  private getOrCreateBucket(wins: number): QueueBucket {
+    let bucket = this.matchQueues.get(wins);
+    if (!bucket) {
+      bucket = { entries: [], countdownEndsAt: null, lastBroadcastSec: null };
+      this.matchQueues.set(wins, bucket);
+    }
+    return bucket;
+  }
+
+  private pruneBucket(bucket: QueueBucket): boolean {
+    let changed = false;
+    for (let i = bucket.entries.length - 1; i >= 0; i--) {
+      const entry = bucket.entries[i]!;
+      const c = this.clients.get(entry.clientId);
+      if (!c || !c.connected || c.roomCode) {
+        bucket.entries.splice(i, 1);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private removeFromQueue(clientId: string, broadcast: boolean): number | null {
+    let removedWins: number | null = null;
+    for (const [wins, bucket] of this.matchQueues.entries()) {
+      const idx = bucket.entries.findIndex((q) => q.clientId === clientId);
+      if (idx < 0) continue;
+      bucket.entries.splice(idx, 1);
+      removedWins = wins;
+      if (bucket.entries.length === 0) {
+        bucket.countdownEndsAt = null;
+        bucket.lastBroadcastSec = null;
+        this.matchQueues.delete(wins);
+        continue;
+      }
+      if (bucket.entries.length < QUICK_MATCH_MIN_PLAYERS) {
+        bucket.countdownEndsAt = null;
+        bucket.lastBroadcastSec = null;
+      }
+      if (broadcast) {
+        this.broadcastQueueStatus(wins, bucket);
+      }
+    }
+    return removedWins;
+  }
+
+  private tickQueues(now: number): void {
+    for (const [wins, bucket] of this.matchQueues.entries()) {
+      const pruned = this.pruneBucket(bucket);
+      if (bucket.entries.length === 0) {
+        bucket.countdownEndsAt = null;
+        bucket.lastBroadcastSec = null;
+        this.matchQueues.delete(wins);
+        continue;
+      }
+      if (bucket.entries.length < QUICK_MATCH_MIN_PLAYERS) {
+        if (bucket.countdownEndsAt !== null || pruned) {
+          bucket.countdownEndsAt = null;
+          bucket.lastBroadcastSec = null;
+          this.broadcastQueueStatus(wins, bucket);
+        }
+        continue;
+      }
+      if (bucket.entries.length >= QUICK_MATCH_MAX_PLAYERS) {
+        this.launchQuickMatch(wins, bucket);
+        continue;
+      }
+      if (bucket.countdownEndsAt === null) {
+        bucket.countdownEndsAt = now + QUICK_MATCH_WAIT_MS;
+        bucket.lastBroadcastSec = null;
+        this.broadcastQueueStatus(wins, bucket);
+        continue;
+      }
+      if (now >= bucket.countdownEndsAt) {
+        this.launchQuickMatch(wins, bucket);
+        continue;
+      }
+      const sec = Math.max(1, Math.ceil((bucket.countdownEndsAt - now) / 1000));
+      if (pruned || sec !== bucket.lastBroadcastSec) {
+        this.broadcastQueueStatus(wins, bucket);
+      }
+    }
+  }
+
+  private launchQuickMatch(wins: number, bucket: QueueBucket): void {
+    this.pruneBucket(bucket);
+    const batch: Array<{ entry: QueueEntry; client: ClientConnection }> = [];
+    while (bucket.entries.length > 0 && batch.length < QUICK_MATCH_MAX_PLAYERS) {
+      const entry = bucket.entries.shift()!;
+      const client = this.clients.get(entry.clientId);
+      if (client && client.connected && !client.roomCode) {
+        batch.push({ entry, client });
+      }
+    }
+
+    if (batch.length < QUICK_MATCH_MIN_PLAYERS) {
+      for (let i = batch.length - 1; i >= 0; i--) {
+        bucket.entries.unshift(batch[i]!.entry);
+      }
+      bucket.countdownEndsAt = null;
+      bucket.lastBroadcastSec = null;
+      if (bucket.entries.length === 0) {
+        this.matchQueues.delete(wins);
+      } else {
+        this.broadcastQueueStatus(wins, bucket);
+      }
+      return;
+    }
+
+    if (this.rooms.size >= MAX_ROOMS) {
+      for (let i = batch.length - 1; i >= 0; i--) {
+        bucket.entries.unshift(batch[i]!.entry);
+        this.sendError(batch[i]!.client, 'ROOM_FULL', 'Sunucu şu an dolu, birazdan tekrar dene.');
+      }
+      bucket.countdownEndsAt = this.now() + QUICK_MATCH_WAIT_MS;
+      bucket.lastBroadcastSec = null;
+      this.broadcastQueueStatus(wins, bucket);
+      return;
+    }
+
+    const usedColors = new Set<number>();
+    const assigned = batch.map(({ entry, client }) => {
+      let colorIndex = entry.profile.colorIndex;
+      if (usedColors.has(colorIndex)) {
+        for (let ci = 0; ci < PCOLORS.length; ci++) {
+          if (!usedColors.has(ci)) {
+            colorIndex = ci;
+            break;
+          }
+        }
+      }
+      usedColors.add(colorIndex);
+      return {
+        client,
+        profile: { name: entry.profile.name, colorIndex },
+      };
+    });
+
+    let code = generateRoomCode(this.rand);
+    while (this.rooms.has(code)) {
+      code = generateRoomCode(this.rand);
+    }
+
+    const mapIdx = Math.floor(this.rand() * 4) % 4;
+    const settings = safeSettings({
+      wins,
+      roundTime: 90,
+      maxPlayers: QUICK_MATCH_MAX_PLAYERS,
+      botCount: 0,
+      botLevel: 'normal',
+      rate: 'normal',
+      barrels: true,
+      shake: true,
+      fx: 'high',
+      map: mapIdx,
+    });
+
+    const hostClient = assigned[0]!.client;
+    const room: Room = {
+      code,
+      hostId: hostClient.id,
+      status: 'lobby',
+      settings,
+      members: new Map(),
+      createdAt: this.now(),
+      match: null,
+      roster: [],
+      prevSnapshot: null,
+      snapSeq: 0,
+      baseSnapSeq: 0,
+      snapAcc: 0,
+      simAcc: 0,
+    };
+
+    for (const member of assigned) {
+      room.members.set(member.client.id, this.createMember(member.client.id, member.profile, true));
+      member.client.roomCode = code;
+    }
+    this.rooms.set(code, room);
+
+    for (const member of assigned) {
+      this.safeSend(member.client, {
+        t: 'queue:status',
+        searching: false,
+        position: 0,
+        waiting: 0,
+        maxPlayers: QUICK_MATCH_MAX_PLAYERS,
+        wins,
+        countdownSec: null,
+      });
+    }
+
+    bucket.countdownEndsAt =
+      bucket.entries.length >= QUICK_MATCH_MIN_PLAYERS ? this.now() + QUICK_MATCH_WAIT_MS : null;
+    bucket.lastBroadcastSec = null;
+    if (bucket.entries.length === 0) {
+      this.matchQueues.delete(wins);
+    } else {
+      this.broadcastQueueStatus(wins, bucket);
+    }
+
+    this.handleStart(hostClient, false);
+  }
+
+  private broadcastQueueStatus(wins: number, bucket: QueueBucket): void {
+    this.pruneBucket(bucket);
+    const waiting = bucket.entries.length;
+    if (waiting === 0) {
+      bucket.countdownEndsAt = null;
+      bucket.lastBroadcastSec = null;
+      this.matchQueues.delete(wins);
+      return;
+    }
+    const countdownSec =
+      bucket.countdownEndsAt !== null && waiting >= QUICK_MATCH_MIN_PLAYERS
+        ? Math.max(1, Math.ceil((bucket.countdownEndsAt - this.now()) / 1000))
+        : null;
+    bucket.lastBroadcastSec = countdownSec;
+
+    for (let i = 0; i < waiting; i++) {
+      const entry = bucket.entries[i]!;
+      const c = this.clients.get(entry.clientId);
+      if (c && c.connected) {
+        this.safeSend(c, {
+          t: 'queue:status',
+          searching: true,
+          position: i + 1,
+          waiting,
+          maxPlayers: QUICK_MATCH_MAX_PLAYERS,
+          wins,
+          countdownSec,
+        });
+      }
+    }
   }
 
   private handleReconnect(client: ClientConnection, code: string, token: string): void {
@@ -576,7 +901,7 @@ export class RoomManager {
 
   private createMember(
     id: string,
-    profile: { name: string; colorIndex: number; costume: RosterEntry['costume'] },
+    profile: { name: string; colorIndex: number },
     ready: boolean,
   ): RoomMember {
     const ci = Math.max(0, Math.min(PCOLORS.length - 1, Math.trunc(profile.colorIndex)));
@@ -584,7 +909,6 @@ export class RoomManager {
       id,
       name: safeName(profile.name),
       colorIndex: ci,
-      costume: profile.costume ?? 'soldier',
       ready,
       connected: true,
       disconnectedAt: 0,
@@ -606,7 +930,6 @@ export class RoomManager {
         bot: false,
         host: m.id === room.hostId,
         ready: m.ready,
-        costume: m.costume ?? 'soldier',
       });
     }
 
@@ -623,7 +946,6 @@ export class RoomManager {
         bot: true,
         host: false,
         ready: true,
-        costume: COSTUMES[(i + 2) % COSTUMES.length]?.id ?? 'soldier',
       });
     }
     return roster;
@@ -692,7 +1014,6 @@ export class RoomManager {
         bot: false,
         host: m.id === room.hostId,
         ready: m.ready,
-        costume: m.costume ?? 'soldier',
       });
     }
     return {

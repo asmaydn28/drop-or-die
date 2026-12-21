@@ -12,14 +12,13 @@ import type {
   OnlineSessionConfig,
   PixiArenaController,
 } from '@drop-or-die/game-client/pixi';
-import type { BotLevel, CostumeId, MatchSettings } from '@drop-or-die/shared';
+import type { BotLevel, MatchSettings } from '@drop-or-die/shared';
 
 export interface PixiArenaHandle {
   restart: (
     settings?: MatchSettings,
     nick?: string,
     colorIndex?: number,
-    costume?: CostumeId,
   ) => void;
   togglePause: () => void;
   setShowHitboxes: (value: boolean) => void;
@@ -34,7 +33,6 @@ export interface PixiArenaViewProps {
   settings: MatchSettings;
   nick: string;
   colorIndex: number;
-  costume: CostumeId;
   botLevel: BotLevel;
   fxQuality: FxQualityMode;
   soundEnabled: boolean;
@@ -58,7 +56,6 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     settings,
     nick,
     colorIndex,
-    costume,
     botLevel,
     fxQuality,
     soundEnabled,
@@ -79,7 +76,6 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
     settings,
     nick,
     colorIndex,
-    costume,
     botLevel,
     fxQuality,
     soundEnabled,
@@ -99,14 +95,10 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
   useImperativeHandle(
     ref,
     () => ({
-      restart: (nextSettings, nextNick, nextColorIndex, nextCostume) => {
+      restart: (nextSettings, nextNick, nextColorIndex) => {
         const ctrl = controllerRef.current;
         if (!ctrl) return;
-        if ('setControlSettings' in ctrl) {
-          ctrl.restart(nextSettings, nextNick, nextColorIndex, nextCostume);
-        } else {
-          ctrl.restart(nextSettings, nextNick, nextColorIndex);
-        }
+        ctrl.restart(nextSettings, nextNick, nextColorIndex);
       },
       togglePause: () => {
         controllerRef.current?.togglePause();
@@ -207,7 +199,6 @@ export const PixiArenaView = forwardRef<PixiArenaHandle, PixiArenaViewProps>(fun
           settings: init.settings,
           nick: init.nick,
           colorIndex: init.colorIndex,
-          costume: init.costume,
           botLevel: init.botLevel,
           fxQuality: init.fxQuality,
           soundEnabled: init.soundEnabled,

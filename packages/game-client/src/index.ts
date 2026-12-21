@@ -19,8 +19,6 @@ import {
   PCOLORS,
   createDefaultInput,
   type BotLevel,
-  type CostumeId,
-  type GameMode,
   type InputState,
   type MatchPhase,
   type MatchSettings,
@@ -106,7 +104,6 @@ export interface HudSnapshot {
   matchWinnerName: string | null;
   mapName: string;
   localId: string;
-  mode?: GameMode;
   me: HudPlayerSummary | null;
   players: HudPlayerSummary[];
   fps: number;
@@ -128,7 +125,6 @@ export interface DebugArenaOptions {
   settings: MatchSettings;
   nick: string;
   colorIndex: number;
-  costume?: CostumeId;
   botLevel?: BotLevel;
   onHudUpdate: (hud: HudSnapshot) => void;
   onEvent?: (ev: GameEvent) => void;
@@ -154,9 +150,8 @@ interface FloatingLabel {
 }
 
 /**
- * Faz 1 Canvas 2D debug/referans kontrolcüsü.
+ * Canvas 2D yedek (fallback) kontrolcüsü.
  * 60 Hz simülasyon React state dışında burada çalışır; React yalnızca ~10 Hz HUD anlığı alır.
- * Faz 2'de yerini PixiJS v8 render motoru alacaktır.
  */
 export class DebugArenaController {
   private readonly canvas: HTMLCanvasElement;

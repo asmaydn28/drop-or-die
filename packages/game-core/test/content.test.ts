@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   DROP_WEIGHTS,
   FIXED_STEP,
-  GUNGAME_ORDER,
   MAPS,
   Match,
   PLAYER_MAX_HP,
@@ -11,7 +10,7 @@ import {
   createSeededRng,
   type Clock,
 } from '@drop-or-die/game-core';
-import { COSTUMES, createDefaultInput, safeSettings } from '@drop-or-die/shared';
+import { safeSettings } from '@drop-or-die/shared';
 
 function makeClock(start = 1000): { clock: Clock; advance: (ms: number) => void } {
   let now = start;
@@ -25,14 +24,15 @@ function makeClock(start = 1000): { clock: Clock; advance: (ms: number) => void 
 
 function makePlayers() {
   return [
-    { id: 'p1', name: 'A', color: '#ffb020', ci: 0, bot: false, costume: 'ninja' as const },
-    { id: 'p2', name: 'B', color: '#22e0ff', ci: 1, bot: false, costume: 'robot' as const },
+    { id: 'p1', name: 'A', color: '#ffb020', ci: 0, bot: false },
+    { id: 'p2', name: 'B', color: '#22e0ff', ci: 1, bot: false },
   ];
 }
 
-describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
-  it('defines 7 weapons with dodgeable projectile speeds and excludes axe and grenade from ground drops', () => {
-    expect(WKEYS).toHaveLength(7);
+describe('arena content: weapons and KULE map', () => {
+  it('defines 6 ranged weapons with realistic stats and drops', () => {
+    expect(WKEYS).toHaveLength(6);
+    expect(WKEYS).not.toContain('axe');
     expect(DROP_WEIGHTS).not.toContain('axe');
     expect(DROP_WEIGHTS).not.toContain('grenade');
     expect(WEAPONS.pistol).toMatchObject({ dmg: 22, rof: 0.44, ammo: 12, spd: 980, pel: 1 });
@@ -47,18 +47,9 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
       rocket: true,
     });
     expect(WEAPONS.sniper).toMatchObject({ dmg: 78, rof: 1.38, ammo: 5, spd: 1520, snd: 'sniper' });
-    expect(WEAPONS.axe).toMatchObject({ melee: true, guaranteedDisarm: true, dmg: 48 });
   });
 
-  it('includes 6 distinct costume silhouettes and valid KULE tower map', () => {
-    expect(COSTUMES.map((c) => c.id)).toEqual([
-      'soldier',
-      'ninja',
-      'pilot',
-      'robot',
-      'punk',
-      'crown',
-    ]);
+  it('includes a valid KULE tower map', () => {
     const kule = MAPS[3];
     expect(kule).toBeDefined();
     expect(kule?.name).toBe('KULE');
@@ -96,70 +87,5 @@ describe('Faz 4 content: weapons, KULE map, costumes, and Gun Game', () => {
       match.stepBullets(FIXED_STEP);
     }
     expect(p2.hp).toBe(PLAYER_MAX_HP - WEAPONS.sniper.dmg);
-  });
-
-  it('axe melee hits close targets and guarantees disarm', () => {
-    const { clock } = makeClock();
-    const match = new Match(0, safeSettings({ map: 0, barrels: false }), makePlayers(), {
-      rng: createSeededRng(12),
-      clock,
-    });
-    const p1 = match.byId('p1')!;
-    const p2 = match.byId('p2')!;
-    p1.x = 400;
-    p1.y = 820;
-    p1.aim = 0;
-    p1.weapon = 'axe';
-    p1.ammo = WEAPONS.axe.ammo;
-    p2.x = 440;
-    p2.y = 820;
-    p2.invT = 0;
-    p2.weapon = 'rifle';
-    p2.ammo = 20;
-    match.phase = 'playing';
-
-    match.shoot(p1);
-    expect(p2.hp).toBe(PLAYER_MAX_HP - WEAPONS.axe.dmg);
-    expect(p2.weapon).toBeNull();
-    expect(match.events.some((e) => e.t === 'disarm')).toBe(true);
-  });
-
-  it('gungame progresses weapons on kill, heals +25, keeps infinite ammo, and ends match on final kill', () => {
-    const { clock } = makeClock();
-    const settings = safeSettings({ map: 0, barrels: false, mode: 'gungame', wins: 3 });
-    const match = new Match(0, settings, makePlayers(), {
-      rng: createSeededRng(13),
-      clock,
-    });
-    const p1 = match.byId('p1')!;
-    const p2 = match.byId('p2')!;
-    expect(p1.weapon).toBe(GUNGAME_ORDER[0]);
-
-    match.phase = 'playing';
-    const startAmmo = p1.ammo;
-    match.setInput('p1', { ...createDefaultInput(), fire: true });
-    match.shoot(p1);
-    expect(p1.ammo).toBe(startAmmo);
-
-    for (let step = 1; step < GUNGAME_ORDER.length; step++) {
-      p1.hp = 50;
-      p2.alive = true;
-      p2.hp = 10;
-      match.kill(p2, p1, 'gun');
-      expect(p1.weapon).toBe(GUNGAME_ORDER[step]);
-      expect(p1.hp).toBe(75);
-      expect(match.phase).toBe('playing');
-    }
-
-    p2.alive = true;
-    p2.hp = 10;
-    match.kill(p2, p1, 'boom');
-    expect(match.phase).toBe('matchend');
-    expect(match.matchWinner).toBe('p1');
-
-    // Step should not overwrite matchend with roundend
-    match.step(FIXED_STEP);
-    expect(match.phase).toBe('matchend');
-    expect(match.matchWinner).toBe('p1');
   });
 });

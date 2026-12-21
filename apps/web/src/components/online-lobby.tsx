@@ -15,6 +15,7 @@ import {
 import type { TransportStatus } from '@drop-or-die/game-client';
 import { MAPS } from '@drop-or-die/game-core';
 import {
+  ALLOWED_WINS,
   normalizeRoomCode,
   type BotLevel,
   type MatchSettings,
@@ -140,7 +141,7 @@ export function OnlineLobby({
                 <h2 className="font-display text-lg font-bold text-[var(--amber)]">
                   {t.createRoom}
                 </h2>
-                <p className="text-xs text-[var(--muted-foreground)]">{t.subtitle}</p>
+                <p className="text-xs text-[var(--muted-foreground)]">{t.onlineRoomDesc}</p>
               </div>
               <Button
                 size="lg"
@@ -343,8 +344,8 @@ export function OnlineLobby({
                 <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.targetWins}
                 </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[1, 2, 3, 4, 5].map((w) => (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {ALLOWED_WINS.map((w) => (
                     <button
                       key={w}
                       type="button"

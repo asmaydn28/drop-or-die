@@ -1,11 +1,9 @@
 import { z } from 'zod';
 import {
-  CostumeIdSchema,
   InputStateSchema,
   MatchSettingsSchema,
 } from './validators';
 import type {
-  CostumeId,
   InputState,
   MatchPhase,
   MatchSettings,
@@ -37,7 +35,6 @@ export type RoomErrorCode =
 export interface PlayerProfilePayload {
   name: string;
   colorIndex: number;
-  costume: CostumeId;
 }
 
 export interface RoomStatePayload {
@@ -86,7 +83,6 @@ export interface NetSnapshotMessage {
 export const PlayerProfileSchema = z.object({
   name: z.string().min(1).max(24),
   colorIndex: z.number().int().min(0).max(5),
-  costume: CostumeIdSchema,
 });
 
 export const RoomCodeSchema = z
@@ -117,6 +113,12 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('room:start') }),
   z.object({ t: z.literal('room:rematch') }),
   z.object({
+    t: z.literal('queue:join'),
+    profile: PlayerProfileSchema,
+    wins: z.number().int().min(1).max(10).optional(),
+  }),
+  z.object({ t: z.literal('queue:leave') }),
+  z.object({
     t: z.literal('input'),
     seq: z.number().int().min(0).max(1_000_000_000),
     input: InputStateSchema,
@@ -130,6 +132,15 @@ export type ServerMessage =
   | { t: 'welcome'; clientId: string; token: string; serverTime: number; v: number }
   | { t: 'room:state'; room: RoomStatePayload }
   | { t: 'room:error'; code: RoomErrorCode; message: string }
+  | {
+      t: 'queue:status';
+      searching: boolean;
+      position: number;
+      waiting: number;
+      maxPlayers: number;
+      wins: number;
+      countdownSec: number | null;
+    }
   | {
       t: 'match:start';
       roomCode: string;

@@ -281,29 +281,6 @@ function buildWeaponTexture(key: WeaponKey): Texture {
     ctx.fillStyle = accent;
     ctx.fillRect(9, -8, 14, 3);
     ctx.fillRect(35, -2.5, 4, 3);
-  } else if (key === 'axe') {
-    ctx.fillStyle = '#0a0e16';
-    ctx.fillRect(-4, -2, 30, 5);
-    ctx.fillStyle = '#7c4a2d';
-    ctx.fillRect(-3, -1, 28, 3);
-    ctx.fillStyle = '#0a0e16';
-    ctx.beginPath();
-    ctx.moveTo(15, -11);
-    ctx.lineTo(27, -7);
-    ctx.lineTo(27, 8);
-    ctx.lineTo(15, 11);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.moveTo(16, -9);
-    ctx.lineTo(25, -6);
-    ctx.lineTo(25, 7);
-    ctx.lineTo(16, 9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = accent;
-    ctx.fillRect(23, -6, 2.5, 13);
   } else {
     ctx.fillRect(-5, -6, 38, 12);
     ctx.fillRect(5, 4, 8, 10);
@@ -454,7 +431,6 @@ export function createCoreTextures(): CoreTextureSet {
     rifle: buildWeaponTexture('rifle'),
     rocket: buildWeaponTexture('rocket'),
     sniper: buildWeaponTexture('sniper'),
-    axe: buildWeaponTexture('axe'),
   };
   const { barrel, barrelGlow } = buildBarrelTextures();
   const healthPack = buildHealthPackTexture();

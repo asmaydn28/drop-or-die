@@ -4,8 +4,6 @@ export type FxLevel = 'low' | 'high';
 export type AimMode = 'mouse' | 'stick' | 'auto';
 export type RoundTimeOption = 0 | 60 | 90 | 120;
 export type MatchPhase = 'countdown' | 'playing' | 'roundend' | 'matchend';
-export type GameMode = 'ffa' | 'gungame';
-export type CostumeId = 'soldier' | 'ninja' | 'pilot' | 'robot' | 'punk' | 'crown';
 
 export interface MatchSettings {
   wins: number;
@@ -18,7 +16,6 @@ export interface MatchSettings {
   shake: boolean;
   fx: FxLevel;
   map: number;
-  mode?: GameMode;
 }
 
 export interface RosterEntry {
@@ -29,7 +26,6 @@ export interface RosterEntry {
   bot: boolean;
   host?: boolean;
   ready?: boolean;
-  costume?: CostumeId;
 }
 
 export interface InputState {

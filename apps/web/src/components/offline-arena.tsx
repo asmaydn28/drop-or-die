@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowLeft,
   Languages,
+  Loader2,
   Maximize2,
   Music,
   Pause,
@@ -15,6 +16,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import {
   WebSocketTransport,
@@ -28,6 +30,7 @@ import {
 import type { OnlineSessionConfig } from '@drop-or-die/game-client/pixi';
 import { MAPS, WEAPONS } from '@drop-or-die/game-core';
 import {
+  ALLOWED_WINS,
   PCOLORS,
   normalizeRoomCode,
   safeSettings,
@@ -35,6 +38,7 @@ import {
   type MatchSettings,
   type RoomStatePayload,
   type ServerMessage,
+  type TargetWinsOption,
 } from '@drop-or-die/shared';
 import { OnlineLobby } from '@/components/online-lobby';
 import type { PixiArenaHandle } from '@/components/pixi-arena-view';
@@ -69,6 +73,7 @@ export function OfflineArena() {
     mapIdx,
     botCount,
     botLevel,
+    targetWins,
     colorIndex,
     nick,
     fxQuality,
@@ -79,6 +84,7 @@ export function OfflineArena() {
     setMapIdx,
     setBotCount,
     setBotLevel,
+    setTargetWins,
     setColorIndex,
     setNick,
     setFxQuality,
@@ -87,7 +93,7 @@ export function OfflineArena() {
     setControlSettings,
   } = useUiStore();
 
-  const [mode, setMode] = useState<'menu' | 'lobby' | 'online' | 'match'>('menu');
+  const [mode, setMode] = useState<'menu' | 'searching' | 'lobby' | 'online' | 'match'>('menu');
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showPerf, setShowPerf] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -101,6 +107,10 @@ export function OfflineArena() {
   const [roomError, setRoomError] = useState<string | null>(null);
   const [initialRoomCode, setInitialRoomCode] = useState('');
   const [onlineSession, setOnlineSession] = useState<OnlineSessionConfig | null>(null);
+  const [queueWaiting, setQueueWaiting] = useState(0);
+  const [queueMaxPlayers, setQueueMaxPlayers] = useState(6);
+  const [queueCountdownSec, setQueueCountdownSec] = useState<number | null>(null);
+  const [searchSec, setSearchSec] = useState(0);
 
   const inGame = mode === 'match' || mode === 'online';
   const isMatchLike = mode === 'match' || mode === 'online';
@@ -121,7 +131,7 @@ export function OfflineArena() {
   const matchSettings = useMemo(
     () =>
       safeSettings({
-        wins: 3,
+        wins: targetWins,
         roundTime: 90,
         maxPlayers: 6,
         botCount,
@@ -131,9 +141,8 @@ export function OfflineArena() {
         shake: true,
         fx: fxQuality === 'low' ? 'low' : 'high',
         map: mapIdx,
-        mode: 'ffa',
       }),
-    [botCount, botLevel, fxQuality, mapIdx],
+    [botCount, botLevel, fxQuality, mapIdx, targetWins],
   );
 
   // Hydration-safe localStorage okuma (SSR sırasında çalışmaz)
@@ -161,6 +170,13 @@ export function OfflineArena() {
         if (savedMus === '0' || savedMus === '1') {
           setMusicEnabled(savedMus === '1');
         }
+        const savedWins = localStorage.getItem('dd_v2_wins');
+        if (savedWins !== null) {
+          const parsedWins = Number(savedWins);
+          if ((ALLOWED_WINS as readonly number[]).includes(parsedWins)) {
+            setTargetWins(parsedWins as TargetWinsOption);
+          }
+        }
         const savedCtrl = localStorage.getItem('dd_v2_ctrl');
         if (savedCtrl) {
           const parsed = JSON.parse(savedCtrl) as Partial<ControlSettings>;
@@ -183,6 +199,7 @@ export function OfflineArena() {
     setFxQuality,
     setSoundEnabled,
     setMusicEnabled,
+    setTargetWins,
     setControlSettings,
   ]);
 
@@ -198,6 +215,13 @@ export function OfflineArena() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [inGame]);
+
+  // Hızlı Oyun bekleme sayacı
+  useEffect(() => {
+    if (mode !== 'searching') return;
+    const id = window.setInterval(() => setSearchSec((prev) => prev + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [mode]);
 
   // Temizlik: bileşen ayrıldığında WebSocket bağlantısını kapat
   useEffect(() => {
@@ -249,6 +273,15 @@ export function OfflineArena() {
     }
   };
 
+  const handleChangeTargetWins = (next: TargetWinsOption) => {
+    setTargetWins(next);
+    try {
+      localStorage.setItem('dd_v2_wins', String(next));
+    } catch {
+      // ignore
+    }
+  };
+
   const handleChangeControls = (next: ControlSettings) => {
     const clean = sanitizeControlSettings(next);
     setControlSettings(clean);
@@ -293,7 +326,7 @@ export function OfflineArena() {
       transportRef.current?.send({ t: 'room:rematch' });
       return;
     }
-    arenaRef.current?.restart(matchSettings, nick, colorIndex, 'soldier');
+    arenaRef.current?.restart(matchSettings, nick, colorIndex);
   };
 
   const persistProfile = () => {
@@ -334,10 +367,17 @@ export function OfflineArena() {
         tr.setActiveRoom(msg.room.code);
         setRoomState(msg.room);
         setRoomError(null);
+      } else if (msg.t === 'queue:status') {
+        setQueueWaiting(msg.waiting);
+        setQueueMaxPlayers(msg.maxPlayers);
+        setQueueCountdownSec(msg.countdownSec);
       } else if (msg.t === 'match:start') {
         recordedMatchRef.current = false;
         setHud(null);
         setSettingsOpen(false);
+        setQueueWaiting(0);
+        setQueueCountdownSec(null);
+        setSearchSec(0);
         setOnlineSession({
           transport: tr,
           roomCode: msg.roomCode,
@@ -351,6 +391,27 @@ export function OfflineArena() {
     });
     tr.connect();
     return tr;
+  };
+
+  const startQuickMatch = () => {
+    persistProfile();
+    setRoomError(null);
+    setQueueWaiting(1);
+    setQueueMaxPlayers(6);
+    setQueueCountdownSec(null);
+    setSearchSec(0);
+    const tr = ensureTransport();
+    setMode('searching');
+    tr.send({
+      t: 'queue:join',
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex },
+      wins: targetWins,
+    });
+  };
+
+  const cancelQuickMatch = () => {
+    transportRef.current?.send({ t: 'queue:leave' });
+    closeOnlineToMenu();
   };
 
   const openOnlineLobby = () => {
@@ -367,6 +428,9 @@ export function OfflineArena() {
     setClientId(null);
     setRoomState(null);
     setRoomError(null);
+    setQueueWaiting(0);
+    setQueueCountdownSec(null);
+    setSearchSec(0);
     setOnlineSession(null);
     setMode('menu');
   };
@@ -375,7 +439,7 @@ export function OfflineArena() {
     setRoomError(null);
     ensureTransport().send({
       t: 'room:create',
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex, costume: 'soldier' },
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex },
       settings: matchSettings,
     });
   };
@@ -385,7 +449,7 @@ export function OfflineArena() {
     ensureTransport().send({
       t: 'room:join',
       code,
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex, costume: 'soldier' },
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex },
     });
   };
 
@@ -494,20 +558,52 @@ export function OfflineArena() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <Button size="lg" className="w-full min-h-[48px]" onClick={startMatch}>
-                  <Play className="h-4 w-4" />
-                  {t.playOffline}
-                </Button>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.targetWins}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {ALLOWED_WINS.map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => handleChangeTargetWins(w)}
+                      className={`min-h-[44px] rounded-lg border font-display text-sm font-bold transition-colors cursor-pointer ${
+                        targetWins === w
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/30'
+                      }`}
+                    >
+                      {w} {t.roundsShort}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
                 <Button
-                  variant="cyan"
                   size="lg"
-                  className="w-full min-h-[48px]"
-                  onClick={openOnlineLobby}
+                  className="w-full min-h-[52px] bg-[var(--acid)] text-[#080b11] hover:bg-[#b8ff6a] font-display tracking-wider"
+                  onClick={startQuickMatch}
                 >
-                  <Users className="h-4 w-4" />
-                  {t.playOnline}
+                  <Zap className="h-4 w-4" />
+                  {t.quickMatch} ({targetWins} {t.roundsShort})
                 </Button>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Button size="lg" className="w-full min-h-[48px]" onClick={startMatch}>
+                    <Play className="h-4 w-4" />
+                    {t.playOffline}
+                  </Button>
+                  <Button
+                    variant="cyan"
+                    size="lg"
+                    className="w-full min-h-[48px]"
+                    onClick={openOnlineLobby}
+                  >
+                    <Users className="h-4 w-4" />
+                    {t.playOnline}
+                  </Button>
+                </div>
               </div>
             </Card>
 
@@ -609,7 +705,6 @@ export function OfflineArena() {
             </Card>
           </div>
 
-          <p className="text-xs text-[var(--muted-foreground)]">{t.phaseNote}</p>
         </div>
 
         {settingsOpen && (
@@ -628,6 +723,88 @@ export function OfflineArena() {
             onClose={() => setSettingsOpen(false)}
           />
         )}
+        <OfflineIndicator t={t} />
+      </main>
+    );
+  }
+
+  if (mode === 'searching') {
+    const connText =
+      connStatus === 'connected'
+        ? `${t.connConnected}${pingMs > 0 ? ` · ${pingMs} ms` : ''}`
+        : connStatus === 'reconnecting'
+          ? t.connReconnecting
+          : connStatus === 'closed'
+            ? t.connClosed
+            : t.connConnecting;
+
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-[#080b11] px-4 py-8 text-[var(--foreground)]">
+        <Card className="w-full max-w-md space-y-5 p-6 text-center">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[var(--acid)]/40 bg-[var(--acid)]/10">
+            <Loader2 className="h-8 w-8 animate-spin text-[var(--acid)]" />
+          </div>
+
+          <div className="space-y-1.5">
+            <h2 className="font-display text-2xl font-bold tracking-wider text-white">
+              {t.searchingTitle}
+            </h2>
+            <p className="text-xs text-[var(--muted-foreground)]">{t.searchingHint}</p>
+          </div>
+
+          {queueCountdownSec !== null && (
+            <div className="rounded-xl border border-[var(--acid)]/50 bg-[var(--acid)]/12 px-4 py-2.5 font-display text-base font-bold tracking-wider text-[var(--acid)]">
+              {t.matchStartingIn}: {queueCountdownSec} {t.secShort}
+            </div>
+          )}
+
+          <div className="flex items-center justify-center gap-4 rounded-xl border border-white/10 bg-[#080b11] px-4 py-3 text-xs">
+            <div>
+              <div className="font-display text-lg font-bold text-[var(--amber)]">
+                {formatTimer(searchSec)}
+              </div>
+              <div className="text-[10px] text-[var(--muted-foreground)]">{connText}</div>
+            </div>
+            <div className="h-8 w-px bg-white/10" />
+            <div>
+              <div className="font-display text-lg font-bold text-[var(--cyan)]">
+                {Math.max(1, queueWaiting)} / {queueMaxPlayers}
+              </div>
+              <div className="text-[10px] text-[var(--muted-foreground)]">
+                {t.queueWaitingLabel}
+              </div>
+            </div>
+            <div className="h-8 w-px bg-white/10" />
+            <div>
+              <div className="font-display text-lg font-bold text-white">
+                {targetWins}
+              </div>
+              <div className="text-[10px] text-[var(--muted-foreground)]">
+                {t.roundsShort}
+              </div>
+            </div>
+          </div>
+
+          {connStatus !== 'connected' && searchSec >= 4 && (
+            <p className="text-xs text-[var(--amber)]">{t.searchingWakeHint}</p>
+          )}
+
+          {roomError && (
+            <div className="rounded-lg border border-[var(--flame)]/60 bg-[var(--flame)]/15 px-3 py-2 text-xs text-white">
+              {roomError}
+            </div>
+          )}
+
+          <Button
+            variant="secondary"
+            size="lg"
+            className="w-full min-h-[48px]"
+            onClick={cancelQuickMatch}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            {t.cancelSearch}
+          </Button>
+        </Card>
         <OfflineIndicator t={t} />
       </main>
     );
@@ -669,7 +846,6 @@ export function OfflineArena() {
         settings={mode === 'online' && onlineSession ? onlineSession.settings : matchSettings}
         nick={nick}
         colorIndex={colorIndex}
-        costume="soldier"
         botLevel={botLevel}
         fxQuality={fxQuality}
         soundEnabled={soundEnabled}

@@ -25,7 +25,6 @@ import {
   FALL_GRAV,
   FREE_MODE_SUDDEN_AFTER,
   GRAV,
-  GUNGAME_ORDER,
   HEALTH_DROP_CHANCE,
   HEALTH_PACK_HEAL,
   HIT_H,
@@ -235,7 +234,6 @@ export class Match {
       color: r.color,
       ci,
       skin,
-      costume: r.costume ?? 'soldier',
       bot: Boolean(r.bot),
       dc: false,
       x: 100,
@@ -313,15 +311,8 @@ export class Match {
       );
       p.coyote = 0;
       p.jbuf = 0;
-      if (this.settings.mode === 'gungame') {
-        const tier = clamp(p.kills, 0, GUNGAME_ORDER.length - 1);
-        const wk = GUNGAME_ORDER[tier] ?? 'pistol';
-        p.weapon = wk;
-        p.ammo = WEAPONS[wk].ammo;
-      } else {
-        p.weapon = null;
-        p.ammo = 0;
-      }
+      p.weapon = null;
+      p.ammo = 0;
       p.fireCd = 0;
       p.punchCd = 0;
       p.punchT = 0;
@@ -846,46 +837,10 @@ export class Match {
     if (!p.weapon) return;
     const w = WEAPONS[p.weapon];
     p.fireCd = w.rof;
-    if (this.settings.mode !== 'gungame') {
-      p.ammo -= 1;
-    }
+    p.ammo -= 1;
 
     const sx = p.x;
     const sy = p.y - AIM_Y;
-
-    // Yakın dövüş silahı (balta): geniş savurma + garantili silah düşürme
-    if (w.melee) {
-      p.punchT = 0.2;
-      const dir: 1 | -1 = Math.cos(p.aim) >= 0 ? 1 : -1;
-      const reachX = p.x + dir * (w.range * 0.55);
-      const reachY = p.y - 28;
-      let hit = false;
-      for (const o of this.players) {
-        if (!o.alive || o === p || o.invT > 0) continue;
-        if (Math.abs(o.x - reachX) < w.range * 0.58 && Math.abs(o.y - 26 - reachY) < 44) {
-          this.damage(o, w.dmg, p, dir > 0 ? 0 : Math.PI, 'punch');
-          o.vx += dir * (PUNCH_KNOCKBACK_X * 1.15);
-          o.vy = Math.min(o.vy, PUNCH_KNOCKBACK_Y);
-          if (o.alive && o.weapon && (w.guaranteedDisarm || this.rng.next() < DISARM_CHANCE)) {
-            this.dropWeapon(o, dir * 240, -290);
-            o.regrabT = REGRAB;
-            this.events.push({ t: 'disarm', x: o.x, y: o.y - 52 });
-          }
-          hit = true;
-        }
-      }
-      for (const br of this.barrels) {
-        if (br.alive && Math.abs(br.x - reachX) < w.range * 0.55 && Math.abs(br.y - 22 - reachY) < 42) {
-          this.hitBarrel(br, w.dmg, p);
-          hit = true;
-        }
-      }
-      this.events.push({ t: 'punch', x: reachX, y: reachY, hit, c: w.c, f: dir });
-      if (p.ammo <= 0) {
-        this.events.push({ t: 'empty', x: p.x, y: p.y });
-      }
-      return;
-    }
 
     const muz = this.muzzlePos(sx, sy, p.aim, 24);
     const ox = muz.x;
@@ -1064,23 +1019,6 @@ export class Match {
 
     if (src && src !== o) {
       src.kills += 1;
-      if (this.settings.mode === 'gungame') {
-        if (src.kills >= GUNGAME_ORDER.length) {
-          src.score = this.settings.wins;
-          this.winner = src.id;
-          this.matchWinner = src.id;
-          this.phase = 'matchend';
-          this.phaseT = 999;
-          this.events.push({ t: 'roundwin', id: src.id, n: src.name, c: src.color });
-          this.events.push({ t: 'matchend' });
-        } else {
-          const nextW = GUNGAME_ORDER[src.kills] ?? 'pistol';
-          src.weapon = nextW;
-          src.ammo = WEAPONS[nextW].ammo;
-          src.hp = Math.min(PLAYER_MAX_HP, src.hp + 25);
-          this.events.push({ t: 'pick', x: src.x, y: src.y - 24, c: WEAPONS[nextW].c, w: nextW });
-        }
-      }
     }
 
     this.events.push({

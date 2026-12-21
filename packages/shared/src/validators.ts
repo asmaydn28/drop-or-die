@@ -31,11 +31,9 @@ export const BotLevelSchema = z.enum(['easy', 'normal', 'hard']);
 export const SpawnRateSchema = z.enum(['slow', 'normal', 'fast']);
 export const FxLevelSchema = z.enum(['low', 'high']);
 export const AimModeSchema = z.enum(['mouse', 'stick', 'auto']);
-export const GameModeSchema = z.enum(['ffa', 'gungame']);
-export const CostumeIdSchema = z.enum(['soldier', 'ninja', 'pilot', 'robot', 'punk', 'crown']);
 
 export const MatchSettingsSchema = z.object({
-  wins: z.number().int().min(1).max(5),
+  wins: z.number().int().min(1).max(10),
   roundTime: z.union([z.literal(0), z.literal(60), z.literal(90), z.literal(120)]),
   maxPlayers: z.number().int().min(2).max(6),
   botCount: z.number().int().min(0).max(5),
@@ -45,7 +43,6 @@ export const MatchSettingsSchema = z.object({
   shake: z.boolean(),
   fx: FxLevelSchema,
   map: z.number().int().min(0).max(3),
-  mode: GameModeSchema.optional(),
 });
 
 export const RosterEntrySchema = z.object({
@@ -56,7 +53,6 @@ export const RosterEntrySchema = z.object({
   bot: z.boolean(),
   host: z.boolean().optional(),
   ready: z.boolean().optional(),
-  costume: CostumeIdSchema.optional(),
 });
 
 export const InputStateSchema = z.object({
@@ -98,9 +94,8 @@ export function safeSettings(input: unknown): MatchSettings {
   const botLevel: BotLevel = botLevelParsed.success ? botLevelParsed.data : 'normal';
   const rate: SpawnRate = rateParsed.success ? rateParsed.data : 'normal';
 
-  const modeParsed = GameModeSchema.safeParse(s.mode);
   const normalized: MatchSettings = {
-    wins: clampNum(Math.round(toFinite(s.wins)) || 3, 1, 5),
+    wins: clampNum(Math.round(toFinite(s.wins)) || 3, 1, 10),
     roundTime,
     maxPlayers: clampNum(Math.round(toFinite(s.maxPlayers)) || 6, 2, 6),
     botCount: clampNum(Math.round(toFinite(s.botCount)), 0, 5),
@@ -110,7 +105,6 @@ export function safeSettings(input: unknown): MatchSettings {
     shake: s.shake !== false,
     fx: s.fx === 'low' ? 'low' : 'high',
     map: clampNum(Math.round(toFinite(s.map)), 0, 3),
-    ...(modeParsed.success ? { mode: modeParsed.data } : {}),
   };
 
   return MatchSettingsSchema.parse(normalized);
@@ -124,7 +118,6 @@ export function safeRoster(input: unknown): RosterEntry[] {
     if (!x) continue;
     const id = String(x.id ?? '').slice(0, 24);
     if (!id) continue;
-    const costumeParsed = CostumeIdSchema.safeParse(x.costume);
     const entry: RosterEntry = {
       id,
       name: safeName(x.name),
@@ -133,7 +126,6 @@ export function safeRoster(input: unknown): RosterEntry[] {
       bot: Boolean(x.bot),
       host: Boolean(x.host),
       ready: Boolean(x.ready),
-      ...(costumeParsed.success ? { costume: costumeParsed.data } : {}),
     };
     const parsed = RosterEntrySchema.safeParse(entry);
     if (parsed.success) out.push(parsed.data);

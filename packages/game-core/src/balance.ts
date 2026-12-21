@@ -6,8 +6,7 @@ export type WeaponKey =
   | 'shotgun'
   | 'rifle'
   | 'rocket'
-  | 'sniper'
-  | 'axe';
+  | 'sniper';
 
 export type WeaponSoundKey = 'pistol' | 'uzi' | 'shotgun' | 'rifle' | 'rocket' | 'sniper' | 'punch';
 
@@ -30,8 +29,6 @@ export interface WeaponDef {
   readonly blastRadius?: number;
   readonly blastDamage?: number;
   readonly bounce?: boolean;
-  readonly melee?: boolean;
-  readonly guaranteedDisarm?: boolean;
 }
 
 export interface BotDifficultyParams {
@@ -124,7 +121,7 @@ export const ROUND_END_DELAY = 4.0;
 export const SUDDEN_DEATH_DPS = 7;
 export const FREE_MODE_SUDDEN_AFTER = 120;
 
-/** Ağ varsayılanları (referans/Faz 5 uyumluluğu) */
+/** Ağ varsayılanları */
 export const NETWORK_DEFAULTS = {
   inputIntervalSec: 0.033,
   snapshotIntervalSec: 0.066,
@@ -231,23 +228,6 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
     range: 680,
     life: 1.95,
   },
-  axe: {
-    key: 'axe',
-    n: 'BALTA',
-    dmg: 48,
-    rof: 0.42,
-    ammo: 10,
-    spd: 0,
-    spread: 0,
-    pel: 1,
-    rec: 25,
-    c: '#38bdf8',
-    snd: 'punch',
-    range: 74,
-    life: 0.1,
-    melee: true,
-    guaranteedDisarm: true,
-  },
 };
 
 export const WKEYS: readonly WeaponKey[] = [
@@ -257,7 +237,6 @@ export const WKEYS: readonly WeaponKey[] = [
   'rifle',
   'rocket',
   'sniper',
-  'axe',
 ];
 
 export const DROP_WEIGHTS: readonly WeaponKey[] = [
@@ -270,17 +249,6 @@ export const DROP_WEIGHTS: readonly WeaponKey[] = [
   'rifle',
   'rocket',
   'sniper',
-];
-
-/** Silah Oyunu (Gun Game) ilerleme sırası */
-export const GUNGAME_ORDER: readonly WeaponKey[] = [
-  'pistol',
-  'uzi',
-  'shotgun',
-  'rifle',
-  'sniper',
-  'axe',
-  'rocket',
 ];
 
 export const BOTDIFF: Readonly<Record<BotLevel, BotDifficultyParams>> = {

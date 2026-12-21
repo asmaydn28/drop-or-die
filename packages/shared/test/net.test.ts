@@ -86,15 +86,23 @@ describe('shared multiplayer protocol & delta snapshots', () => {
   it('validates client messages and rejects malformed payloads', () => {
     const ok = ClientMessageSchema.safeParse({
       t: 'room:create',
-      profile: { name: 'Ali', colorIndex: 2, costume: 'ninja' },
-      settings: { map: 3, mode: 'gungame' },
+      profile: { name: 'Ali', colorIndex: 2 },
+      settings: { map: 3 },
     });
     expect(ok.success).toBe(true);
+
+    const queueJoin = ClientMessageSchema.safeParse({
+      t: 'queue:join',
+      profile: { name: 'Ali', colorIndex: 1 },
+      wins: 10,
+    });
+    expect(queueJoin.success).toBe(true);
+    expect(ClientMessageSchema.safeParse({ t: 'queue:leave' }).success).toBe(true);
 
     const badRoom = ClientMessageSchema.safeParse({
       t: 'room:join',
       code: '??',
-      profile: { name: 'Ali', colorIndex: 0, costume: 'soldier' },
+      profile: { name: 'Ali', colorIndex: 0 },
     });
     expect(badRoom.success).toBe(false);
 

@@ -38,7 +38,7 @@ describe('shared validators', () => {
       map: 9,
     });
     expect(s).toEqual({
-      wins: 5,
+      wins: 10,
       roundTime: 90,
       maxPlayers: 2,
       botCount: 5,
@@ -49,24 +49,6 @@ describe('shared validators', () => {
       fx: 'low',
       map: 3,
     });
-  });
-
-  it('preserves optional gungame mode in match settings', () => {
-    const s = safeSettings({
-      wins: 3,
-      roundTime: 90,
-      maxPlayers: 6,
-      botCount: 3,
-      botLevel: 'normal',
-      rate: 'normal',
-      barrels: true,
-      shake: true,
-      fx: 'high',
-      map: 3,
-      mode: 'gungame',
-    });
-    expect(s.mode).toBe('gungame');
-    expect(s.map).toBe(3);
   });
 
   it('rejects non-object inputs and bounds numeric fields', () => {

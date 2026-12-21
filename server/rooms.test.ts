@@ -20,8 +20,8 @@ describe('authoritative RoomManager', () => {
 
     mgr.handleMessage(host.conn, {
       t: 'room:create',
-      profile: { name: 'Host', colorIndex: 0, costume: 'crown' },
-      settings: { map: 3, mode: 'gungame', botCount: 0, wins: 2 },
+      profile: { name: 'Host', colorIndex: 0 },
+      settings: { map: 3, botCount: 0, wins: 2 },
     });
 
     const createdState = host.inbox.find((m) => m.t === 'room:state');
@@ -32,7 +32,7 @@ describe('authoritative RoomManager', () => {
     mgr.handleMessage(guest.conn, {
       t: 'room:join',
       code,
-      profile: { name: 'Guest', colorIndex: 2, costume: 'ninja' },
+      profile: { name: 'Guest', colorIndex: 2 },
     });
 
     // Non-host cannot modify room settings
@@ -81,7 +81,7 @@ describe('authoritative RoomManager', () => {
 
     mgr.handleMessage(host.conn, {
       t: 'room:create',
-      profile: { name: 'A', colorIndex: 0, costume: 'soldier' },
+      profile: { name: 'A', colorIndex: 0 },
       settings: { botCount: 0 },
     });
     const code = host.inbox.find((m) => m.t === 'room:state' && m.room.code)?.t === 'room:state'
@@ -91,7 +91,7 @@ describe('authoritative RoomManager', () => {
     mgr.handleMessage(guest.conn, {
       t: 'room:join',
       code,
-      profile: { name: 'B', colorIndex: 1, costume: 'robot' },
+      profile: { name: 'B', colorIndex: 1 },
     });
     mgr.handleMessage(host.conn, { t: 'room:start' });
 
@@ -119,5 +119,201 @@ describe('authoritative RoomManager', () => {
     nowMs += 46_000;
     mgr.tick(1 / 60);
     expect(mgr.stats.rooms).toBe(0);
+  });
+
+  it('starts a 10s gather countdown at 2 players and launches with however many join (2–6) and distinct colors', () => {
+    let nowMs = 20_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.5 });
+    const p1 = createTestClient(mgr);
+    const p2 = createTestClient(mgr);
+    const p3 = createTestClient(mgr);
+
+    mgr.handleMessage(p1.conn, {
+      t: 'queue:join',
+      profile: { name: 'Bir', colorIndex: 0 },
+      wins: 5,
+    });
+
+    expect(p1.inbox.filter((m) => m.t === 'queue:status').pop()).toEqual({
+      t: 'queue:status',
+      searching: true,
+      position: 1,
+      waiting: 1,
+      maxPlayers: 6,
+      wins: 5,
+      countdownSec: null,
+    });
+
+    // Duplicate queue:join by the same player should not self-match or start countdown
+    mgr.handleMessage(p1.conn, {
+      t: 'queue:join',
+      profile: { name: 'Bir', colorIndex: 0 },
+      wins: 5,
+    });
+    expect(p1.inbox.some((m) => m.t === 'match:start')).toBe(false);
+    expect(p1.inbox.filter((m) => m.t === 'queue:status').pop()).toMatchObject({
+      waiting: 1,
+      countdownSec: null,
+    });
+
+    // Second player joins -> starts 10s countdown, does NOT launch immediately
+    mgr.handleMessage(p2.conn, {
+      t: 'queue:join',
+      profile: { name: 'Iki', colorIndex: 0 },
+      wins: 5,
+    });
+    expect(p1.inbox.some((m) => m.t === 'match:start')).toBe(false);
+    expect(p2.inbox.filter((m) => m.t === 'queue:status').pop()).toEqual({
+      t: 'queue:status',
+      searching: true,
+      position: 2,
+      waiting: 2,
+      maxPlayers: 6,
+      wins: 5,
+      countdownSec: 10,
+    });
+
+    // Third player joins during countdown -> countdown continues
+    nowMs += 4000;
+    mgr.tick(1 / 60);
+    mgr.handleMessage(p3.conn, {
+      t: 'queue:join',
+      profile: { name: 'Uc', colorIndex: 0 },
+      wins: 5,
+    });
+    expect(p3.inbox.filter((m) => m.t === 'queue:status').pop()).toEqual({
+      t: 'queue:status',
+      searching: true,
+      position: 3,
+      waiting: 3,
+      maxPlayers: 6,
+      wins: 5,
+      countdownSec: 6,
+    });
+
+    // After full 10s window elapses -> 3-player match launches with wins=5 and distinct colors
+    nowMs += 6000;
+    mgr.tick(1 / 60);
+    const start1 = p1.inbox.find((m) => m.t === 'match:start');
+    const start2 = p2.inbox.find((m) => m.t === 'match:start');
+    const start3 = p3.inbox.find((m) => m.t === 'match:start');
+    expect(start1?.t).toBe('match:start');
+    expect(start2?.t).toBe('match:start');
+    expect(start3?.t).toBe('match:start');
+    if (start1?.t === 'match:start') {
+      expect(start1.settings.wins).toBe(5);
+      expect(start1.settings.botCount).toBe(0);
+      expect(start1.settings.maxPlayers).toBe(6);
+      expect(start1.roster).toHaveLength(3);
+      const colors = new Set(start1.roster.map((r) => r.ci));
+      expect(colors.size).toBe(3);
+    }
+  });
+
+  it('launches immediately when 6 players join the same wins bucket and isolates different wins buckets', () => {
+    const nowMs = 40_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.3 });
+    const otherBucketPlayer = createTestClient(mgr);
+    mgr.handleMessage(otherBucketPlayer.conn, {
+      t: 'queue:join',
+      profile: { name: 'OnTur', colorIndex: 1 },
+      wins: 10,
+    });
+
+    const six = Array.from({ length: 6 }, () => createTestClient(mgr));
+    for (let i = 0; i < 6; i++) {
+      mgr.handleMessage(six[i]!.conn, {
+        t: 'queue:join',
+        profile: { name: `P${i + 1}`, colorIndex: 0 },
+        wins: 1,
+      });
+    }
+
+    // Separate wins=10 bucket must remain waiting
+    expect(otherBucketPlayer.inbox.some((m) => m.t === 'match:start')).toBe(false);
+    expect(otherBucketPlayer.inbox.filter((m) => m.t === 'queue:status').pop()).toMatchObject({
+      searching: true,
+      waiting: 1,
+      wins: 10,
+      countdownSec: null,
+    });
+
+    // All 6 in wins=1 bucket start immediately without waiting for timer
+    for (const p of six) {
+      expect(p.inbox.some((m) => m.t === 'match:start')).toBe(true);
+    }
+    const start0 = six[0]!.inbox.find((m) => m.t === 'match:start');
+    if (start0?.t === 'match:start') {
+      expect(start0.settings.wins).toBe(1);
+      expect(start0.roster).toHaveLength(6);
+      expect(new Set(start0.roster.map((r) => r.ci)).size).toBe(6);
+    }
+  });
+
+  it('resets countdown when leaving drops queue to 1 player and removes disconnected players', () => {
+    let nowMs = 30_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.2 });
+    const p1 = createTestClient(mgr);
+    const p2 = createTestClient(mgr);
+    const p3 = createTestClient(mgr);
+
+    mgr.handleMessage(p1.conn, {
+      t: 'queue:join',
+      profile: { name: 'Bir', colorIndex: 0 },
+      wins: 3,
+    });
+    mgr.handleMessage(p2.conn, {
+      t: 'queue:join',
+      profile: { name: 'Iki', colorIndex: 1 },
+      wins: 3,
+    });
+    expect(p1.inbox.filter((m) => m.t === 'queue:status').pop()).toMatchObject({
+      waiting: 2,
+      countdownSec: 10,
+    });
+
+    // p2 leaves -> p1 stays waiting with countdown reset to null
+    mgr.handleMessage(p2.conn, { t: 'queue:leave' });
+    expect(p2.inbox.filter((m) => m.t === 'queue:status').pop()).toEqual({
+      t: 'queue:status',
+      searching: false,
+      position: 0,
+      waiting: 0,
+      maxPlayers: 6,
+      wins: 3,
+      countdownSec: null,
+    });
+    expect(p1.inbox.filter((m) => m.t === 'queue:status').pop()).toEqual({
+      t: 'queue:status',
+      searching: true,
+      position: 1,
+      waiting: 1,
+      maxPlayers: 6,
+      wins: 3,
+      countdownSec: null,
+    });
+
+    // Advancing time does NOT start a solo match
+    nowMs += 15_000;
+    mgr.tick(1 / 60);
+    expect(p1.inbox.some((m) => m.t === 'match:start')).toBe(false);
+
+    // Disconnect removes p1 so p3 waits alone
+    mgr.disconnectClient(p1.conn);
+    mgr.handleMessage(p3.conn, {
+      t: 'queue:join',
+      profile: { name: 'Uc', colorIndex: 2 },
+      wins: 3,
+    });
+    expect(p3.inbox.some((m) => m.t === 'match:start')).toBe(false);
+    expect(p3.inbox.filter((m) => m.t === 'queue:status').pop()).toEqual({
+      t: 'queue:status',
+      searching: true,
+      position: 1,
+      waiting: 1,
+      maxPlayers: 6,
+      wins: 3,
+      countdownSec: null,
+    });
   });
 });

@@ -1,4 +1,4 @@
-import type { CostumeId, InputState } from '@drop-or-die/shared';
+import type { InputState } from '@drop-or-die/shared';
 import type { WeaponKey } from './balance';
 import type { Clock, Rng } from './rng';
 
@@ -18,7 +18,6 @@ export interface PlayerState {
   color: string;
   ci: number;
   skin: string;
-  costume: CostumeId;
   bot: boolean;
   dc: boolean;
   x: number;

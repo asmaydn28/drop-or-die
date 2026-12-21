@@ -15,21 +15,6 @@ export const PCOLORS: readonly PlayerColorOption[] = [
   { n: 'Alev', c: '#ff5a3c' },
 ];
 
-export interface CostumeOption {
-  readonly id: 'soldier' | 'ninja' | 'pilot' | 'robot' | 'punk' | 'crown';
-  readonly n: string;
-  readonly nEn: string;
-}
-
-export const COSTUMES: readonly CostumeOption[] = [
-  { id: 'soldier', n: 'ASKER', nEn: 'SOLDIER' },
-  { id: 'ninja', n: 'NİNJA', nEn: 'NINJA' },
-  { id: 'pilot', n: 'PİLOT', nEn: 'PILOT' },
-  { id: 'robot', n: 'ROBOT', nEn: 'BOT' },
-  { id: 'punk', n: 'PUNK', nEn: 'PUNK' },
-  { id: 'crown', n: 'KRAL', nEn: 'KING' },
-];
-
 export const SKINS: readonly string[] = [
   '#f0c39a',
   '#d99b6c',
@@ -85,3 +70,5 @@ export const NAMES_B: readonly string[] = [
 export const DEFAULT_PLAYER_COLOR = '#ffb020';
 export const DEFAULT_PLAYER_NAME = 'Oyuncu';
 export const ALLOWED_ROUND_TIMES = [0, 60, 90, 120] as const;
+export const ALLOWED_WINS = [1, 3, 5, 10] as const;
+export type TargetWinsOption = (typeof ALLOWED_WINS)[number];
