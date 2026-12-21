@@ -1,0 +1,742 @@
+import crypto from 'node:crypto';
+import { FIXED_STEP, Match } from '../packages/game-core/src/index';
+import {
+  BOTNAMES,
+  COSTUMES,
+  ClientMessageSchema,
+  NET_PROTO_VERSION,
+  PCOLORS,
+  allow,
+  computeDeltaSnapshot,
+  createDefaultInput,
+  generateRoomCode,
+  safeInput,
+  safeName,
+  safeSettings,
+  type ClientMessage,
+  type InputState,
+  type MatchSettings,
+  type MatchSnapshot,
+  type NetEventPayload,
+  type RateLimitedEntity,
+  type RoomErrorCode,
+  type RoomStatePayload,
+  type RosterEntry,
+  type ServerMessage,
+} from '../packages/shared/src/index';
+
+export interface ClientConnection extends RateLimitedEntity {
+  id: string;
+  token: string;
+  send: (msg: ServerMessage) => void;
+  roomCode: string | null;
+  connected: boolean;
+  disconnectedAt: number;
+  lastSeenAt: number;
+  rttMs: number;
+  redirectedTo?: ClientConnection;
+}
+
+interface RoomMember {
+  id: string;
+  name: string;
+  colorIndex: number;
+  costume: RosterEntry['costume'];
+  ready: boolean;
+  connected: boolean;
+  disconnectedAt: number;
+  lastInputSeq: number;
+  pendingInput: InputState;
+  latchedEdges: { jump: boolean; punch: boolean; pick: boolean; roll: boolean };
+}
+
+interface Room {
+  code: string;
+  hostId: string;
+  status: 'lobby' | 'playing';
+  settings: MatchSettings;
+  members: Map<string, RoomMember>;
+  createdAt: number;
+  match: Match | null;
+  roster: RosterEntry[];
+  prevSnapshot: MatchSnapshot | null;
+  snapSeq: number;
+  baseSnapSeq: number;
+  snapAcc: number;
+  simAcc: number;
+}
+
+const MAX_ROOMS = 200;
+const SNAPSHOT_INTERVAL_SEC = 1 / 20; // 20 Hz delta snapshots
+const FULL_SNAPSHOT_EVERY = 15;
+const RECONNECT_GRACE_MS = 45_000;
+
+export interface RoomManagerOptions {
+  now?: () => number;
+  rand?: () => number;
+}
+
+function tokensEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Authoritative multiplayer room manager.
+ * All simulation runs here at 60 Hz using @drop-or-die/game-core Match.
+ */
+export class RoomManager {
+  private readonly rooms = new Map<string, Room>();
+  private readonly clients = new Map<string, ClientConnection>();
+  private readonly now: () => number;
+  private readonly rand: () => number;
+  private idCounter = 1;
+
+  constructor(options?: RoomManagerOptions) {
+    this.now = options?.now ?? (() => Date.now());
+    this.rand = options?.rand ?? Math.random;
+  }
+
+  get stats(): { rooms: number; clients: number; activeMatches: number } {
+    let activeMatches = 0;
+    for (const r of this.rooms.values()) {
+      if (r.status === 'playing') activeMatches += 1;
+    }
+    return {
+      rooms: this.rooms.size,
+      clients: this.clients.size,
+      activeMatches,
+    };
+  }
+
+  registerClient(send: (msg: ServerMessage) => void): ClientConnection {
+    const id = `u${this.idCounter++}_${crypto.randomBytes(3).toString('hex')}`;
+    const token = crypto.randomBytes(24).toString('hex');
+    const now = this.now();
+    const client: ClientConnection = {
+      id,
+      token,
+      send,
+      roomCode: null,
+      connected: true,
+      disconnectedAt: 0,
+      lastSeenAt: now,
+      rttMs: 0,
+    };
+    this.clients.set(id, client);
+    this.safeSend(client, {
+      t: 'welcome',
+      clientId: id,
+      token,
+      serverTime: now,
+      v: NET_PROTO_VERSION,
+    });
+    return client;
+  }
+
+  handleRawMessage(client: ClientConnection, raw: string | Buffer): void {
+    const active = this.resolveClient(client);
+    const text = typeof raw === 'string' ? raw : raw.toString('utf8');
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(text);
+    } catch {
+      this.sendError(active, 'INVALID_MSG', 'Geçersiz JSON mesajı.');
+      return;
+    }
+    const parsed = ClientMessageSchema.safeParse(parsedJson);
+    if (!parsed.success) {
+      this.sendError(active, 'INVALID_MSG', 'Geçersiz mesaj biçimi.');
+      return;
+    }
+    this.handleMessage(active, parsed.data);
+  }
+
+  handleMessage(rawClient: ClientConnection, msg: ClientMessage): void {
+    const client = this.resolveClient(rawClient);
+    const now = this.now();
+    client.lastSeenAt = now;
+
+    switch (msg.t) {
+      case 'ping': {
+        if (!allow(client, 'ping', 12, 1000, now)) return;
+        this.safeSend(client, { t: 'pong', ts: msg.ts, serverTime: now });
+        return;
+      }
+      case 'input': {
+        if (!allow(client, 'input', 95, 1000, now)) return;
+        this.handleInput(client, msg.seq, msg.input);
+        return;
+      }
+      case 'room:create': {
+        if (!allow(client, 'room', 12, 5000, now)) {
+          this.sendError(client, 'RATE_LIMITED', 'Çok sık istek gönderdin.');
+          return;
+        }
+        this.handleCreateRoom(client, msg);
+        return;
+      }
+      case 'room:join': {
+        if (!allow(client, 'room', 12, 5000, now)) {
+          this.sendError(client, 'RATE_LIMITED', 'Çok sık istek gönderdin.');
+          return;
+        }
+        this.handleJoinRoom(client, msg.code, msg.profile);
+        return;
+      }
+      case 'room:reconnect': {
+        if (!allow(client, 'room', 12, 5000, now)) {
+          this.sendError(client, 'RATE_LIMITED', 'Çok sık istek gönderdin.');
+          return;
+        }
+        this.handleReconnect(client, msg.code, msg.token);
+        return;
+      }
+      case 'room:leave': {
+        this.leaveRoom(client, true);
+        return;
+      }
+      case 'room:ready': {
+        if (!allow(client, 'room', 20, 5000, now)) return;
+        this.handleReady(client, msg.ready);
+        return;
+      }
+      case 'room:settings': {
+        if (!allow(client, 'room', 20, 5000, now)) return;
+        this.handleSettings(client, msg.settings);
+        return;
+      }
+      case 'room:start': {
+        if (!allow(client, 'room', 10, 5000, now)) return;
+        this.handleStart(client, false);
+        return;
+      }
+      case 'room:rematch': {
+        if (!allow(client, 'room', 10, 5000, now)) return;
+        this.handleStart(client, true);
+        return;
+      }
+    }
+  }
+
+  disconnectClient(rawClient: ClientConnection): void {
+    const client = this.resolveClient(rawClient);
+    client.connected = false;
+    client.disconnectedAt = this.now();
+    if (!client.roomCode) {
+      this.clients.delete(client.id);
+      return;
+    }
+
+    const room = this.rooms.get(client.roomCode);
+    if (!room) {
+      this.clients.delete(client.id);
+      return;
+    }
+
+    if (room.status === 'lobby') {
+      this.leaveRoom(client, true);
+      this.clients.delete(client.id);
+      return;
+    }
+
+    // Active match: keep slot briefly for auto-reconnect
+    const member = room.members.get(client.id);
+    if (member) {
+      member.connected = false;
+      member.disconnectedAt = client.disconnectedAt;
+      member.pendingInput = createDefaultInput();
+      member.latchedEdges = { jump: false, punch: false, pick: false, roll: false };
+      const player = room.match?.byId(client.id);
+      if (player) {
+        player.dc = true;
+        player.input = createDefaultInput();
+      }
+    }
+
+    if (room.hostId === client.id) {
+      this.promoteNextHost(room);
+    }
+    this.broadcastRoomState(room);
+  }
+
+  tick(dtSec: number): void {
+    if (!Number.isFinite(dtSec) || dtSec <= 0) return;
+    const clampedDt = Math.min(dtSec, 0.1);
+    const now = this.now();
+
+    for (const [code, room] of this.rooms.entries()) {
+      // Cleanup expired disconnected members
+      let anyConnected = false;
+      for (const [id, m] of room.members.entries()) {
+        if (m.connected) {
+          anyConnected = true;
+        } else if (now - m.disconnectedAt > RECONNECT_GRACE_MS) {
+          room.members.delete(id);
+          this.clients.delete(id);
+        }
+      }
+      if (!anyConnected && room.members.size === 0) {
+        this.rooms.delete(code);
+        continue;
+      }
+      if (!anyConnected && now - room.createdAt > RECONNECT_GRACE_MS) {
+        // Check if everyone has been gone past grace
+        const allExpired = [...room.members.values()].every(
+          (m) => !m.connected && now - m.disconnectedAt > RECONNECT_GRACE_MS,
+        );
+        if (allExpired) {
+          this.rooms.delete(code);
+          continue;
+        }
+      }
+
+      if (room.status !== 'playing' || !room.match) continue;
+
+      room.simAcc += clampedDt;
+      let steps = 0;
+      const events: NetEventPayload[] = [];
+
+      while (room.simAcc >= FIXED_STEP && steps < 4) {
+        for (const member of room.members.values()) {
+          const inp: InputState = {
+            ...member.pendingInput,
+            jump: member.latchedEdges.jump,
+            punch: member.latchedEdges.punch,
+            pick: member.latchedEdges.pick,
+            roll: member.latchedEdges.roll,
+          };
+          member.latchedEdges = { jump: false, punch: false, pick: false, roll: false };
+          room.match.setInput(member.id, inp);
+        }
+        room.match.step(FIXED_STEP);
+        for (const ev of room.match.events) {
+          events.push({ ...ev } as NetEventPayload);
+        }
+        room.match.events.length = 0;
+        room.simAcc -= FIXED_STEP;
+        steps += 1;
+      }
+      if (steps >= 4) room.simAcc = 0;
+
+      room.snapAcc += clampedDt;
+      if (room.snapAcc >= SNAPSHOT_INTERVAL_SEC || events.some((e) => e.t === 'round' || e.t === 'matchend' || e.t === 'kill')) {
+        room.snapAcc = 0;
+        this.broadcastSnapshot(room, events, false);
+      }
+    }
+  }
+
+  private handleCreateRoom(
+    client: ClientConnection,
+    msg: Extract<ClientMessage, { t: 'room:create' }>,
+  ): void {
+    this.leaveRoom(client, true);
+    if (this.rooms.size >= MAX_ROOMS) {
+      this.sendError(client, 'ROOM_FULL', 'Sunucu şu an dolu, birazdan tekrar dene.');
+      return;
+    }
+
+    let code = generateRoomCode(this.rand);
+    while (this.rooms.has(code)) {
+      code = generateRoomCode(this.rand);
+    }
+
+    const settings = safeSettings({
+      wins: 3,
+      roundTime: 90,
+      maxPlayers: 6,
+      botCount: 1,
+      botLevel: 'normal',
+      rate: 'normal',
+      barrels: true,
+      shake: true,
+      fx: 'high',
+      map: 0,
+      mode: 'ffa',
+      ...(msg.settings ?? {}),
+    });
+
+    const room: Room = {
+      code,
+      hostId: client.id,
+      status: 'lobby',
+      settings,
+      members: new Map(),
+      createdAt: this.now(),
+      match: null,
+      roster: [],
+      prevSnapshot: null,
+      snapSeq: 0,
+      baseSnapSeq: 0,
+      snapAcc: 0,
+      simAcc: 0,
+    };
+
+    room.members.set(client.id, this.createMember(client.id, msg.profile, true));
+    this.rooms.set(code, room);
+    client.roomCode = code;
+    this.broadcastRoomState(room);
+  }
+
+  private handleJoinRoom(
+    client: ClientConnection,
+    code: string,
+    profile: Extract<ClientMessage, { t: 'room:join' }>['profile'],
+  ): void {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) {
+      this.sendError(client, 'ROOM_NOT_FOUND', 'Oda bulunamadı. Kodu kontrol et.');
+      return;
+    }
+    if (room.status === 'playing') {
+      this.sendError(client, 'ALREADY_STARTED', 'Bu odada maç zaten başladı.');
+      return;
+    }
+    if (room.members.size >= room.settings.maxPlayers) {
+      this.sendError(client, 'ROOM_FULL', 'Oda dolu.');
+      return;
+    }
+
+    this.leaveRoom(client, true);
+    room.members.set(client.id, this.createMember(client.id, profile, false));
+    client.roomCode = room.code;
+    this.broadcastRoomState(room);
+  }
+
+  private handleReconnect(client: ClientConnection, code: string, token: string): void {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) {
+      this.sendError(client, 'RECONNECT_FAILED', 'Oda artık mevcut değil.');
+      return;
+    }
+
+    // Locate prior disconnected client owning the same token inside this room
+    let matchedId: string | null = null;
+    for (const memberId of room.members.keys()) {
+      const prior = this.clients.get(memberId);
+      if (prior && !prior.connected && tokensEqual(prior.token, token)) {
+        matchedId = memberId;
+        break;
+      }
+    }
+    if (!matchedId) {
+      this.sendError(client, 'RECONNECT_FAILED', 'Yeniden bağlanma doğrulanamadı.');
+      return;
+    }
+
+    const member = room.members.get(matchedId);
+    const oldClient = this.clients.get(matchedId);
+    if (!member || !oldClient) {
+      this.sendError(client, 'RECONNECT_FAILED', 'Oyuncu oturumu bulunamadı.');
+      return;
+    }
+
+    // Swap live socket sender onto existing player identity so match state continues cleanly
+    this.clients.delete(client.id);
+    client.redirectedTo = oldClient;
+    oldClient.send = client.send;
+    oldClient.connected = true;
+    oldClient.disconnectedAt = 0;
+    oldClient.lastSeenAt = this.now();
+    oldClient.roomCode = room.code;
+    member.connected = true;
+    member.disconnectedAt = 0;
+    const player = room.match?.byId(matchedId);
+    if (player) player.dc = false;
+
+    this.safeSend(oldClient, {
+      t: 'welcome',
+      clientId: oldClient.id,
+      token: oldClient.token,
+      serverTime: this.now(),
+      v: NET_PROTO_VERSION,
+    });
+    this.safeSend(oldClient, { t: 'room:state', room: this.serializeRoom(room) });
+    if (room.status === 'playing' && room.match) {
+      const snap = this.buildSnapshot(room, [], true);
+      this.safeSend(oldClient, {
+        t: 'match:start',
+        roomCode: room.code,
+        settings: room.settings,
+        roster: room.roster,
+        snapshot: snap,
+      });
+    }
+  }
+
+  private leaveRoom(client: ClientConnection, removeMember: boolean): void {
+    if (!client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    client.roomCode = null;
+    if (!room) return;
+
+    if (removeMember) {
+      room.members.delete(client.id);
+    }
+    if (room.members.size === 0) {
+      this.rooms.delete(room.code);
+      return;
+    }
+    if (room.hostId === client.id) {
+      this.promoteNextHost(room);
+    }
+    this.broadcastRoomState(room);
+  }
+
+  private handleReady(client: ClientConnection, ready: boolean): void {
+    if (!client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    if (!room || room.status !== 'lobby') return;
+    const m = room.members.get(client.id);
+    if (!m) return;
+    m.ready = ready;
+    this.broadcastRoomState(room);
+  }
+
+  private handleSettings(
+    client: ClientConnection,
+    patch: Partial<MatchSettings>,
+  ): void {
+    if (!client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    if (!room) return;
+    if (room.hostId !== client.id) {
+      this.sendError(client, 'NOT_HOST', 'Sadece oda sahibi ayarları değiştirebilir.');
+      return;
+    }
+    room.settings = safeSettings({ ...room.settings, ...patch });
+    this.broadcastRoomState(room);
+  }
+
+  private handleStart(client: ClientConnection, isRematch: boolean): void {
+    if (!client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    if (!room) return;
+    if (room.hostId !== client.id) {
+      this.sendError(client, 'NOT_HOST', 'Sadece oda sahibi maçı başlatabilir.');
+      return;
+    }
+    if (!isRematch && room.status === 'playing') return;
+
+    const roster = this.buildRoster(room);
+    if (roster.length < 2) {
+      this.sendError(client, 'NOT_ENOUGH_PLAYERS', 'Maç için en az 2 oyuncu veya 1 bot gerekir.');
+      return;
+    }
+
+    for (const m of room.members.values()) {
+      m.lastInputSeq = 0;
+      m.pendingInput = createDefaultInput();
+      m.latchedEdges = { jump: false, punch: false, pick: false, roll: false };
+    }
+
+    room.roster = roster;
+    room.match = new Match(room.settings.map, room.settings, roster, {
+      clock: { now: () => this.now() },
+    });
+    room.status = 'playing';
+    room.prevSnapshot = null;
+    room.snapSeq = 0;
+    room.baseSnapSeq = 0;
+    room.snapAcc = 0;
+    room.simAcc = 0;
+
+    const snap = this.buildSnapshot(room, [], true);
+    const startMsg: ServerMessage = {
+      t: 'match:start',
+      roomCode: room.code,
+      settings: room.settings,
+      roster,
+      snapshot: snap,
+    };
+    this.broadcastRoomState(room);
+    this.broadcastToRoom(room, startMsg);
+  }
+
+  private handleInput(client: ClientConnection, seq: number, rawInput: InputState): void {
+    if (!client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    if (!room || room.status !== 'playing') return;
+    const m = room.members.get(client.id);
+    if (!m) return;
+    if (seq <= m.lastInputSeq) return; // Ignore stale/out-of-order input packet
+
+    const clean = safeInput(rawInput);
+    if (!clean) return;
+    m.lastInputSeq = seq;
+    m.pendingInput = clean;
+    if (clean.jump) m.latchedEdges.jump = true;
+    if (clean.punch) m.latchedEdges.punch = true;
+    if (clean.pick) m.latchedEdges.pick = true;
+    if (clean.roll) m.latchedEdges.roll = true;
+  }
+
+  private createMember(
+    id: string,
+    profile: { name: string; colorIndex: number; costume: RosterEntry['costume'] },
+    ready: boolean,
+  ): RoomMember {
+    const ci = Math.max(0, Math.min(PCOLORS.length - 1, Math.trunc(profile.colorIndex)));
+    return {
+      id,
+      name: safeName(profile.name),
+      colorIndex: ci,
+      costume: profile.costume ?? 'soldier',
+      ready,
+      connected: true,
+      disconnectedAt: 0,
+      lastInputSeq: 0,
+      pendingInput: createDefaultInput(),
+      latchedEdges: { jump: false, punch: false, pick: false, roll: false },
+    };
+  }
+
+  private buildRoster(room: Room): RosterEntry[] {
+    const roster: RosterEntry[] = [];
+    for (const m of room.members.values()) {
+      const col = PCOLORS[m.colorIndex] ?? PCOLORS[0]!;
+      roster.push({
+        id: m.id,
+        name: m.name,
+        color: col.c,
+        ci: m.colorIndex,
+        bot: false,
+        host: m.id === room.hostId,
+        ready: m.ready,
+        costume: m.costume ?? 'soldier',
+      });
+    }
+
+    const slotsLeft = Math.max(0, room.settings.maxPlayers - roster.length);
+    const botTotal = Math.min(slotsLeft, room.settings.botCount);
+    for (let i = 0; i < botTotal; i++) {
+      const ci = (i + roster.length) % PCOLORS.length;
+      const col = PCOLORS[ci] ?? PCOLORS[0]!;
+      roster.push({
+        id: `bot_${i}`,
+        name: BOTNAMES[i % BOTNAMES.length] ?? `Bot${i + 1}`,
+        color: col.c,
+        ci,
+        bot: true,
+        host: false,
+        ready: true,
+        costume: COSTUMES[(i + 2) % COSTUMES.length]?.id ?? 'soldier',
+      });
+    }
+    return roster;
+  }
+
+  private buildSnapshot(
+    room: Room,
+    events: NetEventPayload[],
+    forceFull: boolean,
+  ): Extract<ServerMessage, { t: 'snapshot' }> {
+    const match = room.match!;
+    const rawSnap = match.snapshot(forceFull || room.snapSeq % FULL_SNAPSHOT_EVERY === 0);
+    room.snapSeq += 1;
+    const isFull =
+      forceFull || !room.prevSnapshot || room.snapSeq % FULL_SNAPSHOT_EVERY === 1;
+
+    const ack: Record<string, number> = {};
+    for (const m of room.members.values()) {
+      ack[m.id] = m.lastInputSeq;
+    }
+
+    const msg = computeDeltaSnapshot(
+      rawSnap,
+      room.prevSnapshot,
+      room.snapSeq,
+      room.baseSnapSeq,
+      ack,
+      this.now(),
+      events,
+      isFull,
+    );
+
+    if (msg.full) {
+      room.baseSnapSeq = msg.seq;
+    }
+    room.prevSnapshot = rawSnap;
+    return msg;
+  }
+
+  private broadcastSnapshot(room: Room, events: NetEventPayload[], forceFull: boolean): void {
+    if (!room.match) return;
+    const snap = this.buildSnapshot(room, events, forceFull);
+    this.broadcastToRoom(room, snap);
+  }
+
+  private promoteNextHost(room: Room): void {
+    for (const m of room.members.values()) {
+      if (m.connected) {
+        room.hostId = m.id;
+        return;
+      }
+    }
+    const first = room.members.values().next().value;
+    if (first) room.hostId = first.id;
+  }
+
+  private serializeRoom(room: Room): RoomStatePayload {
+    const players: RosterEntry[] = [];
+    for (const m of room.members.values()) {
+      const col = PCOLORS[m.colorIndex] ?? PCOLORS[0]!;
+      players.push({
+        id: m.id,
+        name: m.name,
+        color: col.c,
+        ci: m.colorIndex,
+        bot: false,
+        host: m.id === room.hostId,
+        ready: m.ready,
+        costume: m.costume ?? 'soldier',
+      });
+    }
+    return {
+      code: room.code,
+      status: room.status,
+      hostId: room.hostId,
+      settings: room.settings,
+      players,
+      createdAt: room.createdAt,
+    };
+  }
+
+  private broadcastRoomState(room: Room): void {
+    this.broadcastToRoom(room, { t: 'room:state', room: this.serializeRoom(room) });
+  }
+
+  private broadcastToRoom(room: Room, msg: ServerMessage): void {
+    for (const memberId of room.members.keys()) {
+      const client = this.clients.get(memberId);
+      if (client && client.connected) {
+        this.safeSend(client, msg);
+      }
+    }
+  }
+
+  private sendError(client: ClientConnection, code: RoomErrorCode, message: string): void {
+    this.safeSend(client, { t: 'room:error', code, message });
+  }
+
+  private resolveClient(client: ClientConnection): ClientConnection {
+    let cur = client;
+    let guard = 0;
+    while (cur.redirectedTo && guard < 8) {
+      cur = cur.redirectedTo;
+      guard += 1;
+    }
+    return cur;
+  }
+
+  private safeSend(client: ClientConnection, msg: ServerMessage): void {
+    try {
+      client.send(msg);
+    } catch {
+      // Closed socket handled by disconnect event
+    }
+  }
+}

@@ -1,0 +1,1596 @@
+import {
+  SKINS,
+  createDefaultInput,
+  type InputState,
+  type MatchPhase,
+  type MatchSettings,
+  type MatchSnapshot,
+  type MatchViewInput,
+  type RosterEntry,
+} from '@drop-or-die/shared';
+import {
+  AIM_Y,
+  BARREL_BLAST_DAMAGE,
+  BARREL_BLAST_RADIUS,
+  BARREL_CHAIN_DAMAGE,
+  BARREL_CHAIN_RADIUS_MULT,
+  BARREL_FUSE,
+  BARREL_HP,
+  BOOM_CAP,
+  BOOM_WINDOW,
+  BOTDIFF,
+  DISARM_CHANCE,
+  DROPPED_WEAPON_LIFE,
+  DROP_WEIGHTS,
+  FALL_GRAV,
+  FREE_MODE_SUDDEN_AFTER,
+  GRAV,
+  GUNGAME_ORDER,
+  HEALTH_DROP_CHANCE,
+  HEALTH_PACK_HEAL,
+  HIT_H,
+  INPUT_STALE_TIMEOUT_MS,
+  JUMPV,
+  MAX_PICKUPS,
+  MOVE,
+  PH,
+  PHYSICS,
+  PICKUP_INTERACT_RADIUS,
+  PICKUP_LIFE,
+  PLAYER_MAX_HP,
+  PUNCH_COOLDOWN,
+  PUNCH_DAMAGE,
+  PUNCH_DURATION,
+  PUNCH_KNOCKBACK_X,
+  PUNCH_KNOCKBACK_Y,
+  PW,
+  REGRAB,
+  ROCKET_BLAST_DAMAGE,
+  ROCKET_BLAST_RADIUS,
+  ROCKET_GRAVITY,
+  ROLLD,
+  ROLLV,
+  ROUND_COUNTDOWN,
+  ROUND_END_DELAY,
+  SPAWN_INVULN,
+  SPAWN_RATES,
+  SUDDEN_DEATH_DPS,
+  WEAPONS,
+  WH,
+  WKEYS,
+  WW,
+  isWeaponKey,
+  type WeaponKey,
+} from './balance';
+import { MAPS, type MapDef, type TileDef } from './maps';
+import { ang, approach, clamp, lerp, num, pickOne, randInt, randRange } from './math';
+import { createDefaultRng, createSystemClock, type Clock, type Rng } from './rng';
+import type {
+  BarrelState,
+  BulletState,
+  DamageKind,
+  GameEvent,
+  MatchOptions,
+  PickupState,
+  PlayerState,
+} from './types';
+
+function isPickupGoal(goal: PlayerState | PickupState): goal is PickupState {
+  return 'kind' in goal;
+}
+
+/**
+ * Saf TypeScript simülasyon motoru (React/DOM bağımlılığı yok).
+ * Deterministik testler için RNG ve saat enjekte edilebilir.
+ */
+export class Match {
+  readonly mapIdx: number;
+  readonly map: MapDef;
+  readonly settings: MatchSettings;
+  readonly isAttract: boolean;
+  readonly tiles: readonly TileDef[];
+  readonly solids: readonly TileDef[];
+  readonly groundY: number | null;
+  readonly rng: Rng;
+  readonly clock: Clock;
+
+  events: GameEvent[] = [];
+  players: PlayerState[] = [];
+  bullets: BulletState[] = [];
+  pickups: PickupState[] = [];
+  barrels: BarrelState[] = [];
+
+  round = 1;
+  phase: MatchPhase = 'countdown';
+  phaseT: number = ROUND_COUNTDOWN;
+  roundTime: number;
+  freeT = 0;
+  sudden = false;
+  winner: string | null = null;
+  matchWinner: string | null = null;
+  spawnT = 1.5;
+  pkId = 1;
+  localId: string | null = null;
+
+  private lastPickupsSig = '';
+  private lastBarrelsSig = '';
+  private snapSeq = 0;
+
+  constructor(
+    mapIdx: number,
+    settings: MatchSettings,
+    roster: readonly RosterEntry[],
+    options?: MatchOptions,
+  ) {
+    this.rng = options?.rng ?? createDefaultRng();
+    this.clock = options?.clock ?? createSystemClock();
+    this.isAttract = Boolean(options?.isAttract);
+
+    const safeIdx = clamp(Math.trunc(mapIdx), 0, MAPS.length - 1);
+    const chosenMap = MAPS[safeIdx] ?? MAPS[0];
+    if (!chosenMap) {
+      throw new Error('MAPS is empty');
+    }
+
+    this.mapIdx = safeIdx;
+    this.map = chosenMap;
+    this.settings = settings;
+    this.tiles = this.map.tiles;
+    this.solids = this.tiles.filter((t) => t.solid);
+
+    const mainFloor = !this.map.pit ? this.solids.find((t) => t.w >= WW * 0.8) : undefined;
+    this.groundY = mainFloor ? mainFloor.y : null;
+
+    this.roundTime = settings.roundTime || 0;
+
+    for (const r of roster) {
+      this.addPlayer(r);
+    }
+    this.resetRound();
+  }
+
+  static fromView(
+    view: MatchViewInput,
+    settings: MatchSettings,
+    roster: readonly RosterEntry[],
+    localId: string | null,
+    options?: MatchOptions,
+  ): Match {
+    const m = new Match(view.mapIdx, settings, roster, { ...options, isAttract: false });
+    m.localId = localId;
+    m.round = view.round && view.round > 0 ? view.round : 1;
+    m.phase = view.phase === 'matchend' ? 'roundend' : (view.phase ?? 'playing');
+    m.phaseT = Math.max(1, view.phaseT ?? 2);
+    m.roundTime = view.roundTime ?? 0;
+    m.sudden = Boolean(view.sudden);
+    m.winner = view.winner ?? null;
+    m.matchWinner = null;
+
+    for (const vp of view.players) {
+      const p = m.byId(vp.id);
+      if (!p) continue;
+      p.x = clamp(num(vp.x), PW / 2, WW - PW / 2);
+      p.y = num(vp.y);
+      p.vx = num(vp.vx);
+      p.vy = num(vp.vy);
+      p.hp = num(vp.hp);
+      p.alive = Boolean(vp.alive);
+      p.weapon = isWeaponKey(vp.weapon) ? vp.weapon : null;
+      p.ammo = p.weapon ? num(vp.ammo) : 0;
+      p.kills = num(vp.kills);
+      p.deaths = num(vp.deaths);
+      p.score = num(vp.score);
+      p.dmg = num(vp.dmg);
+      p.facing = vp.facing >= 0 ? 1 : -1;
+      p.aim = Number.isFinite(vp.aim) ? vp.aim : 0;
+      p.invT = 0.4;
+
+      if (m.groundY !== null && p.y > m.groundY) {
+        p.y = m.groundY;
+      } else if (!m.map.pit && p.y > WH - 4) {
+        p.y = m.floorAt(p.x);
+      }
+      if (p.y < PHYSICS.skyCapY) {
+        p.y = PHYSICS.skyCapY;
+      }
+      p.safeX = p.x;
+      p.safeY = p.y;
+      if (p.alive) {
+        m.resolveSolids(p, true);
+      }
+    }
+
+    m.pickups = (view.pickups ?? []).map((k) => ({
+      id: k.id,
+      x: num(k.x),
+      y: num(k.y),
+      vx: 0,
+      vy: 0,
+      kind: k.kind,
+      w: isWeaponKey(k.w) ? k.w : 'pistol',
+      ammo: num(k.ammo),
+      life: 24,
+      bob: 0,
+    }));
+    m.pkId = m.pickups.reduce((acc, k) => Math.max(acc, k.id + 1), 1);
+
+    for (const b of view.barrels ?? []) {
+      const mb = m.barrels[b.id];
+      if (!mb) continue;
+      mb.hp = b.hp;
+      mb.alive = Boolean(b.alive);
+      if (!mb.alive) mb.fuse = -1;
+    }
+
+    m.events.length = 0;
+    return m;
+  }
+
+  addPlayer(r: RosterEntry): PlayerState {
+    const ci = Math.max(0, Math.trunc(r.ci || 0));
+    const skin = SKINS[ci % SKINS.length] ?? SKINS[0] ?? '#f0c39a';
+    const p: PlayerState = {
+      id: r.id,
+      name: r.name,
+      color: r.color,
+      ci,
+      skin,
+      costume: r.costume ?? 'soldier',
+      bot: Boolean(r.bot),
+      dc: false,
+      x: 100,
+      y: 700,
+      safeX: 100,
+      safeY: 700,
+      vx: 0,
+      vy: 0,
+      hp: PLAYER_MAX_HP,
+      alive: true,
+      facing: 1,
+      aim: 0,
+      onGround: false,
+      onOneWay: false,
+      weapon: null,
+      ammo: 0,
+      rtt: 0,
+      fireCd: 0,
+      punchCd: 0,
+      punchT: 0,
+      rollCd: 0,
+      rollT: 0,
+      invT: 0,
+      hurtT: 0,
+      dropT: 0,
+      coyote: 0,
+      jbuf: 0,
+      regrabT: 0,
+      boomAt: 0,
+      boomSum: 0,
+      kills: 0,
+      deaths: 0,
+      dmg: 0,
+      score: 0,
+      inputAt: 0,
+      input: createDefaultInput(),
+      ai: { t: 0, target: null, goal: null, fireT: 0, strafe: 1, jumpT: 0, turnT: 0 },
+      pending: false,
+    };
+    this.players.push(p);
+    return p;
+  }
+
+  byId(id: string | null | undefined): PlayerState | undefined {
+    if (!id) return undefined;
+    return this.players.find((p) => p.id === id);
+  }
+
+  resetRound(): void {
+    const sp = this.map.spawns.slice();
+    for (let i = sp.length - 1; i > 0; i--) {
+      const j = randInt(this.rng, 0, i);
+      const cur = sp[i];
+      const swap = sp[j];
+      if (cur && swap) {
+        sp[i] = swap;
+        sp[j] = cur;
+      }
+    }
+
+    this.players.forEach((p, i) => {
+      const s = sp[i % sp.length] ?? [WW / 2, 600];
+      p.x = clamp(s[0] + randRange(this.rng, -12, 12), PW / 2 + 4, WW - PW / 2 - 4);
+      p.y = s[1];
+      p.safeX = p.x;
+      p.safeY = p.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.hp = PLAYER_MAX_HP;
+      p.alive = true;
+      p.pending = false;
+      p.onGround = true;
+      p.onOneWay = this.tiles.some(
+        (t) => !t.solid && Math.abs(t.y - s[1]) < 4 && p.x >= t.x && p.x <= t.x + t.w,
+      );
+      p.coyote = 0;
+      p.jbuf = 0;
+      if (this.settings.mode === 'gungame') {
+        const tier = clamp(p.kills, 0, GUNGAME_ORDER.length - 1);
+        const wk = GUNGAME_ORDER[tier] ?? 'pistol';
+        p.weapon = wk;
+        p.ammo = WEAPONS[wk].ammo;
+      } else {
+        p.weapon = null;
+        p.ammo = 0;
+      }
+      p.fireCd = 0;
+      p.punchCd = 0;
+      p.punchT = 0;
+      p.rollT = 0;
+      p.rollCd = 0;
+      p.invT = SPAWN_INVULN;
+      p.hurtT = 0;
+      p.dropT = 0;
+      p.regrabT = 0;
+      p.boomSum = 0;
+      p.boomAt = 0;
+      p.facing = p.x < WW / 2 ? 1 : -1;
+      p.aim = p.facing > 0 ? 0 : Math.PI;
+      this.resolveSolids(p, true);
+    });
+
+    this.bullets.length = 0;
+    this.pickups.length = 0;
+    this.barrels = this.settings.barrels
+      ? this.map.barrels.map((b, i) => ({
+          id: i,
+          x: b[0],
+          y: b[1],
+          hp: BARREL_HP,
+          alive: true,
+          fuse: 0,
+          src: null,
+        }))
+      : [];
+    this.roundTime = this.settings.roundTime || 0;
+    this.freeT = 0;
+    this.sudden = false;
+    this.spawnT = 1.2;
+
+    for (let i = 0; i < 3; i++) {
+      this.spawnPickup();
+    }
+
+    this.phase = 'countdown';
+    this.phaseT = ROUND_COUNTDOWN;
+    this.winner = null;
+    this.events.push({ t: 'round', n: this.round });
+  }
+
+  floorAt(x: number): number {
+    let best: number | null = null;
+    for (const t of this.solids) {
+      if (x + PW / 2 > t.x && x - PW / 2 < t.x + t.w) {
+        if (best === null || t.y < best) best = t.y;
+      }
+    }
+    if (best !== null) return best;
+    const wide = this.solids.find((t) => t.w >= WW * 0.8);
+    return wide ? wide.y : 820;
+  }
+
+  /**
+   * Gerçek minimum-penetration AABB ayrıştırması:
+   * Ana zeminde ASLA aşağı veya yanlara ışınlamaz (v1.7 düzeltmesi).
+   */
+  resolveSolids(p: PlayerState, preferUp: boolean): void {
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const t of this.solids) {
+        if (p.x + PW / 2 <= t.x || p.x - PW / 2 >= t.x + t.w || p.y <= t.y || p.y - PH >= t.y + t.h) {
+          continue;
+        }
+        const penTop = p.y - t.y;
+        const penBot = t.y + t.h - (p.y - PH);
+        const penL = p.x + PW / 2 - t.x;
+        const penR = t.x + t.w - (p.x - PW / 2);
+        const minX = Math.min(penL, penR);
+
+        if (
+          (t.w >= WW * 0.8 && p.y > t.y) ||
+          (t.w >= 240 && penTop <= Math.max(48, t.h * 0.6)) ||
+          (preferUp && penTop <= minX + 20)
+        ) {
+          p.y = t.y;
+          if (p.vy > 0) p.vy = 0;
+          p.onGround = true;
+          p.onOneWay = false;
+          moved = true;
+          continue;
+        }
+
+        const minPen = Math.min(penTop, penBot, penL, penR);
+        if (minPen === penTop) {
+          p.y = t.y;
+          if (p.vy > 0) p.vy = 0;
+          p.onGround = true;
+          p.onOneWay = false;
+        } else if (minPen === penBot) {
+          p.y = t.y + t.h + PH;
+          if (p.vy < 0) p.vy = 0;
+        } else if (minPen === penL) {
+          p.x = t.x - PW / 2;
+          if (p.vx > 0) p.vx = 0;
+        } else {
+          p.x = t.x + t.w + PW / 2;
+          if (p.vx < 0) p.vx = 0;
+        }
+        moved = true;
+      }
+      if (!moved) break;
+    }
+
+    // Üst üste binmiş katı karolar arasında sıkışma kurtarma (ör. METRO platformu)
+    for (const t of this.solids) {
+      if (p.x + PW / 2 > t.x && p.x - PW / 2 < t.x + t.w && p.y > t.y + 1 && p.y - PH < t.y + t.h - 1) {
+        p.y = this.floorAt(p.x);
+        if (p.vy > 0) p.vy = 0;
+        p.onGround = true;
+        p.onOneWay = false;
+        break;
+      }
+    }
+  }
+
+  spawnPickup(): void {
+    if (this.pickups.length >= MAX_PICKUPS) return;
+    const free = this.map.wspawn.filter(
+      (s) => !this.pickups.some((k) => Math.abs(k.x - s[0]) < 40 && Math.abs(k.y - s[1]) < 40),
+    );
+    if (!free.length) return;
+    const s = pickOne(this.rng, free);
+    const health = this.rng.next() < HEALTH_DROP_CHANCE;
+    const wk = pickOne(this.rng, DROP_WEIGHTS);
+    this.pickups.push({
+      id: this.pkId++,
+      x: s[0],
+      y: s[1] - 18,
+      vx: 0,
+      vy: 0,
+      kind: health ? 'health' : 'weapon',
+      w: wk,
+      ammo: health ? 0 : WEAPONS[wk].ammo,
+      life: PICKUP_LIFE,
+      bob: randRange(this.rng, 0, 6),
+    });
+    this.events.push({ t: 'spawn', x: s[0], y: s[1] - 18, c: health ? '#9dff3c' : WEAPONS[wk].c });
+  }
+
+  setInput(id: string, inp: InputState): void {
+    const p = this.byId(id);
+    if (!p) return;
+    p.input = { ...inp };
+    p.inputAt = this.clock.now();
+  }
+
+  los(x1: number, y1: number, x2: number, y2: number): boolean {
+    const d = Math.hypot(x2 - x1, y2 - y1);
+    const n = Math.max(2, Math.ceil(d / 24));
+    for (let i = 1; i < n; i++) {
+      const x = lerp(x1, x2, i / n);
+      const y = lerp(y1, y2, i / n);
+      for (const t of this.solids) {
+        if (x > t.x && x < t.x + t.w && y > t.y && y < t.y + t.h) return false;
+      }
+    }
+    return true;
+  }
+
+  muzzlePos(x: number, y: number, angle: number, len: number): { x: number; y: number; blocked: boolean } {
+    const steps = 8;
+    let lx = x;
+    let ly = y;
+    for (let i = 1; i <= steps; i++) {
+      const nx = x + Math.cos(angle) * ((len * i) / steps);
+      const ny = y + Math.sin(angle) * ((len * i) / steps);
+      let blocked = false;
+      for (const t of this.solids) {
+        if (nx > t.x && nx < t.x + t.w && ny > t.y && ny < t.y + t.h) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) return { x: lx, y: ly, blocked: true };
+      lx = nx;
+      ly = ny;
+    }
+    return { x: lx, y: ly, blocked: false };
+  }
+
+  step(dt: number): void {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+
+    if (this.phase === 'countdown') {
+      const before = Math.ceil(this.phaseT);
+      this.phaseT -= dt;
+      const after = Math.ceil(this.phaseT);
+      if (after !== before && after > 0) this.events.push({ t: 'tick' });
+      if (this.phaseT <= 0) {
+        this.phase = 'playing';
+        this.events.push({ t: 'go' });
+      }
+    } else if (this.phase === 'playing') {
+      if (this.roundTime > 0) {
+        this.roundTime -= dt;
+        if (this.roundTime <= 0 && !this.sudden) {
+          this.sudden = true;
+          this.roundTime = 0;
+          this.events.push({ t: 'sudden' });
+        }
+      } else {
+        this.freeT += dt;
+        if (this.freeT > FREE_MODE_SUDDEN_AFTER && !this.sudden) {
+          this.sudden = true;
+          this.events.push({ t: 'sudden' });
+        }
+      }
+
+      this.spawnT -= dt;
+      if (this.spawnT <= 0) {
+        const rate = SPAWN_RATES[this.settings.rate] ?? SPAWN_RATES.normal;
+        this.spawnT = rate * randRange(this.rng, 0.75, 1.25);
+        this.spawnPickup();
+      }
+    } else if (this.phase === 'roundend') {
+      this.phaseT -= dt;
+      if (this.phaseT <= 0) {
+        this.nextRound();
+      }
+    }
+
+    const active = this.phase === 'playing';
+    const now = this.clock.now();
+
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      p.fireCd -= dt;
+      p.punchCd -= dt;
+      p.rollCd -= dt;
+      p.invT -= dt;
+      p.hurtT -= dt;
+      p.dropT -= dt;
+      p.punchT -= dt;
+      p.regrabT -= dt;
+      if (p.rollT > 0) p.rollT -= dt;
+
+      if (p.bot || p.dc) {
+        this.botThink(p, dt, active);
+      } else if (p.id !== this.localId && now - p.inputAt > INPUT_STALE_TIMEOUT_MS) {
+        const i = p.input;
+        i.mx = 0;
+        i.fire = false;
+        i.jump = false;
+        i.punch = false;
+        i.pick = false;
+        i.roll = false;
+        i.down = false;
+      }
+
+      if (!active || p.pending) {
+        p.vx = approach(p.vx, 0, PHYSICS.inactiveDecel * dt);
+        p.input.jump = false;
+        p.input.punch = false;
+        p.input.pick = false;
+        p.input.roll = false;
+      } else {
+        this.control(p, p.input, dt);
+        p.input.jump = false;
+        p.input.punch = false;
+        p.input.pick = false;
+        p.input.roll = false;
+      }
+
+      this.physics(p, dt);
+
+      if (this.sudden && active) {
+        p.hp -= SUDDEN_DEATH_DPS * dt;
+        if (p.hp <= 0) this.kill(p, null, 'sudden');
+      }
+      if (this.map.pit && p.y > WH + PHYSICS.pitKillOffsetY) {
+        this.kill(p, null, 'pit');
+      }
+    }
+
+    this.stepBullets(dt);
+    this.stepPickups(dt);
+    this.stepBarrels(dt);
+
+    if (active && this.phase === 'playing') {
+      const alive = this.players.filter((p) => p.alive && !p.pending);
+      if (this.players.length > 1 && alive.length <= 1) {
+        this.endRound(alive[0] ?? null);
+      }
+    }
+  }
+
+  control(p: PlayerState, inp: InputState, dt: number): void {
+    const rolling = p.rollT > 0;
+    const mx = Number.isFinite(inp.mx) ? clamp(inp.mx, -1, 1) : 0;
+
+    if (!rolling) {
+      const acc = p.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
+      const dec = p.onGround ? PHYSICS.groundDecel : PHYSICS.airDecel;
+      if (mx !== 0) {
+        p.vx = approach(p.vx, mx * MOVE, acc * dt);
+      } else {
+        p.vx = approach(p.vx, 0, dec * dt);
+      }
+    }
+
+    if (inp.roll && p.rollCd <= 0 && p.onGround) {
+      p.rollT = ROLLD;
+      p.rollCd = PHYSICS.rollCooldown;
+      p.invT = PHYSICS.rollInvuln;
+      const dir: 1 | -1 = mx !== 0 ? (mx > 0 ? 1 : -1) : p.facing;
+      p.facing = dir;
+      p.vx = dir * ROLLV;
+      this.events.push({ t: 'roll', x: p.x, y: p.y, c: p.color });
+    }
+
+    if (inp.jump) {
+      p.jbuf = PHYSICS.jumpBuffer;
+    } else {
+      p.jbuf -= dt;
+    }
+
+    if (p.onGround) {
+      p.coyote = PHYSICS.coyoteTime;
+    } else {
+      p.coyote -= dt;
+    }
+
+    const canCancelRoll = !rolling || p.rollT < PHYSICS.rollJumpCancelBelow;
+    if (p.jbuf > 0 && p.coyote > 0 && canCancelRoll) {
+      const onSolidHere = this.solids.some(
+        (t) => p.x + PW / 2 > t.x && p.x - PW / 2 < t.x + t.w && Math.abs(p.y - t.y) <= 4,
+      );
+      const dropHitsSolid = this.solids.some(
+        (t) => p.x + PW / 2 > t.x && p.x - PW / 2 < t.x + t.w && p.y + 4 > t.y && p.y + 4 - PH < t.y + t.h,
+      );
+
+      if (inp.down && p.onOneWay && !onSolidHere && !dropHitsSolid) {
+        p.dropT = PHYSICS.oneWayDropTime;
+        p.coyote = 0;
+        p.jbuf = 0;
+        p.onGround = false;
+        p.onOneWay = false;
+        p.y += 4;
+      } else {
+        p.rollT = 0;
+        p.vy = -JUMPV;
+        p.onGround = false;
+        p.onOneWay = false;
+        p.coyote = 0;
+        p.jbuf = 0;
+        if (mx !== 0 && Math.abs(p.vx) < Math.abs(mx * MOVE * 0.78)) {
+          p.vx = mx * MOVE * 0.86;
+        }
+        this.events.push({ t: 'jump', x: p.x, y: p.y });
+      }
+    }
+
+    if (
+      inp.aimMode === 'mouse' &&
+      Number.isFinite(inp.ax) &&
+      Number.isFinite(inp.ay) &&
+      (inp.ax !== 0 || inp.ay !== 0)
+    ) {
+      p.aim = Math.atan2(inp.ay - (p.y - AIM_Y), inp.ax - p.x);
+    } else if (inp.aimMode === 'stick' && Number.isFinite(inp.aim)) {
+      p.aim = inp.aim;
+    } else {
+      let best: PlayerState | null = null;
+      let bd = 600;
+      for (const o of this.players) {
+        if (o === p || !o.alive) continue;
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        if (d < bd && this.los(p.x, p.y - AIM_Y, o.x, o.y - AIM_Y)) {
+          bd = d;
+          best = o;
+        }
+      }
+      p.aim = best ? ang(p.x, p.y - AIM_Y, best.x, best.y - 28) : p.facing > 0 ? 0 : Math.PI;
+    }
+
+    if (!Number.isFinite(p.aim)) {
+      p.aim = p.facing > 0 ? 0 : Math.PI;
+    }
+    if (Math.abs(Math.cos(p.aim)) > 0.15) {
+      p.facing = Math.cos(p.aim) > 0 ? 1 : -1;
+    } else if (mx !== 0) {
+      p.facing = mx > 0 ? 1 : -1;
+    }
+
+    if (inp.punch && p.punchCd <= 0) this.punch(p);
+    if (inp.fire && p.regrabT <= 0) {
+      if (p.weapon && p.ammo > 0) {
+        if (p.fireCd <= 0) this.shoot(p);
+      } else if (p.weapon && p.ammo <= 0) {
+        if (p.fireCd <= 0) {
+          p.fireCd = 0.3;
+          this.events.push({ t: 'empty', x: p.x, y: p.y });
+        }
+      } else if (p.punchCd <= 0) {
+        this.punch(p);
+      }
+    }
+    if (inp.pick) this.pickAction(p);
+  }
+
+  physics(p: PlayerState, dt: number): void {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.vx) || !Number.isFinite(p.vy)) {
+      p.x = Number.isFinite(p.safeX) ? p.safeX : WW / 2;
+      p.y = Number.isFinite(p.safeY) ? p.safeY : 600;
+      p.vx = 0;
+      p.vy = 0;
+    }
+
+    const g = p.vy > 0 ? FALL_GRAV : GRAV;
+    p.vy += g * dt;
+    if (p.vy > PHYSICS.maxFallSpeed) p.vy = PHYSICS.maxFallSpeed;
+    if (p.vy < PHYSICS.maxRiseSpeed) p.vy = PHYSICS.maxRiseSpeed;
+
+    const prevX = p.x;
+    const prevY = p.y;
+    const prevVy = p.vy;
+
+    // Yatay geçiş
+    p.x += p.vx * dt;
+    for (const t of this.solids) {
+      if (p.x + PW / 2 <= t.x || p.x - PW / 2 >= t.x + t.w) continue;
+      if (p.y <= t.y + 2 || p.y - PH >= t.y + t.h - 2) continue;
+      const fromLeft = prevX + PW / 2 <= t.x + 2;
+      const fromRight = prevX - PW / 2 >= t.x + t.w - 2;
+      if (!fromLeft && !fromRight) continue;
+      if (p.y - t.y <= PHYSICS.ledgeForgivenessY && p.vy >= PHYSICS.ledgeForgivenessMinVy && p.vx !== 0) {
+        p.y = t.y;
+        p.vy = 0;
+        continue;
+      }
+      if (fromLeft) {
+        p.x = t.x - PW / 2;
+        if (p.vx > 0) p.vx = 0;
+      } else if (fromRight) {
+        p.x = t.x + t.w + PW / 2;
+        if (p.vx < 0) p.vx = 0;
+      }
+    }
+    p.x = clamp(p.x, PW / 2, WW - PW / 2);
+
+    // Dikey geçiş
+    p.y += p.vy * dt;
+    const wasAir = !p.onGround;
+    let onSolid = false;
+    p.onGround = false;
+    p.onOneWay = false;
+
+    for (const t of this.tiles) {
+      if (t.solid) {
+        if (p.x + PW / 2 <= t.x || p.x - PW / 2 >= t.x + t.w) continue;
+        if (p.vy >= 0 && prevY <= t.y + 8 && p.y >= t.y) {
+          p.y = t.y;
+          p.vy = 0;
+          p.onGround = true;
+          onSolid = true;
+          p.onOneWay = false;
+        } else if (p.vy < 0 && prevY - PH >= t.y + t.h - 8 && p.y - PH <= t.y + t.h) {
+          p.y = t.y + t.h + PH;
+          p.vy = 0;
+        }
+      } else {
+        if (p.x + PW / 2 - 3 <= t.x || p.x - PW / 2 + 3 >= t.x + t.w) continue;
+        if (p.vy >= 0 && prevY <= t.y + 8 && p.y >= t.y && p.dropT <= 0 && !onSolid) {
+          p.y = t.y;
+          p.vy = 0;
+          p.onGround = true;
+          p.onOneWay = true;
+        }
+      }
+    }
+
+    this.resolveSolids(p, false);
+    p.x = clamp(p.x, PW / 2, WW - PW / 2);
+
+    if (p.y < PHYSICS.skyCapY) {
+      p.y = PHYSICS.skyCapY;
+      if (p.vy < 0) p.vy = 0;
+    }
+
+    // Çukursuz haritalarda sert zemin değişmezi (v1.7)
+    if (this.groundY !== null && p.y > this.groundY) {
+      p.y = this.groundY;
+      if (p.vy > 0) p.vy = 0;
+      p.onGround = true;
+      p.onOneWay = false;
+    } else if (!this.map.pit && p.y > WH - 4) {
+      p.y = this.floorAt(p.x);
+      p.vy = 0;
+      p.onGround = true;
+      p.onOneWay = false;
+    }
+
+    if (p.onGround && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      p.safeX = p.x;
+      p.safeY = p.y;
+    }
+    if (p.onGround && wasAir && prevVy > 180) {
+      this.events.push({ t: 'land', x: p.x, y: p.y });
+    }
+  }
+
+  shoot(p: PlayerState): void {
+    if (!p.weapon) return;
+    const w = WEAPONS[p.weapon];
+    p.fireCd = w.rof;
+    if (this.settings.mode !== 'gungame') {
+      p.ammo -= 1;
+    }
+
+    const sx = p.x;
+    const sy = p.y - AIM_Y;
+
+    // Yakın dövüş silahı (balta): geniş savurma + garantili silah düşürme
+    if (w.melee) {
+      p.punchT = 0.2;
+      const dir: 1 | -1 = Math.cos(p.aim) >= 0 ? 1 : -1;
+      const reachX = p.x + dir * (w.range * 0.55);
+      const reachY = p.y - 28;
+      let hit = false;
+      for (const o of this.players) {
+        if (!o.alive || o === p || o.invT > 0) continue;
+        if (Math.abs(o.x - reachX) < w.range * 0.58 && Math.abs(o.y - 26 - reachY) < 44) {
+          this.damage(o, w.dmg, p, dir > 0 ? 0 : Math.PI, 'punch');
+          o.vx += dir * (PUNCH_KNOCKBACK_X * 1.15);
+          o.vy = Math.min(o.vy, PUNCH_KNOCKBACK_Y);
+          if (o.alive && o.weapon && (w.guaranteedDisarm || this.rng.next() < DISARM_CHANCE)) {
+            this.dropWeapon(o, dir * 240, -290);
+            o.regrabT = REGRAB;
+            this.events.push({ t: 'disarm', x: o.x, y: o.y - 52 });
+          }
+          hit = true;
+        }
+      }
+      for (const br of this.barrels) {
+        if (br.alive && Math.abs(br.x - reachX) < w.range * 0.55 && Math.abs(br.y - 22 - reachY) < 42) {
+          this.hitBarrel(br, w.dmg, p);
+          hit = true;
+        }
+      }
+      this.events.push({ t: 'punch', x: reachX, y: reachY, hit, c: w.c, f: dir });
+      if (p.ammo <= 0) {
+        this.events.push({ t: 'empty', x: p.x, y: p.y });
+      }
+      return;
+    }
+
+    const muz = this.muzzlePos(sx, sy, p.aim, 24);
+    const ox = muz.x;
+    const oy = muz.y;
+
+    if (muz.blocked) {
+      if (w.rocket) {
+        this.explode(
+          ox,
+          oy,
+          w.blastRadius ?? ROCKET_BLAST_RADIUS,
+          w.blastDamage ?? ROCKET_BLAST_DAMAGE,
+          p,
+          w.c,
+        );
+      } else {
+        this.events.push({ t: 'spark', x: ox, y: oy, c: w.c });
+      }
+    } else {
+      for (let i = 0; i < w.pel; i++) {
+        const a = p.aim + randRange(this.rng, -w.spread, w.spread);
+        this.bullets.push({
+          x: ox,
+          y: oy,
+          vx: Math.cos(a) * w.spd,
+          vy: Math.sin(a) * w.spd,
+          dmg: w.dmg,
+          own: p.id,
+          life: w.life || 1.3,
+          type: w.rocket ? 'rocket' : 'bullet',
+          c: w.c,
+          ci: p.ci,
+          gravity: w.gravity,
+          blastRadius: w.blastRadius,
+          blastDamage: w.blastDamage,
+          bounce: w.bounce,
+        });
+      }
+    }
+
+    const recScale = p.onGround ? 0.8 : 0.65;
+    p.vx -= Math.cos(p.aim) * w.rec * recScale;
+    if (!p.onGround) {
+      p.vy -= Math.sin(p.aim) * w.rec * 0.32;
+    }
+
+    this.events.push({ t: 'shot', x: ox, y: oy, a: p.aim, w: p.weapon, c: p.color, ci: p.ci });
+    if (p.ammo <= 0) {
+      this.events.push({ t: 'empty', x: p.x, y: p.y });
+    }
+  }
+
+  punch(p: PlayerState): void {
+    p.punchCd = PUNCH_COOLDOWN;
+    p.punchT = PUNCH_DURATION;
+    const px = p.x + p.facing * 25;
+    const py = p.y - 28;
+    let hit = false;
+
+    for (const o of this.players) {
+      if (o === p || !o.alive || o.invT > 0) continue;
+      if (Math.abs(o.x - px) < 32 && Math.abs(o.y - 26 - py) < 36) {
+        hit = true;
+        this.damage(o, PUNCH_DAMAGE, p, ang(p.x, p.y, o.x, o.y), 'punch');
+        o.vx += p.facing * PUNCH_KNOCKBACK_X;
+        o.vy = PUNCH_KNOCKBACK_Y;
+        o.regrabT = REGRAB;
+        if (o.weapon && this.rng.next() < DISARM_CHANCE) {
+          this.dropWeapon(o, p.facing * 260, -260);
+          this.events.push({ t: 'disarm', x: o.x, y: o.y - 30 });
+        }
+      }
+    }
+
+    for (const b of this.barrels) {
+      if (b.alive && Math.abs(b.x - px) < 34 && Math.abs(b.y - 22 - py) < 40) {
+        hit = true;
+        this.hitBarrel(b, 14, p);
+      }
+    }
+
+    this.events.push({ t: 'punch', x: px, y: py, hit, c: p.color, f: p.facing });
+  }
+
+  dropWeapon(p: PlayerState, vx?: number, vy?: number): void {
+    if (!p.weapon) return;
+    this.pickups.push({
+      id: this.pkId++,
+      x: p.x,
+      y: p.y - 26,
+      vx: vx !== undefined ? vx : randRange(this.rng, -90, 90),
+      vy: vy !== undefined ? vy : -220,
+      kind: 'weapon',
+      w: p.weapon,
+      ammo: p.ammo,
+      life: DROPPED_WEAPON_LIFE,
+      bob: 0,
+    });
+    p.weapon = null;
+    p.ammo = 0;
+  }
+
+  pickAction(p: PlayerState): void {
+    let best: PickupState | null = null;
+    let bd = PICKUP_INTERACT_RADIUS;
+
+    for (const k of this.pickups) {
+      if (k.kind === 'weapon' && k.ammo <= 0) continue;
+      const d = Math.hypot(k.x - p.x, k.y - (p.y - 26));
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+
+    if (best) {
+      if (best.kind === 'health') {
+        p.hp = Math.min(PLAYER_MAX_HP, p.hp + HEALTH_PACK_HEAL);
+        this.events.push({ t: 'heal', x: p.x, y: p.y - 34 });
+      } else {
+        if (p.weapon) this.dropWeapon(p, p.facing * 200, -240);
+        p.weapon = best.w;
+        p.ammo = best.ammo;
+        p.regrabT = REGRAB;
+        this.events.push({ t: 'pick', x: p.x, y: p.y - 34, c: WEAPONS[best.w].c, w: best.w });
+      }
+      const idx = this.pickups.indexOf(best);
+      if (idx >= 0) this.pickups.splice(idx, 1);
+    } else if (p.weapon) {
+      this.dropWeapon(p, p.facing * 430, -200);
+      this.events.push({ t: 'throw', x: p.x, y: p.y - 28 });
+    }
+  }
+
+  damage(o: PlayerState, amount: number, src: PlayerState | null, dir: number, kind: DamageKind): void {
+    if (!o.alive || o.invT > 0) return;
+    let dmg = amount;
+    if (!Number.isFinite(dmg) || dmg <= 0) return;
+
+    const now = this.clock.now();
+    if (kind === 'boom') {
+      if (now - o.boomAt > BOOM_WINDOW) {
+        o.boomAt = now;
+        o.boomSum = 0;
+      }
+      const room = Math.max(0, BOOM_CAP - o.boomSum);
+      dmg = Math.min(dmg, room);
+      o.boomSum += dmg;
+      if (dmg <= 0.5) return;
+    }
+
+    o.hp -= dmg;
+    o.hurtT = 0.18;
+    if (src && src !== o) {
+      src.dmg += Math.min(dmg, o.hp + dmg);
+    }
+    this.events.push({ t: 'hit', x: o.x, y: o.y - 28, d: Math.round(dmg), c: o.color, dir, kind });
+    if (o.hp <= 0) {
+      this.kill(o, src, kind);
+    }
+  }
+
+  kill(o: PlayerState, src: PlayerState | null, kind: DamageKind): void {
+    if (!o.alive) return;
+    o.alive = false;
+    o.hp = 0;
+    o.deaths += 1;
+    const kb = src ? ang(src.x, src.y, o.x, o.y) : randRange(this.rng, -3, -0.2);
+
+    if (kind !== 'pit') {
+      this.dropWeapon(o, Math.cos(kb) * 180, -300);
+    } else {
+      o.weapon = null;
+      o.ammo = 0;
+    }
+
+    if (src && src !== o) {
+      src.kills += 1;
+      if (this.settings.mode === 'gungame') {
+        if (src.kills >= GUNGAME_ORDER.length) {
+          src.score = this.settings.wins;
+          this.winner = src.id;
+          this.matchWinner = src.id;
+          this.phase = 'matchend';
+          this.phaseT = 999;
+          this.events.push({ t: 'roundwin', id: src.id, n: src.name, c: src.color });
+          this.events.push({ t: 'matchend' });
+        } else {
+          const nextW = GUNGAME_ORDER[src.kills] ?? 'pistol';
+          src.weapon = nextW;
+          src.ammo = WEAPONS[nextW].ammo;
+          src.hp = Math.min(PLAYER_MAX_HP, src.hp + 25);
+          this.events.push({ t: 'pick', x: src.x, y: src.y - 24, c: WEAPONS[nextW].c, w: nextW });
+        }
+      }
+    }
+
+    this.events.push({
+      t: 'kill',
+      k: src ? src.id : null,
+      kn: src ? src.name : null,
+      kc: src ? src.color : '#ff3b30',
+      v: o.id,
+      vn: o.name,
+      vc: o.color,
+      x: o.x,
+      y: o.y - 26,
+      kind,
+      kb,
+    });
+  }
+
+  hitBarrel(b: BarrelState, dmg: number, src: PlayerState | null): void {
+    if (!b.alive) return;
+    b.hp -= dmg;
+    if (b.hp <= 0) {
+      b.alive = false;
+      b.fuse = BARREL_FUSE;
+      b.src = src;
+    }
+  }
+
+  explode(x: number, y: number, radius: number, dmg: number, src: PlayerState | null, col?: string): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    this.events.push({ t: 'boom', x, y, r: radius, c: col ?? '#ff7a18' });
+
+    for (const o of this.players) {
+      if (!o.alive) continue;
+      const d = Math.hypot(o.x - x, o.y - 26 - y);
+      if (d < radius) {
+        const f = 1 - d / radius;
+        const a = ang(x, y, o.x, o.y - 26);
+        this.damage(o, dmg * f, src, a, 'boom');
+        o.vx += Math.cos(a) * 430 * f;
+        o.vy += Math.sin(a) * 380 * f - 160 * f;
+      }
+    }
+
+    for (const b of this.barrels) {
+      if (b.alive && Math.hypot(b.x - x, b.y - 22 - y) < radius * BARREL_CHAIN_RADIUS_MULT) {
+        this.hitBarrel(b, BARREL_CHAIN_DAMAGE, src);
+      }
+    }
+  }
+
+  stepBullets(dt: number): void {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      if (!b) continue;
+      b.life -= dt;
+      if (b.life <= 0 || !Number.isFinite(b.x) || !Number.isFinite(b.y)) {
+        if (b.type === 'rocket' && b.bounce) {
+          this.explode(
+            b.x,
+            b.y,
+            b.blastRadius ?? ROCKET_BLAST_RADIUS,
+            b.blastDamage ?? ROCKET_BLAST_DAMAGE,
+            this.byId(b.own) ?? null,
+            b.c,
+          );
+        }
+        this.bullets.splice(i, 1);
+        continue;
+      }
+
+      const owner = this.byId(b.own) ?? null;
+      const pad =
+        owner && !owner.bot && owner.id !== this.localId
+          ? clamp((owner.rtt / 2 / 1000) * 300, 0, 14)
+          : 0;
+      const sp = Math.hypot(b.vx, b.vy);
+      const steps = Math.max(1, Math.ceil((sp * dt) / 12));
+      let dead = false;
+      let exploded = false;
+
+      for (let s = 0; s < steps && !dead; s++) {
+        const prevX = b.x;
+        const prevY = b.y;
+        b.x += (b.vx * dt) / steps;
+        b.y += (b.vy * dt) / steps;
+        if (b.type === 'rocket') {
+          b.vy += ((b.gravity ?? ROCKET_GRAVITY) * dt) / steps;
+        }
+        if (b.x < -40 || b.x > WW + 40 || b.y > WH + 200 || b.y < -260) {
+          dead = true;
+          exploded = true;
+          break;
+        }
+
+        for (const t of this.solids) {
+          if (b.x > t.x && b.x < t.x + t.w && b.y > t.y && b.y < t.y + t.h) {
+            if (b.bounce) {
+              // El bombası duvar/zeminden seker, fitil dolunca patlar
+              if (prevY <= t.y || prevY >= t.y + t.h) {
+                b.y = prevY;
+                b.vy = -b.vy * 0.56;
+                b.vx *= 0.8;
+              } else {
+                b.x = prevX;
+                b.vx = -b.vx * 0.6;
+              }
+              this.events.push({ t: 'spark', x: b.x, y: b.y, c: b.c });
+            } else {
+              dead = true;
+              this.events.push({ t: 'spark', x: b.x, y: b.y, c: b.c });
+            }
+            break;
+          }
+        }
+        if (dead) break;
+
+        for (const p of this.players) {
+          if (!p.alive || p.id === b.own || p.invT > 0) continue;
+          if (
+            b.x > p.x - PW / 2 - 2 - pad &&
+            b.x < p.x + PW / 2 + 2 + pad &&
+            b.y > p.y - HIT_H - 2 - pad &&
+            b.y < p.y + 2 + pad
+          ) {
+            if (b.type === 'rocket') {
+              this.explode(
+                b.x,
+                b.y,
+                b.blastRadius ?? ROCKET_BLAST_RADIUS,
+                b.blastDamage ?? ROCKET_BLAST_DAMAGE,
+                owner,
+                b.c,
+              );
+              exploded = true;
+            } else {
+              this.damage(p, b.dmg, owner, ang(b.x - b.vx, b.y - b.vy, b.x, b.y), 'gun');
+              p.vx += Math.sign(b.vx) * 72;
+            }
+            dead = true;
+            break;
+          }
+        }
+        if (dead) break;
+
+        for (const br of this.barrels) {
+          if (!br.alive) continue;
+          if (b.x > br.x - 16 && b.x < br.x + 16 && b.y > br.y - 44 && b.y < br.y) {
+            if (b.type === 'rocket') {
+              this.explode(
+                b.x,
+                b.y,
+                b.blastRadius ?? ROCKET_BLAST_RADIUS,
+                b.blastDamage ?? ROCKET_BLAST_DAMAGE,
+                owner,
+                b.c,
+              );
+              exploded = true;
+            } else {
+              this.hitBarrel(br, b.dmg, owner);
+            }
+            this.events.push({ t: 'spark', x: b.x, y: b.y, c: '#ffb020' });
+            dead = true;
+            break;
+          }
+        }
+      }
+
+      if (dead) {
+        if (b.type === 'rocket' && !exploded) {
+          this.explode(
+            b.x,
+            b.y,
+            b.blastRadius ?? ROCKET_BLAST_RADIUS,
+            b.blastDamage ?? ROCKET_BLAST_DAMAGE,
+            owner,
+            b.c,
+          );
+        }
+        this.bullets.splice(i, 1);
+      }
+    }
+  }
+
+  stepPickups(dt: number): void {
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const k = this.pickups[i];
+      if (!k) continue;
+      k.life -= dt;
+      k.bob += dt;
+      if (k.life <= 0) {
+        this.pickups.splice(i, 1);
+        continue;
+      }
+
+      k.vy += GRAV * 0.7 * dt;
+      const prevX = k.x;
+      const prevY = k.y;
+      k.x += k.vx * dt;
+      k.y += k.vy * dt;
+      k.vx *= Math.pow(0.96, dt * 60);
+      k.x = clamp(k.x, 14, WW - 14);
+
+      for (const t of this.solids) {
+        if (k.x + 8 > t.x && k.x - 8 < t.x + t.w && k.y > t.y + 4 && k.y - 20 < t.y + t.h) {
+          if (prevX + 8 <= t.x + 2) {
+            k.x = t.x - 8;
+            k.vx *= -0.3;
+          } else if (prevX - 8 >= t.x + t.w - 2) {
+            k.x = t.x + t.w + 8;
+            k.vx *= -0.3;
+          } else if (k.y - t.y <= 28) {
+            k.y = t.y;
+            k.vy = 0;
+            k.vx *= 0.6;
+          }
+        }
+      }
+
+      for (const t of this.tiles) {
+        if (k.x < t.x - 6 || k.x > t.x + t.w + 6) continue;
+        if (k.vy >= 0 && prevY <= t.y + 6 && k.y >= t.y) {
+          k.y = t.y;
+          k.vy = 0;
+          k.vx *= 0.6;
+        }
+      }
+
+      if (k.y > WH + 200) {
+        this.pickups.splice(i, 1);
+      }
+    }
+  }
+
+  stepBarrels(dt: number): void {
+    for (const b of this.barrels) {
+      if (!b.alive && b.fuse > 0) {
+        b.fuse -= dt;
+        if (b.fuse <= 0) {
+          b.fuse = -1;
+          this.explode(b.x, b.y - 22, BARREL_BLAST_RADIUS, BARREL_BLAST_DAMAGE, b.src, '#ffb020');
+        }
+      }
+    }
+  }
+
+  endRound(winner: PlayerState | null): void {
+    this.phase = 'roundend';
+    this.phaseT = ROUND_END_DELAY;
+    this.winner = winner ? winner.id : null;
+    if (winner) {
+      winner.score += 1;
+      this.events.push({ t: 'roundwin', id: winner.id, n: winner.name, c: winner.color });
+    } else {
+      this.events.push({ t: 'draw' });
+    }
+  }
+
+  nextRound(): void {
+    const champ = this.players.find((p) => p.score >= this.settings.wins);
+    if (champ) {
+      this.phase = 'matchend';
+      this.matchWinner = champ.id;
+      this.events.push({ t: 'matchend' });
+    } else {
+      this.round += 1;
+      this.resetRound();
+    }
+  }
+
+  botThink(p: PlayerState, dt: number, active: boolean): void {
+    const D = BOTDIFF[this.settings.botLevel] ?? BOTDIFF.normal;
+    const inp = p.input;
+    inp.jump = false;
+    inp.punch = false;
+    inp.pick = false;
+    inp.roll = false;
+    inp.down = false;
+
+    if (!active) {
+      inp.mx = 0;
+      inp.fire = false;
+      return;
+    }
+
+    p.ai.t -= dt;
+    p.ai.fireT -= dt;
+    p.ai.jumpT -= dt;
+    if (p.ai.turnT > 0) p.ai.turnT -= dt;
+
+    const needsGun = !p.weapon || p.ammo <= 0;
+    if (p.ai.t <= 0) {
+      p.ai.t = 0.2 + this.rng.next() * 0.18;
+      let en: PlayerState | null = null;
+      let ed = 1e9;
+      for (const o of this.players) {
+        if (o === p || !o.alive) continue;
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        if (d < ed) {
+          ed = d;
+          en = o;
+        }
+      }
+      p.ai.target = en;
+
+      let pk: PickupState | null = null;
+      let pd = 1e9;
+      for (const k of this.pickups) {
+        if (k.kind === 'weapon' && k.ammo <= 0) continue;
+        if (k.kind === 'health' && p.hp > 62) continue;
+        const d = Math.hypot(k.x - p.x, k.y - p.y);
+        if (d < pd) {
+          pd = d;
+          pk = k;
+        }
+      }
+
+      p.ai.goal =
+        needsGun && pk
+          ? pk
+          : p.hp < 40 && pk && pk.kind === 'health' && pd < 320
+            ? pk
+            : (en ?? pk);
+
+      if (this.rng.next() < 0.3) {
+        p.ai.strafe = this.rng.next() < 0.5 ? -1 : 1;
+      }
+    }
+
+    const goal = p.ai.goal;
+    const en = p.ai.target;
+    if (!goal) {
+      inp.mx = 0;
+      inp.fire = false;
+      return;
+    }
+
+    const dx = goal.x - p.x;
+    const dy = goal.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    const isPick = isPickupGoal(goal);
+    const w = p.weapon && p.ammo > 0 ? WEAPONS[p.weapon] : null;
+    const want = w ? w.range * 0.72 : 34;
+
+    let mx = 0;
+    if (isPick) {
+      mx = Math.abs(dx) > 14 ? Math.sign(dx) : 0;
+    } else {
+      if (dist > want * 1.15) mx = Math.sign(dx);
+      else if (dist < want * 0.55) mx = -Math.sign(dx);
+      else mx = p.ai.strafe * (this.rng.next() < 0.6 ? 1 : 0);
+      if (Math.abs(dx) < 12) mx = 0;
+    }
+
+    if (p.ai.turnT > 0) mx = p.ai.strafe;
+
+    if (this.map.pit && mx !== 0 && p.onGround) {
+      const gx = p.x + mx * 62;
+      let ground = false;
+      for (const t of this.tiles) {
+        if (gx > t.x && gx < t.x + t.w && t.y >= p.y - 120 && t.y < p.y + 210) {
+          ground = true;
+          break;
+        }
+      }
+      if (!ground) {
+        if (p.ai.jumpT <= 0 && dx * mx > 0) {
+          inp.jump = true;
+          p.ai.jumpT = 0.45;
+        } else if (p.ai.turnT <= 0) {
+          mx = -mx;
+          p.ai.strafe = mx >= 0 ? 1 : -1;
+          p.ai.turnT = 0.45;
+        }
+      }
+    }
+
+    inp.mx = mx;
+
+    if (p.onGround && p.ai.jumpT <= 0) {
+      let jump = false;
+      if (dy < -44 && Math.abs(dx) < 340) jump = true;
+      const aheadX = p.x + Math.sign(mx || p.facing) * 36;
+      for (const t of this.solids) {
+        if (aheadX > t.x - 8 && aheadX < t.x + t.w + 8 && p.y > t.y + 6 && p.y - PH < t.y + t.h) {
+          jump = true;
+        }
+      }
+      if (en && this.rng.next() < 0.012 * D.aggr) jump = true;
+      if (jump) {
+        inp.jump = true;
+        p.ai.jumpT = 0.42;
+      }
+    }
+
+    if (isPick) {
+      if (dist < 50 && (!p.weapon || p.ammo <= 0 || goal.kind === 'health')) {
+        inp.pick = true;
+      }
+      inp.fire = false;
+      inp.aimMode = 'auto';
+      if (en) p.aim = ang(p.x, p.y - AIM_Y, en.x, en.y - 28);
+      return;
+    }
+
+    if (en) {
+      const ex = en.x;
+      const ey = en.y - 28;
+      const err = (this.rng.next() - 0.5) * D.err * (1 + dist / 700);
+      const lead = w ? dist / w.spd : 0;
+      inp.aimMode = 'stick';
+      inp.aim = ang(p.x, p.y - AIM_Y, ex + en.vx * lead, ey + en.vy * lead * 0.5) + err;
+
+      const clear = this.los(p.x, p.y - AIM_Y, ex, ey);
+      if (p.weapon && p.ammo > 0 && w) {
+        if (clear && dist < w.range * 1.5 && p.ai.fireT <= 0) {
+          inp.fire = true;
+          if (this.rng.next() < 0.25) {
+            p.ai.fireT = D.react * randRange(this.rng, 0.4, 1.2);
+          }
+        } else {
+          inp.fire = false;
+        }
+      } else if (!p.weapon) {
+        inp.fire = false;
+        if (dist < 46 && p.punchCd <= 0 && this.rng.next() < 0.5) {
+          inp.punch = true;
+        }
+      } else {
+        inp.fire = false;
+        inp.pick = true;
+      }
+
+      if (dist < 300 && en.input.fire && this.rng.next() < 0.02 * D.aggr && p.rollCd <= 0) {
+        inp.roll = true;
+      }
+    } else {
+      inp.fire = false;
+      inp.aimMode = 'auto';
+    }
+  }
+
+  snapshot(force = false): MatchSnapshot {
+    this.snapSeq += 1;
+    const full = force || this.snapSeq % 15 === 0;
+    const out: MatchSnapshot = {
+      t: 's',
+      v: 1,
+      ph: this.phase,
+      pt: Number(this.phaseT.toFixed(2)),
+      rt: Number(this.roundTime.toFixed(1)),
+      rn: this.round,
+      sd: this.sudden ? 1 : 0,
+      wn: this.winner,
+      mw: this.matchWinner,
+      hi: this.localId,
+      p: this.players.map((p) => {
+        const px = Number.isFinite(p.x) ? p.x : Number.isFinite(p.safeX) ? p.safeX : WW / 2;
+        const py = Number.isFinite(p.y) ? p.y : Number.isFinite(p.safeY) ? p.safeY : 600;
+        const pa = Number.isFinite(p.aim) ? p.aim : 0;
+        return {
+          i: p.id,
+          x: Math.round(px),
+          y: Math.round(py),
+          vx: Math.round(num(p.vx)),
+          vy: Math.round(num(p.vy)),
+          hp: Math.max(0, Math.round(num(p.hp))),
+          a: Number(pa.toFixed(3)),
+          f: p.facing,
+          al: p.alive ? 1 : 0,
+          w: p.weapon ? WKEYS.indexOf(p.weapon) : -1,
+          am: p.ammo,
+          rl: Number(Math.max(0, p.rollT).toFixed(2)),
+          hu: Number(Math.max(0, p.hurtT).toFixed(2)),
+          pu: Number(Math.max(0, p.punchT).toFixed(2)),
+          og: p.onGround ? 1 : 0,
+          k: p.kills,
+          d: p.deaths,
+          sc: p.score,
+          dm: Math.round(p.dmg),
+        };
+      }),
+      b: this.bullets.map((b) => [
+        Math.round(b.x),
+        Math.round(b.y),
+        Math.round(b.vx),
+        Math.round(b.vy),
+        b.type === 'rocket' ? 1 : 0,
+        b.ci,
+        b.c || '',
+      ]),
+    };
+
+    const ks = this.pickups
+      .map((k) => `${k.id}:${Math.round(k.x)}:${Math.round(k.y)}:${k.ammo}`)
+      .join('|');
+    const rs = this.barrels.map((b) => `${Math.round(b.hp)}${b.alive ? 1 : 0}`).join('');
+
+    if (full || ks !== this.lastPickupsSig) {
+      this.lastPickupsSig = ks;
+      out.k = this.pickups.map((k) => ({
+        i: k.id,
+        x: Math.round(k.x),
+        y: Math.round(k.y),
+        kd: k.kind === 'health' ? 1 : 0,
+        w: WKEYS.indexOf(k.w),
+        am: k.ammo,
+      }));
+    }
+    if (full || rs !== this.lastBarrelsSig) {
+      this.lastBarrelsSig = rs;
+      out.r = this.barrels.map((b) => [b.id, Math.round(b.hp), b.alive ? 1 : 0]);
+    }
+    return out;
+  }
+
+  rosterMeta(): RosterEntry[] {
+    return this.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      ci: p.ci,
+      bot: p.bot,
+      host: p.id === this.localId,
+    }));
+  }
+}
+
+export type { WeaponKey };

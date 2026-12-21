@@ -1,0 +1,461 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BARREL_FUSE,
+  BOOM_CAP,
+  BOOM_WINDOW,
+  FIXED_STEP,
+  FREE_MODE_SUDDEN_AFTER,
+  GRAV,
+  HIT_H,
+  JUMPV,
+  Match,
+  PHYSICS,
+  PUNCH_DAMAGE,
+  REGRAB,
+  ROLLV,
+  ROUND_COUNTDOWN,
+  ROUND_END_DELAY,
+  SUDDEN_DEATH_DPS,
+  WEAPONS,
+  WH,
+  createManualClock,
+  createSeededRng,
+} from '@drop-or-die/game-core';
+import { createDefaultInput, safeSettings, type RosterEntry } from '@drop-or-die/shared';
+
+function makeRoster(count = 2): RosterEntry[] {
+  const palette = ['#ffb020', '#22e0ff', '#ff2e88', '#9dff3c', '#5b8cff', '#ff5a3c'];
+  return Array.from({ length: count }, (_, i) => ({
+    id: `p${i + 1}`,
+    name: `Oyuncu${i + 1}`,
+    color: palette[i % palette.length] ?? '#ffb020',
+    ci: i % 6,
+    bot: false,
+  }));
+}
+
+function makePlayingMatch(
+  mapIdx = 0,
+  seed = 12345,
+  overrides: Record<string, unknown> = {},
+  rosterCount = 2,
+) {
+  const clock = createManualClock(1000);
+  const rng = createSeededRng(seed);
+  const settings = safeSettings({ map: mapIdx, barrels: true, wins: 3, roundTime: 90, ...overrides });
+  const match = new Match(mapIdx, settings, makeRoster(rosterCount), { rng, clock });
+  match.phase = 'playing';
+  match.phaseT = 0;
+  for (const p of match.players) {
+    p.invT = 0;
+  }
+  return { match, clock, rng };
+}
+
+function placePlayer(match: Match, id: string, x: number, y: number, onOneWay = false) {
+  const p = match.byId(id)!;
+  p.x = x;
+  p.y = y;
+  p.safeX = x;
+  p.safeY = y;
+  p.vx = 0;
+  p.vy = 0;
+  p.onGround = true;
+  p.onOneWay = onOneWay;
+  p.invT = 0;
+  return p;
+}
+
+describe('Match physics & movement', () => {
+  it('reaches expected jump apex height (~v^2 / (2g))', () => {
+    const { match } = makePlayingMatch(0, 1);
+    const p1 = placePlayer(match, 'p1', 200, 820);
+    placePlayer(match, 'p2', 1400, 820);
+
+    const startY = p1.y;
+    let minY = startY;
+    const inp = createDefaultInput();
+    inp.jump = true;
+    match.setInput('p1', inp);
+    match.step(FIXED_STEP);
+    inp.jump = false;
+
+    for (let i = 0; i < 60; i++) {
+      match.setInput('p1', inp);
+      match.step(FIXED_STEP);
+      if (p1.y < minY) minY = p1.y;
+    }
+
+    const jumpedHeight = startY - minY;
+    const theoreticalApex = (JUMPV * JUMPV) / (2 * GRAV);
+    expect(jumpedHeight).toBeGreaterThan(theoreticalApex * 0.9);
+    expect(jumpedHeight).toBeLessThan(theoreticalApex * 1.05);
+  });
+
+  it('supports coyote time and jump buffer', () => {
+    const { match } = makePlayingMatch(0, 2);
+    const p1 = placePlayer(match, 'p1', 200, 820);
+    placePlayer(match, 'p2', 1400, 820);
+
+    // Coyote: havaya çıktıktan hemen sonra (< 0.13s) zıplayabilmeli
+    p1.onGround = false;
+    p1.coyote = PHYSICS.coyoteTime;
+    const jumpInp = createDefaultInput();
+    jumpInp.jump = true;
+    match.setInput('p1', jumpInp);
+    match.step(FIXED_STEP);
+    expect(p1.vy).toBeLessThan(-700);
+
+    // Jump buffer: yere değmeden hemen önce (< 0.15s) basılan zıplama inişte tetiklenmeli
+    p1.y = 815;
+    p1.vy = 400;
+    p1.onGround = false;
+    p1.coyote = 0;
+    p1.jbuf = 0.08;
+    const idleInp = createDefaultInput();
+    match.setInput('p1', idleInp);
+    match.step(FIXED_STEP);
+    // Önce yere iner (onGround=true), sonraki adımda buffer zıplaması ateşlenir
+    match.setInput('p1', idleInp);
+    match.step(FIXED_STEP);
+    expect(p1.vy).toBeLessThan(-700);
+  });
+
+  it('drops through one-way platform but never drops through solid main floor', () => {
+    // One-way platform (FABRİKA: x=160..460, y=680)
+    const { match: m1 } = makePlayingMatch(0, 3);
+    const p1 = placePlayer(m1, 'p1', 300, 680, true);
+    placePlayer(m1, 'p2', 1400, 820);
+    const dropInp = createDefaultInput();
+    dropInp.down = true;
+    dropInp.jump = true;
+    m1.setInput('p1', dropInp);
+    m1.step(FIXED_STEP);
+    expect(p1.dropT).toBeGreaterThan(0);
+    expect(p1.y).toBeGreaterThan(680);
+
+    // Solid ground floor (FABRİKA: y=820) — down+jump ASLA zeminin altına düşürmemeli
+    const { match: m2 } = makePlayingMatch(0, 4);
+    const g1 = placePlayer(m2, 'p1', 800, 820, false);
+    placePlayer(m2, 'p2', 1400, 820);
+    for (let i = 0; i < 40; i++) {
+      const inp = createDefaultInput();
+      inp.down = true;
+      inp.jump = i % 5 === 0;
+      m2.setInput('p1', inp);
+      m2.step(FIXED_STEP);
+      expect(g1.y).toBeLessThanOrEqual(820);
+    }
+
+    // METRO stacked solid deck (x=600..1000, y=700 üzerinde ground y=830)
+    const { match: m3 } = makePlayingMatch(2, 5);
+    const mp = placePlayer(m3, 'p1', 800, 700, false);
+    placePlayer(m3, 'p2', 1500, 830);
+    mp.y = 780; // deck içine zorla sıkıştır
+    m3.resolveSolids(mp, false);
+    expect(mp.y).toBe(700);
+  });
+
+  it('grants roll invulnerability, burst speed, and jump-cancel window', () => {
+    const { match } = makePlayingMatch(0, 6);
+    const p1 = placePlayer(match, 'p1', 400, 820);
+    placePlayer(match, 'p2', 1400, 820);
+
+    const rollInp = createDefaultInput();
+    rollInp.mx = 1;
+    rollInp.roll = true;
+    match.setInput('p1', rollInp);
+    match.step(FIXED_STEP);
+
+    expect(p1.rollT).toBeGreaterThan(0);
+    expect(p1.invT).toBeGreaterThan(0.2);
+    expect(p1.vx).toBe(ROLLV);
+
+    // Invulnerable iken hasar almamalı
+    match.damage(p1, 50, null, 0, 'gun');
+    expect(p1.hp).toBe(100);
+
+    // Jump-cancel penceresinde (< 0.14s) zıplayabilmeli
+    p1.rollT = 0.1;
+    p1.onGround = true;
+    const cancelInp = createDefaultInput();
+    cancelInp.jump = true;
+    match.setInput('p1', cancelInp);
+    match.step(FIXED_STEP);
+    expect(p1.rollT).toBe(0);
+    expect(p1.vy).toBeLessThan(-700);
+  });
+
+  it('caps sky ceiling and recovers from NaN coordinates', () => {
+    const { match } = makePlayingMatch(0, 7);
+    const p1 = placePlayer(match, 'p1', 400, 820);
+    placePlayer(match, 'p2', 1400, 820);
+
+    p1.y = -400;
+    p1.vy = -900;
+    match.physics(p1, FIXED_STEP);
+    expect(p1.y).toBe(PHYSICS.skyCapY);
+
+    p1.x = Number.NaN;
+    p1.y = Number.POSITIVE_INFINITY;
+    match.physics(p1, FIXED_STEP);
+    expect(Number.isFinite(p1.x)).toBe(true);
+    expect(Number.isFinite(p1.y)).toBe(true);
+  });
+});
+
+describe('Match combat, explosions, and round flow', () => {
+  it('registers bullet-player hit including upper headshot hitbox (HIT_H=56)', () => {
+    const { match } = makePlayingMatch(0, 10);
+    const shooter = placePlayer(match, 'p1', 200, 820);
+    const target = placePlayer(match, 'p2', 320, 820);
+    shooter.weapon = 'pistol';
+    shooter.ammo = 5;
+
+    // HIT_H=56 -> kafa üst bölgesi (y - 54) isabet almalı
+    match.bullets.push({
+      x: target.x - 10,
+      y: target.y - (HIT_H - 2),
+      vx: 1000,
+      vy: 0,
+      dmg: WEAPONS.pistol.dmg,
+      own: shooter.id,
+      life: 1,
+      type: 'bullet',
+      c: '#ffb020',
+      ci: 0,
+    });
+
+    match.stepBullets(FIXED_STEP);
+    expect(target.hp).toBe(100 - WEAPONS.pistol.dmg);
+    expect(match.bullets).toHaveLength(0);
+  });
+
+  it('caps explosion chain damage at BOOM_CAP (70) inside BOOM_WINDOW (420ms)', () => {
+    const { match, clock } = makePlayingMatch(0, 11);
+    const p1 = placePlayer(match, 'p1', 652, 820);
+    placePlayer(match, 'p2', 1400, 820);
+
+    // Aynı pencere içinde iki büyük patlama -> en fazla 70 toplam hasar
+    match.damage(p1, 55, null, 0, 'boom');
+    clock.advance(100);
+    match.damage(p1, 55, null, 0, 'boom');
+    expect(p1.hp).toBe(100 - BOOM_CAP);
+
+    // BOOM_WINDOW geçtikten sonra yeni hasar uygulanabilmeli
+    clock.advance(BOOM_WINDOW + 10);
+    match.damage(p1, 10, null, 0, 'boom');
+    expect(p1.hp).toBe(100 - BOOM_CAP - 10);
+  });
+
+  it('triggers barrel chain explosions after fuse timer', () => {
+    const { match } = makePlayingMatch(0, 12);
+    placePlayer(match, 'p1', 200, 820);
+    placePlayer(match, 'p2', 1400, 820);
+
+    const b0 = match.barrels[0]!;
+    const b1 = match.barrels[1]!;
+    b1.x = b0.x + 80; // zincirleme menzilinde (140 * 1.05 = 147)
+    b1.y = b0.y;
+
+    match.hitBarrel(b0, 40, null);
+    expect(b0.alive).toBe(false);
+    expect(b0.fuse).toBe(BARREL_FUSE);
+
+    for (let i = 0; i < 15; i++) {
+      match.stepBarrels(FIXED_STEP);
+    }
+    expect(b1.alive).toBe(false);
+  });
+
+  it('disarms on punch deterministically and sets REGRAB lockout', () => {
+    // 0 döndüren sahte RNG -> disarm (%60 şans) kesin tetiklenir
+    const clock = createManualClock(1000);
+    const alwaysZeroRng = { next: () => 0 };
+    const settings = safeSettings({ map: 0, barrels: false });
+    const match = new Match(0, settings, makeRoster(2), { rng: alwaysZeroRng, clock });
+    match.phase = 'playing';
+
+    const p1 = placePlayer(match, 'p1', 400, 820);
+    const p2 = placePlayer(match, 'p2', 430, 820);
+    p1.facing = 1;
+    p2.weapon = 'rifle';
+    p2.ammo = 20;
+
+    match.punch(p1);
+    expect(p2.hp).toBe(100 - PUNCH_DAMAGE);
+    expect(p2.regrabT).toBe(REGRAB);
+    expect(p2.weapon).toBeNull();
+    expect(match.pickups.some((k) => k.kind === 'weapon' && k.w === 'rifle')).toBe(true);
+  });
+
+  it('handles round win, draw, and match end transitions', () => {
+    const { match } = makePlayingMatch(0, 14, { wins: 1 });
+    const p1 = placePlayer(match, 'p1', 200, 820);
+    const p2 = placePlayer(match, 'p2', 1400, 820);
+
+    // Berabere: ikisi de aynı anda ölür
+    match.kill(p1, null, 'sudden');
+    match.kill(p2, null, 'sudden');
+    match.step(FIXED_STEP);
+    expect(match.phase).toBe('roundend');
+    expect(match.winner).toBeNull();
+
+    // Sonraki tur
+    match.phaseT = 0.01;
+    match.step(FIXED_STEP);
+    expect(match.phase).toBe('countdown');
+    expect(match.round).toBe(2);
+    expect(match.phaseT).toBeCloseTo(ROUND_COUNTDOWN - FIXED_STEP, 1);
+
+    // Tek kazanan -> roundend -> matchend
+    match.phase = 'playing';
+    const r2p2 = match.byId('p2')!;
+    r2p2.invT = 0;
+    match.kill(r2p2, match.byId('p1')!, 'gun');
+    match.step(FIXED_STEP);
+    expect(match.phase).toBe('roundend');
+    expect(match.winner).toBe('p1');
+    expect(match.byId('p1')!.score).toBe(1);
+    expect(match.phaseT).toBeCloseTo(ROUND_END_DELAY - FIXED_STEP, 1);
+
+    match.phaseT = 0.01;
+    match.step(FIXED_STEP);
+    expect(match.phase).toBe('matchend');
+    expect(match.matchWinner).toBe('p1');
+  });
+
+  it('activates sudden death at roundTime=0 and after 120s in free mode', () => {
+    const { match: timed } = makePlayingMatch(0, 15, { roundTime: 60 });
+    const tp = placePlayer(timed, 'p1', 200, 820);
+    placePlayer(timed, 'p2', 1400, 820);
+    timed.roundTime = 0.01;
+    timed.step(FIXED_STEP);
+    expect(timed.sudden).toBe(true);
+    const hpBefore = tp.hp;
+    timed.step(1.0);
+    expect(tp.hp).toBeCloseTo(hpBefore - SUDDEN_DEATH_DPS, 0);
+
+    const { match: free } = makePlayingMatch(0, 16, { roundTime: 0 });
+    free.freeT = FREE_MODE_SUDDEN_AFTER;
+    free.step(0.05);
+    expect(free.sudden).toBe(true);
+  });
+
+  it('kills players who fall into the pit on ÇATILAR (map 1)', () => {
+    const { match } = makePlayingMatch(1, 17);
+    const p1 = placePlayer(match, 'p1', 400, 660);
+    placePlayer(match, 'p2', 1400, 700);
+    p1.y = WH + PHYSICS.pitKillOffsetY + 20;
+    match.step(FIXED_STEP);
+    expect(p1.alive).toBe(false);
+    expect(p1.deaths).toBe(1);
+  });
+});
+
+describe('Determinism & snapshot/view roundtrip', () => {
+  it('produces identical snapshots for identical seeds and inputs', () => {
+    const runMatch = (seed: number) => {
+      const clock = createManualClock(500);
+      const rng = createSeededRng(seed);
+      const settings = safeSettings({ map: 0, barrels: true, botLevel: 'normal' });
+      const roster: RosterEntry[] = [
+        { id: 'b1', name: 'Bot1', color: '#ffb020', ci: 0, bot: true },
+        { id: 'b2', name: 'Bot2', color: '#22e0ff', ci: 1, bot: true },
+      ];
+      const m = new Match(0, settings, roster, { rng, clock });
+      for (let i = 0; i < 420; i++) {
+        clock.advance(16);
+        m.step(FIXED_STEP);
+      }
+      return m.snapshot(true);
+    };
+
+    expect(runMatch(9999)).toEqual(runMatch(9999));
+    expect(runMatch(9999)).not.toEqual(runMatch(10000));
+  });
+
+  it('roundtrips snapshot & fromView safely with invalid weapon/NaN guards', () => {
+    const { match, clock, rng } = makePlayingMatch(0, 21);
+    const p1 = placePlayer(match, 'p1', 500, 820);
+    p1.weapon = 'shotgun';
+    p1.ammo = 4;
+    const snap = match.snapshot(true);
+    expect(snap.t).toBe('s');
+    expect(snap.v).toBe(1);
+    expect(snap.p[0]?.w).toBe(2); // shotgun index
+
+    const restored = Match.fromView(
+      {
+        mapIdx: 0,
+        round: 2,
+        phase: 'playing',
+        phaseT: 5,
+        roundTime: 40,
+        sudden: false,
+        winner: null,
+        players: [
+          {
+            id: 'p1',
+            x: Number.NaN,
+            y: 950,
+            vx: 0,
+            vy: 0,
+            hp: 80,
+            alive: true,
+            weapon: 'nonexistent_gun',
+            ammo: 99,
+            kills: 1,
+            deaths: 0,
+            score: 1,
+            dmg: 45,
+            facing: 1,
+            aim: 0,
+          },
+          {
+            id: 'p2',
+            x: 1200,
+            y: 820,
+            vx: 0,
+            vy: 0,
+            hp: 100,
+            alive: true,
+            weapon: 'pistol',
+            ammo: 10,
+            kills: 0,
+            deaths: 1,
+            score: 0,
+            dmg: 12,
+            facing: -1,
+            aim: Math.PI,
+          },
+        ],
+      },
+      match.settings,
+      makeRoster(2),
+      'p1',
+      { rng, clock },
+    );
+
+    const rp1 = restored.byId('p1')!;
+    expect(Number.isFinite(rp1.x)).toBe(true);
+    expect(rp1.y).toBe(820); // groundY clamp
+    expect(rp1.weapon).toBeNull(); // invalid weapon stripped
+    expect(rp1.ammo).toBe(0);
+  });
+
+  it('hands control to bot AI when an online player disconnects mid-match', () => {
+    const { match } = makePlayingMatch(0, 77);
+    const p1 = placePlayer(match, 'p1', 350, 820);
+    placePlayer(match, 'p2', 900, 820);
+    p1.bot = false;
+    p1.dc = true;
+    const startX = p1.x;
+
+    for (let i = 0; i < 60; i++) {
+      match.step(FIXED_STEP);
+    }
+
+    expect(Math.abs(p1.x - startX)).toBeGreaterThan(20);
+  });
+});

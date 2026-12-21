@@ -1,17 +1,15 @@
-# Dependencies
+# Bağımlılıklar
 node_modules/
-.bun/
+# Derleme çıktıları
 public/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
+dist/
+.next/
+apps/web/.next/
+apps/web/out/
+# Ortam değişkenleri
+.env
+.env.local
+.env*.local
+# Geçici dosyalar
 *.log
+.DS_Store

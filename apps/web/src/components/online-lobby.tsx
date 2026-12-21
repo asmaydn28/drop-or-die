@@ -1,0 +1,403 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Crown,
+  Play,
+  Plus,
+  LogIn,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import type { TransportStatus } from '@drop-or-die/game-client';
+import { MAPS } from '@drop-or-die/game-core';
+import {
+  COSTUMES,
+  normalizeRoomCode,
+  type BotLevel,
+  type MatchSettings,
+  type RoomStatePayload,
+} from '@drop-or-die/shared';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import type { Locale } from '@/i18n';
+import type { TranslationDict } from '@/i18n/tr';
+
+interface OnlineLobbyProps {
+  t: TranslationDict;
+  locale: Locale;
+  connStatus: TransportStatus;
+  pingMs: number;
+  clientId: string | null;
+  room: RoomStatePayload | null;
+  errorMsg: string | null;
+  initialCode: string;
+  onCreateRoom: () => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onToggleReady: (ready: boolean) => void;
+  onUpdateSettings: (patch: Partial<MatchSettings>) => void;
+  onStartMatch: () => void;
+  onBackMenu: () => void;
+}
+
+export function OnlineLobby({
+  t,
+  locale,
+  connStatus,
+  pingMs,
+  clientId,
+  room,
+  errorMsg,
+  initialCode,
+  onCreateRoom,
+  onJoinRoom,
+  onLeaveRoom,
+  onToggleReady,
+  onUpdateSettings,
+  onStartMatch,
+  onBackMenu,
+}: OnlineLobbyProps) {
+  const [joinCode, setJoinCode] = useState(initialCode);
+  const [copied, setCopied] = useState(false);
+
+  const isHost = Boolean(room && clientId && room.hostId === clientId);
+  const me = room?.players.find((p) => p.id === clientId) ?? null;
+
+  const statusText =
+    connStatus === 'connected'
+      ? `${t.connConnected}${pingMs > 0 ? ` · ${pingMs} ms` : ''}`
+      : connStatus === 'reconnecting'
+        ? t.connReconnecting
+        : connStatus === 'closed'
+          ? t.connClosed
+          : t.connConnecting;
+
+  const statusColor =
+    connStatus === 'connected'
+      ? 'text-[var(--acid)] border-[var(--acid)]/40'
+      : connStatus === 'closed'
+        ? 'text-[var(--flame)] border-[var(--flame)]/40'
+        : 'text-[var(--amber)] border-[var(--amber)]/40';
+
+  const handleCopy = async () => {
+    if (!room) return;
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
+  return (
+    <main className="min-h-dvh bg-[#080b11] text-[var(--foreground)] px-4 py-5 md:py-10">
+      <div className="mx-auto max-w-3xl space-y-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[44px] min-w-[44px]"
+              onClick={() => {
+                if (room) onLeaveRoom();
+                onBackMenu();
+              }}
+              title={t.backHome}
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-wider text-[var(--cyan)] sm:text-3xl">
+                {t.onlineTitle}
+              </h1>
+              <p className="text-xs text-[var(--muted-foreground)]">{t.brand}</p>
+            </div>
+          </div>
+
+          <div
+            className={`flex items-center gap-1.5 rounded-lg border bg-[#0d131d] px-3 py-1.5 font-display text-xs font-bold ${statusColor}`}
+          >
+            {connStatus === 'connected' ? (
+              <Wifi className="h-3.5 w-3.5" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" />
+            )}
+            <span>{statusText}</span>
+          </div>
+        </header>
+
+        {errorMsg && (
+          <div className="rounded-lg border border-[var(--flame)]/60 bg-[var(--flame)]/15 px-4 py-2.5 text-sm text-white">
+            {errorMsg}
+          </div>
+        )}
+
+        {!room ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Card className="p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-1.5">
+                <h2 className="font-display text-lg font-bold text-[var(--amber)]">
+                  {t.createRoom}
+                </h2>
+                <p className="text-xs text-[var(--muted-foreground)]">{t.subtitle}</p>
+              </div>
+              <Button
+                size="lg"
+                className="w-full min-h-[48px]"
+                disabled={connStatus !== 'connected'}
+                onClick={onCreateRoom}
+              >
+                <Plus className="h-4 w-4" />
+                {t.createRoom}
+              </Button>
+            </Card>
+
+            <Card className="p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <label className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.roomCodeLabel}
+                </label>
+                <input
+                  value={joinCode}
+                  maxLength={6}
+                  placeholder={t.roomCodePlaceholder}
+                  onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
+                  className="w-full min-h-[48px] rounded-lg border border-white/15 bg-[#080b11] px-3 text-center font-display text-xl font-bold tracking-[0.25em] text-white uppercase outline-none focus:border-[var(--cyan)]"
+                />
+              </div>
+              <Button
+                variant="cyan"
+                size="lg"
+                className="w-full min-h-[48px]"
+                disabled={connStatus !== 'connected' || joinCode.length < 4}
+                onClick={() => onJoinRoom(joinCode)}
+              >
+                <LogIn className="h-4 w-4" />
+                {t.joinRoom}
+              </Button>
+            </Card>
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {/* Left: Room code + Players */}
+            <Card className="p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/40 bg-[#080b11] px-4 py-3">
+                <div>
+                  <div className="text-[10px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                    {t.roomCodeLabel}
+                  </div>
+                  <div className="font-display text-3xl font-bold tracking-[0.22em] text-[var(--amber)]">
+                    {room.code}
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => void handleCopy()}
+                >
+                  {copied ? <Check className="h-4 w-4 text-[var(--acid)]" /> : <Copy className="h-4 w-4" />}
+                  {copied ? t.copied : t.copyCode}
+                </Button>
+              </div>
+
+              <div className="space-y-2">
+                {room.players.map((p) => {
+                  const cost = COSTUMES.find((c) => c.id === p.costume) ?? COSTUMES[0]!;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#080b11] px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-sm"
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <span className="truncate text-sm font-semibold text-white">{p.name}</span>
+                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
+                          {locale === 'en' ? cost.nEn : cost.n}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {p.host ? (
+                          <span className="flex items-center gap-1 rounded bg-[var(--amber)]/15 px-2 py-0.5 font-display text-[10px] font-bold text-[var(--amber)]">
+                            <Crown className="h-3 w-3" />
+                            {t.hostBadge}
+                          </span>
+                        ) : (
+                          <span
+                            className={`rounded px-2 py-0.5 font-display text-[10px] font-bold ${
+                              p.ready
+                                ? 'bg-[var(--acid)]/15 text-[var(--acid)]'
+                                : 'bg-white/5 text-[var(--muted-foreground)]'
+                            }`}
+                          >
+                            {p.ready ? t.readyBtn : t.notReadyBtn}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex gap-2">
+                {isHost ? (
+                  <Button size="lg" className="flex-1 min-h-[48px]" onClick={onStartMatch}>
+                    <Play className="h-4 w-4" />
+                    {t.startOnlineMatch}
+                  </Button>
+                ) : (
+                  <Button
+                    variant={me?.ready ? 'secondary' : 'cyan'}
+                    size="lg"
+                    className="flex-1 min-h-[48px]"
+                    onClick={() => onToggleReady(!me?.ready)}
+                  >
+                    {me?.ready ? t.notReadyBtn : t.readyBtn}
+                  </Button>
+                )}
+                <Button variant="secondary" size="lg" className="min-h-[48px]" onClick={onLeaveRoom}>
+                  {t.leaveRoom}
+                </Button>
+              </div>
+
+              {!isHost && (
+                <p className="text-center text-xs text-[var(--muted-foreground)]">{t.waitingHost}</p>
+              )}
+            </Card>
+
+            {/* Right: Settings (host editable, guest read-only) */}
+            <Card className="p-5 space-y-4">
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.modeLabel}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['ffa', 'gungame'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ mode: m })}
+                      className={`min-h-[44px] rounded-lg border px-2 py-2 text-xs font-bold tracking-wide transition-colors ${
+                        (room.settings.mode ?? 'ffa') === m
+                          ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
+                      } ${isHost ? 'cursor-pointer hover:border-white/30' : 'opacity-75 cursor-default'}`}
+                    >
+                      {m === 'gungame' ? t.modeGunGame : t.modeFfa}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.map}
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {MAPS.map((m, idx) => (
+                    <button
+                      key={m.name}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ map: idx })}
+                      className={`min-h-[44px] rounded-lg border px-2 py-2 text-xs font-bold tracking-wide transition-colors ${
+                        room.settings.map === idx
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
+                      } ${isHost ? 'cursor-pointer hover:border-white/30' : 'opacity-75 cursor-default'}`}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                    {t.bots}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!isHost}
+                      className="min-h-[44px] min-w-[44px]"
+                      onClick={() =>
+                        onUpdateSettings({ botCount: Math.max(0, room.settings.botCount - 1) })
+                      }
+                    >
+                      −
+                    </Button>
+                    <span className="flex-1 text-center font-display text-lg font-bold">
+                      {room.settings.botCount}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!isHost}
+                      className="min-h-[44px] min-w-[44px]"
+                      onClick={() =>
+                        onUpdateSettings({ botCount: Math.min(5, room.settings.botCount + 1) })
+                      }
+                    >
+                      +
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                    {t.difficulty}
+                  </div>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.botLevel}
+                    onChange={(e) => onUpdateSettings({ botLevel: e.target.value as BotLevel })}
+                    className="w-full min-h-[44px] rounded-lg border border-white/15 bg-[#080b11] px-2 text-sm text-white outline-none focus:border-[var(--cyan)] disabled:opacity-75"
+                  >
+                    <option value="easy">{t.easy}</option>
+                    <option value="normal">{t.normal}</option>
+                    <option value="hard">{t.hard}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.targetWins}
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[1, 2, 3, 4, 5].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ wins: w })}
+                      className={`min-h-[44px] rounded-lg border font-display text-sm font-bold ${
+                        room.settings.wins === w
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
+                      } ${isHost ? 'cursor-pointer' : 'opacity-75 cursor-default'}`}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

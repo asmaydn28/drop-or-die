@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "baseUrl": ".",
+    "paths": {
+      "@drop-or-die/shared": ["../shared/src/index.ts"],
+      "@drop-or-die/game-core": ["../game-core/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

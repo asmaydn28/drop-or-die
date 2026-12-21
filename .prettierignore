@@ -1,0 +1,11 @@
+node_modules
+.next
+apps/web/.next
+dist
+public
+js
+css
+server.js
+index.html
+package-lock.json
+bun.lock
