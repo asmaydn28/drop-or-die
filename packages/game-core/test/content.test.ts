@@ -35,18 +35,18 @@ describe('arena content: weapons and KULE map', () => {
     expect(WKEYS).not.toContain('axe');
     expect(DROP_WEIGHTS).not.toContain('axe');
     expect(DROP_WEIGHTS).not.toContain('grenade');
-    expect(WEAPONS.pistol).toMatchObject({ dmg: 22, rof: 0.44, ammo: 12, spd: 980, pel: 1 });
-    expect(WEAPONS.uzi).toMatchObject({ dmg: 8, rof: 0.095, ammo: 32, spd: 960, pel: 1 });
-    expect(WEAPONS.shotgun).toMatchObject({ dmg: 10, rof: 0.86, ammo: 6, spd: 880, pel: 7 });
-    expect(WEAPONS.rifle).toMatchObject({ dmg: 20, rof: 0.145, ammo: 30, spd: 1200, pel: 1 });
+    expect(WEAPONS.pistol).toMatchObject({ dmg: 14, rof: 0.44, ammo: 12, spd: 980, pel: 1 });
+    expect(WEAPONS.uzi).toMatchObject({ dmg: 5, rof: 0.095, ammo: 32, spd: 960, pel: 1 });
+    expect(WEAPONS.shotgun).toMatchObject({ dmg: 6, rof: 0.86, ammo: 6, spd: 880, pel: 7 });
+    expect(WEAPONS.rifle).toMatchObject({ dmg: 12, rof: 0.145, ammo: 30, spd: 1200, pel: 1 });
     expect(WEAPONS.rocket).toMatchObject({
-      dmg: 62,
+      dmg: 38,
       rof: 1.5,
       ammo: 3,
       spd: 660,
       rocket: true,
     });
-    expect(WEAPONS.sniper).toMatchObject({ dmg: 78, rof: 1.38, ammo: 5, spd: 1520, snd: 'sniper' });
+    expect(WEAPONS.sniper).toMatchObject({ dmg: 48, rof: 1.38, ammo: 5, spd: 1520, snd: 'sniper' });
   });
 
   it('includes a valid KULE tower map', () => {

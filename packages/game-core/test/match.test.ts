@@ -459,3 +459,142 @@ describe('Determinism & snapshot/view roundtrip', () => {
     expect(Math.abs(p1.x - startX)).toBeGreaterThan(20);
   });
 });
+
+describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
+  it('auto-discards empty weapon from hand and vanishes without dropping a pickup', () => {
+    const { match } = makePlayingMatch(0, 31);
+    const p1 = placePlayer(match, 'p1', 300, 820);
+    placePlayer(match, 'p2', 1400, 820);
+    p1.weapon = 'pistol';
+    p1.ammo = 1;
+    p1.aim = 0;
+
+    match.pickups = [];
+    match.events = [];
+    match.shoot(p1);
+
+    expect(p1.weapon).toBeNull();
+    expect(p1.ammo).toBe(0);
+    expect(match.pickups).toHaveLength(0);
+    expect(match.events.some((ev) => ev.t === 'empty')).toBe(true);
+    expect(match.events.some((ev) => ev.t === 'shot')).toBe(true);
+  });
+
+  it('explodes rocket reliably on airborne jumping target contact', () => {
+    const { match } = makePlayingMatch(0, 32, { barrels: false });
+    const shooter = placePlayer(match, 'p1', 300, 820);
+    const target = placePlayer(match, 'p2', 520, 740);
+    target.onGround = false;
+    target.vy = -300;
+    shooter.weapon = 'rocket';
+    shooter.ammo = 2;
+    shooter.aim = Math.atan2(target.y - 28 - (shooter.y - 28), target.x - shooter.x);
+
+    match.events = [];
+    match.shoot(shooter);
+    expect(match.bullets).toHaveLength(1);
+    expect(match.bullets[0]?.type).toBe('rocket');
+
+    let exploded = false;
+    for (let i = 0; i < 30; i++) {
+      match.physics(target, FIXED_STEP);
+      match.stepBullets(FIXED_STEP);
+      if (match.events.some((ev) => ev.t === 'boom')) {
+        exploded = true;
+        break;
+      }
+    }
+
+    expect(exploded).toBe(true);
+    expect(target.hp).toBeLessThan(100);
+  });
+
+  it('blocks friendly fire in team mode and awards round win to the entire winning team', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(42);
+    const roster: RosterEntry[] = [
+      { id: 'b1', name: 'Mavi1', color: '#ffb020', ci: 0, bot: false, team: 0 },
+      { id: 'b2', name: 'Mavi2', color: '#22e0ff', ci: 1, bot: false, team: 0 },
+      { id: 'r1', name: 'Kirmizi1', color: '#ff2e88', ci: 2, bot: false, team: 1 },
+      { id: 'r2', name: 'Kirmizi2', color: '#9dff3c', ci: 3, bot: false, team: 1 },
+    ];
+    const match = new Match(0, safeSettings({ map: 0, barrels: false, teamMode: true, wins: 2 }), roster, {
+      rng,
+      clock,
+    });
+    match.phase = 'playing';
+
+    const b1 = placePlayer(match, 'b1', 300, 820);
+    const b2 = placePlayer(match, 'b2', 360, 820);
+    const r1 = placePlayer(match, 'r1', 420, 820);
+    const r2 = placePlayer(match, 'r2', 1200, 820);
+
+    // Friendly bullet passes straight through teammate b2 and hits enemy r1
+    b1.weapon = 'rifle';
+    b1.ammo = 10;
+    match.bullets.push({
+      x: b1.x + 20,
+      y: b1.y - 28,
+      vx: 1200,
+      vy: 0,
+      dmg: WEAPONS.rifle.dmg,
+      own: b1.id,
+      life: 1,
+      type: 'bullet',
+      c: '#ffb020',
+      ci: 0,
+    });
+    for (let i = 0; i < 15; i++) {
+      match.stepBullets(FIXED_STEP);
+    }
+    expect(b2.hp).toBe(100);
+    expect(r1.hp).toBe(100 - WEAPONS.rifle.dmg);
+
+    // Friendly punch does not hurt teammate b2
+    b1.x = 330;
+    b1.facing = 1;
+    b2.x = 360;
+    match.punch(b1);
+    expect(b2.hp).toBe(100);
+
+    // Friendly explosion does not hurt teammate b2
+    match.explode(b1.x + 30, b1.y - 20, 120, 40, b1);
+    expect(b2.hp).toBe(100);
+    expect(r1.hp).toBeLessThan(100 - WEAPONS.rifle.dmg);
+
+    // Friendly rocket passes through b2
+    b2.x = 360;
+    r1.x = 460;
+    const r1HpBeforeRocket = r1.hp;
+    match.bullets.push({
+      x: b1.x + 15,
+      y: b1.y - 28,
+      vx: 700,
+      vy: 0,
+      dmg: WEAPONS.rocket.dmg,
+      own: b1.id,
+      life: 1,
+      type: 'rocket',
+      c: '#ff5a3c',
+      ci: 0,
+    });
+    for (let i = 0; i < 20; i++) {
+      match.stepBullets(FIXED_STEP);
+    }
+    expect(b2.hp).toBe(100);
+    expect(r1.hp).toBeLessThan(r1HpBeforeRocket);
+
+    // Eliminating enemy team awards round win to team:0 and +1 score to BOTH Blue players
+    match.kill(r1, b1, 'gun');
+    match.kill(r2, b2, 'gun');
+    match.step(FIXED_STEP);
+
+    expect(match.phase).toBe('roundend');
+    expect(match.winner).toBe('team:0');
+    expect(b1.score).toBe(1);
+    expect(b2.score).toBe(1);
+    expect(r1.score).toBe(0);
+    expect(r2.score).toBe(0);
+  });
+});
+

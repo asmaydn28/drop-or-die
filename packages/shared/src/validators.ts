@@ -31,6 +31,7 @@ export const BotLevelSchema = z.enum(['easy', 'normal', 'hard']);
 export const SpawnRateSchema = z.enum(['slow', 'normal', 'fast']);
 export const FxLevelSchema = z.enum(['low', 'high']);
 export const AimModeSchema = z.enum(['mouse', 'stick', 'auto']);
+export const TeamIdSchema = z.union([z.literal(0), z.literal(1)]);
 
 export const MatchSettingsSchema = z.object({
   wins: z.number().int().min(1).max(10),
@@ -43,6 +44,7 @@ export const MatchSettingsSchema = z.object({
   shake: z.boolean(),
   fx: FxLevelSchema,
   map: z.number().int().min(0).max(3),
+  teamMode: z.boolean().optional(),
 });
 
 export const RosterEntrySchema = z.object({
@@ -53,6 +55,7 @@ export const RosterEntrySchema = z.object({
   bot: z.boolean(),
   host: z.boolean().optional(),
   ready: z.boolean().optional(),
+  team: TeamIdSchema.optional(),
 });
 
 export const InputStateSchema = z.object({
@@ -105,6 +108,7 @@ export function safeSettings(input: unknown): MatchSettings {
     shake: s.shake !== false,
     fx: s.fx === 'low' ? 'low' : 'high',
     map: clampNum(Math.round(toFinite(s.map)), 0, 3),
+    ...(s.teamMode !== undefined ? { teamMode: Boolean(s.teamMode) } : {}),
   };
 
   return MatchSettingsSchema.parse(normalized);
@@ -126,6 +130,7 @@ export function safeRoster(input: unknown): RosterEntry[] {
       bot: Boolean(x.bot),
       host: Boolean(x.host),
       ready: Boolean(x.ready),
+      ...(x.team === 0 || x.team === 1 ? { team: x.team } : {}),
     };
     const parsed = RosterEntrySchema.safeParse(entry);
     if (parsed.success) out.push(parsed.data);

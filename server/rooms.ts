@@ -23,6 +23,7 @@ import {
   type RoomStatePayload,
   type RosterEntry,
   type ServerMessage,
+  type TeamId,
 } from '../packages/shared/src/index';
 
 export interface ClientConnection extends RateLimitedEntity {
@@ -41,6 +42,7 @@ interface RoomMember {
   id: string;
   name: string;
   colorIndex: number;
+  team: TeamId;
   ready: boolean;
   connected: boolean;
   disconnectedAt: number;
@@ -59,6 +61,7 @@ interface Room {
   match: Match | null;
   roster: RosterEntry[];
   prevSnapshot: MatchSnapshot | null;
+  pendingEvents: NetEventPayload[];
   snapSeq: number;
   baseSnapSeq: number;
   snapAcc: number;
@@ -79,6 +82,21 @@ interface QueueBucket {
 
 const MAX_ROOMS = 200;
 const SNAPSHOT_INTERVAL_SEC = 1 / 20; // 20 Hz delta snapshots
+const URGENT_FLUSH_MIN_SEC = 1 / 60; // Flush combat/audio events immediately (16ms guard)
+const MAX_PENDING_EVENTS = 64;
+const URGENT_EVENT_TYPES = new Set([
+  'shot',
+  'boom',
+  'kill',
+  'round',
+  'roundwin',
+  'matchend',
+  'punch',
+  'heal',
+  'pick',
+  'disarm',
+  'empty',
+]);
 const FULL_SNAPSHOT_EVERY = 15;
 const RECONNECT_GRACE_MS = 45_000;
 const QUICK_MATCH_MIN_PLAYERS = 2;
@@ -225,6 +243,11 @@ export class RoomManager {
         this.handleReady(client, msg.ready);
         return;
       }
+      case 'room:team': {
+        if (!allow(client, 'room', 20, 5000, now)) return;
+        this.handleTeam(client, msg.team);
+        return;
+      }
       case 'room:settings': {
         if (!allow(client, 'room', 20, 5000, now)) return;
         this.handleSettings(client, msg.settings);
@@ -334,7 +357,6 @@ export class RoomManager {
 
       room.simAcc += clampedDt;
       let steps = 0;
-      const events: NetEventPayload[] = [];
 
       while (room.simAcc >= FIXED_STEP && steps < 4) {
         for (const member of room.members.values()) {
@@ -350,7 +372,7 @@ export class RoomManager {
         }
         room.match.step(FIXED_STEP);
         for (const ev of room.match.events) {
-          events.push({ ...ev } as NetEventPayload);
+          room.pendingEvents.push({ ...ev } as NetEventPayload);
         }
         room.match.events.length = 0;
         room.simAcc -= FIXED_STEP;
@@ -358,9 +380,32 @@ export class RoomManager {
       }
       if (steps >= 4) room.simAcc = 0;
 
+      if (room.pendingEvents.length > MAX_PENDING_EVENTS) {
+        // Keep critical audio/combat events and trim oldest low-priority dust/spark events
+        const kept: NetEventPayload[] = [];
+        for (let i = room.pendingEvents.length - 1; i >= 0 && kept.length < MAX_PENDING_EVENTS; i--) {
+          const ev = room.pendingEvents[i]!;
+          if (URGENT_EVENT_TYPES.has(ev.t) || kept.length < MAX_PENDING_EVENTS - 16) {
+            kept.push(ev);
+          }
+        }
+        kept.reverse();
+        room.pendingEvents = kept;
+      }
+
       room.snapAcc += clampedDt;
-      if (room.snapAcc >= SNAPSHOT_INTERVAL_SEC || events.some((e) => e.t === 'round' || e.t === 'matchend' || e.t === 'kill')) {
+      const hasUrgent = room.pendingEvents.some((e) => URGENT_EVENT_TYPES.has(e.t));
+      const hasRoundEnd = room.pendingEvents.some(
+        (e) => e.t === 'round' || e.t === 'roundwin' || e.t === 'matchend' || e.t === 'kill',
+      );
+      if (
+        room.snapAcc >= SNAPSHOT_INTERVAL_SEC ||
+        hasRoundEnd ||
+        (hasUrgent && room.snapAcc >= URGENT_FLUSH_MIN_SEC)
+      ) {
         room.snapAcc = 0;
+        const events = room.pendingEvents;
+        room.pendingEvents = [];
         this.broadcastSnapshot(room, events, false);
       }
     }
@@ -406,13 +451,14 @@ export class RoomManager {
       match: null,
       roster: [],
       prevSnapshot: null,
+      pendingEvents: [],
       snapSeq: 0,
       baseSnapSeq: 0,
       snapAcc: 0,
       simAcc: 0,
     };
 
-    room.members.set(client.id, this.createMember(client.id, msg.profile, true));
+    room.members.set(client.id, this.createMember(client.id, msg.profile, true, msg.profile.team ?? 0));
     this.rooms.set(code, room);
     client.roomCode = code;
     this.broadcastRoomState(room);
@@ -439,7 +485,14 @@ export class RoomManager {
 
     this.removeFromQueue(client.id, true);
     this.leaveRoom(client, true);
-    room.members.set(client.id, this.createMember(client.id, profile, false));
+    let blueCount = 0;
+    let redCount = 0;
+    for (const m of room.members.values()) {
+      if (m.team === 0) blueCount += 1;
+      else redCount += 1;
+    }
+    const defaultTeam: TeamId = blueCount <= redCount ? 0 : 1;
+    room.members.set(client.id, this.createMember(client.id, profile, false, profile.team ?? defaultTeam));
     client.roomCode = room.code;
     this.broadcastRoomState(room);
   }
@@ -663,16 +716,18 @@ export class RoomManager {
       match: null,
       roster: [],
       prevSnapshot: null,
+      pendingEvents: [],
       snapSeq: 0,
       baseSnapSeq: 0,
       snapAcc: 0,
       simAcc: 0,
     };
 
-    for (const member of assigned) {
-      room.members.set(member.client.id, this.createMember(member.client.id, member.profile, true));
+    assigned.forEach((member, idx) => {
+      const team: TeamId = idx % 2 === 0 ? 0 : 1;
+      room.members.set(member.client.id, this.createMember(member.client.id, member.profile, true, team));
       member.client.roomCode = code;
-    }
+    });
     this.rooms.set(code, room);
 
     for (const member of assigned) {
@@ -821,6 +876,16 @@ export class RoomManager {
     this.broadcastRoomState(room);
   }
 
+  private handleTeam(client: ClientConnection, team: TeamId): void {
+    if (!client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    if (!room || room.status !== 'lobby') return;
+    const m = room.members.get(client.id);
+    if (!m) return;
+    m.team = team;
+    this.broadcastRoomState(room);
+  }
+
   private handleSettings(
     client: ClientConnection,
     patch: Partial<MatchSettings>,
@@ -864,6 +929,7 @@ export class RoomManager {
     });
     room.status = 'playing';
     room.prevSnapshot = null;
+    room.pendingEvents = [];
     room.snapSeq = 0;
     room.baseSnapSeq = 0;
     room.snapAcc = 0;
@@ -903,12 +969,14 @@ export class RoomManager {
     id: string,
     profile: { name: string; colorIndex: number },
     ready: boolean,
+    team: TeamId = 0,
   ): RoomMember {
     const ci = Math.max(0, Math.min(PCOLORS.length - 1, Math.trunc(profile.colorIndex)));
     return {
       id,
       name: safeName(profile.name),
       colorIndex: ci,
+      team,
       ready,
       connected: true,
       disconnectedAt: 0,
@@ -920,8 +988,13 @@ export class RoomManager {
 
   private buildRoster(room: Room): RosterEntry[] {
     const roster: RosterEntry[] = [];
+    const teamMode = Boolean(room.settings.teamMode);
+    let blueCount = 0;
+    let redCount = 0;
     for (const m of room.members.values()) {
       const col = PCOLORS[m.colorIndex] ?? PCOLORS[0]!;
+      if (m.team === 0) blueCount += 1;
+      else redCount += 1;
       roster.push({
         id: m.id,
         name: m.name,
@@ -930,6 +1003,7 @@ export class RoomManager {
         bot: false,
         host: m.id === room.hostId,
         ready: m.ready,
+        ...(teamMode ? { team: m.team } : {}),
       });
     }
 
@@ -938,6 +1012,17 @@ export class RoomManager {
     for (let i = 0; i < botTotal; i++) {
       const ci = (i + roster.length) % PCOLORS.length;
       const col = PCOLORS[ci] ?? PCOLORS[0]!;
+      let team: TeamId | undefined;
+      if (teamMode) {
+        // Assign bots to whichever team currently has fewer members (e.g. 2 humans on Blue + 2 bots -> 2v2!)
+        if (blueCount <= redCount) {
+          team = 0;
+          blueCount += 1;
+        } else {
+          team = 1;
+          redCount += 1;
+        }
+      }
       roster.push({
         id: `bot_${i}`,
         name: BOTNAMES[i % BOTNAMES.length] ?? `Bot${i + 1}`,
@@ -946,6 +1031,7 @@ export class RoomManager {
         bot: true,
         host: false,
         ready: true,
+        ...(team !== undefined ? { team } : {}),
       });
     }
     return roster;
@@ -1014,6 +1100,7 @@ export class RoomManager {
         bot: false,
         host: m.id === room.hostId,
         ready: m.ready,
+        team: m.team,
       });
     }
     return {

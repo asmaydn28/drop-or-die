@@ -65,19 +65,21 @@ export function TouchControls({
   const knobSize = Math.round(stickRadius * 0.76);
   const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
 
-  // Ekran boyutuna göre sağ analoğun merkezine eş uzaklıkta yay üzerinde hizalanmış eşit yuvarlak butonlar
-  const sizeScale = settings.controlSize === 'sm' ? 0.9 : settings.controlSize === 'lg' ? 1.08 : 1;
-  const guideSize = Math.round(clampVal(baseSize * 0.74, 72, 112));
-  const btnSize = Math.round(clampVal(safeH * 0.152 * sizeScale, 52, 68));
-  const btnGap = Math.round(clampVal(btnSize * 0.3, 15, 22));
-  const edgeOffsetPx = Math.round(clampVal(safeW * 0.02, 10, 22));
-  const stickBottomPx = Math.round(clampVal(safeH * 0.028, 10, 20));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.16, 6, 12));
+  // Ekran boyutuna göre sağ analoğun merkezine eş uzaklıkta yay üzerinde hizalanmış daha büyük ve asla çakışmayan tuşlar
+  const sizeScale = settings.controlSize === 'sm' ? 0.92 : settings.controlSize === 'lg' ? 1.08 : 1;
+  const guideSize = Math.round(clampVal(baseSize * 0.68, 66, 98));
+  const btnSize = Math.round(clampVal(safeH * 0.185 * sizeScale, 64, 82));
+  const btnGap = Math.round(clampVal(btnSize * 0.18, 11, 16));
+  const edgeOffsetPx = Math.round(clampVal(safeW * 0.018, 10, 20));
+  const stickBottomPx = Math.round(clampVal(safeH * 0.025, 9, 18));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.12, 6, 10));
 
-  // Sağ analog rehber halkasının merkezi ve eş merkezli yay yarıçapı
+  // Sağ analog rehber halkasının merkezi ve çakışma garantili yay yarıçapı (45° aralıkta kiriş >= btnSize + boşluk)
   const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
   const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const orbitRadius = guideSize / 2 + btnSize / 2 + btnGap;
+  const minArcChordGap = Math.round(clampVal(btnSize * 0.14, 9, 14));
+  const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
+  const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
   const diag = orbitRadius * Math.SQRT1_2; // 45°
 
   // Çeyrek daire yay konumları (90° AL, 45° YUVARLAN, 0° ZIPLA — sol el modunda otomatik aynalanır)
@@ -388,8 +390,8 @@ export function TouchControls({
 
   const leftIsMove = !settings.leftHanded;
   const pickHighlighted = Boolean(nearPickupLabel);
-  const labelFontPx = Math.round(clampVal(btnSize * 0.175, 9, 11));
-  const rollFontPx = Math.round(clampVal(btnSize * 0.15, 8, 10));
+  const labelFontPx = Math.round(clampVal(btnSize * 0.185, 11, 14));
+  const rollFontPx = Math.round(clampVal(btnSize * 0.15, 9, 12));
 
   const placeArcButton = (
     sidePx: number,

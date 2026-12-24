@@ -72,3 +72,29 @@ export const DEFAULT_PLAYER_NAME = 'Oyuncu';
 export const ALLOWED_ROUND_TIMES = [0, 60, 90, 120] as const;
 export const ALLOWED_WINS = [1, 3, 5, 10] as const;
 export type TargetWinsOption = (typeof ALLOWED_WINS)[number];
+
+export type TeamId = 0 | 1;
+
+export interface TeamInfo {
+  readonly id: TeamId;
+  readonly key: 'blue' | 'red';
+  readonly name: string;
+  readonly short: string;
+  readonly color: string;
+}
+
+export const TEAMS: readonly [TeamInfo, TeamInfo] = [
+  { id: 0, key: 'blue', name: 'MAVİ', short: 'M', color: '#38bdf8' },
+  { id: 1, key: 'red', name: 'KIRMIZI', short: 'K', color: '#fb7185' },
+] as const;
+
+export function getTeamWinnerKey(team: TeamId): string {
+  return `team:${team}`;
+}
+
+export function parseTeamWinnerKey(winner: string | null | undefined): TeamId | null {
+  if (winner === 'team:0') return 0;
+  if (winner === 'team:1') return 1;
+  return null;
+}
+

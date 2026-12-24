@@ -2,7 +2,9 @@ import { z } from 'zod';
 import {
   InputStateSchema,
   MatchSettingsSchema,
+  TeamIdSchema,
 } from './validators';
+import type { TeamId } from './constants';
 import type {
   InputState,
   MatchPhase,
@@ -35,6 +37,7 @@ export type RoomErrorCode =
 export interface PlayerProfilePayload {
   name: string;
   colorIndex: number;
+  team?: TeamId;
 }
 
 export interface RoomStatePayload {
@@ -83,6 +86,7 @@ export interface NetSnapshotMessage {
 export const PlayerProfileSchema = z.object({
   name: z.string().min(1).max(24),
   colorIndex: z.number().int().min(0).max(5),
+  team: TeamIdSchema.optional(),
 });
 
 export const RoomCodeSchema = z
@@ -109,6 +113,7 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('room:leave') }),
   z.object({ t: z.literal('room:ready'), ready: z.boolean() }),
+  z.object({ t: z.literal('room:team'), team: TeamIdSchema }),
   z.object({ t: z.literal('room:settings'), settings: MatchSettingsSchema.partial() }),
   z.object({ t: z.literal('room:start') }),
   z.object({ t: z.literal('room:rematch') }),

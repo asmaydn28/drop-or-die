@@ -1,3 +1,5 @@
+import type { TeamId } from './constants';
+
 export type BotLevel = 'easy' | 'normal' | 'hard';
 export type SpawnRate = 'slow' | 'normal' | 'fast';
 export type FxLevel = 'low' | 'high';
@@ -16,6 +18,7 @@ export interface MatchSettings {
   shake: boolean;
   fx: FxLevel;
   map: number;
+  teamMode?: boolean;
 }
 
 export interface RosterEntry {
@@ -26,6 +29,7 @@ export interface RosterEntry {
   bot: boolean;
   host?: boolean;
   ready?: boolean;
+  team?: TeamId;
 }
 
 export interface InputState {

@@ -316,4 +316,90 @@ describe('authoritative RoomManager', () => {
       countdownSec: null,
     });
   });
+
+  it('supports room:team switching and assigns bots to balance 2 humans vs 2 bots', () => {
+    const nowMs = 60_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.15 });
+    const host = createTestClient(mgr);
+    const friend = createTestClient(mgr);
+
+    mgr.handleMessage(host.conn, {
+      t: 'room:create',
+      profile: { name: 'Host', colorIndex: 0, team: 0 },
+      settings: { teamMode: true, botCount: 2, wins: 3 },
+    });
+
+    const created = host.inbox.find((m) => m.t === 'room:state');
+    const code = created?.t === 'room:state' ? created.room.code : '';
+    expect(code).toHaveLength(5);
+
+    mgr.handleMessage(friend.conn, {
+      t: 'room:join',
+      code,
+      profile: { name: 'Arkadas', colorIndex: 1, team: 1 },
+    });
+
+    // Switch friend to Blue (team 0) so both humans are on Blue
+    mgr.handleMessage(friend.conn, { t: 'room:team', team: 0 });
+    const latestState = host.inbox.filter((m) => m.t === 'room:state').pop();
+    expect(latestState?.t === 'room:state').toBe(true);
+    if (latestState?.t === 'room:state') {
+      expect(latestState.room.players.every((p) => p.team === 0)).toBe(true);
+    }
+
+    mgr.handleMessage(host.conn, { t: 'room:start' });
+    const startMsg = host.inbox.find((m) => m.t === 'match:start');
+    expect(startMsg?.t).toBe('match:start');
+    if (startMsg?.t === 'match:start') {
+      expect(startMsg.settings.teamMode).toBe(true);
+      expect(startMsg.roster).toHaveLength(4);
+      const blues = startMsg.roster.filter((r) => r.team === 0);
+      const reds = startMsg.roster.filter((r) => r.team === 1);
+      expect(blues).toHaveLength(2);
+      expect(reds).toHaveLength(2);
+      expect(blues.every((r) => !r.bot)).toBe(true);
+      expect(reds.every((r) => r.bot)).toBe(true);
+    }
+  });
+
+  it('retains and urgently delivers shot events emitted across 60 Hz ticks', () => {
+    let nowMs = 70_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.35 });
+    const host = createTestClient(mgr);
+
+    mgr.handleMessage(host.conn, {
+      t: 'room:create',
+      profile: { name: 'SesTest', colorIndex: 0 },
+      settings: { map: 0, botCount: 5, botLevel: 'hard', wins: 3 },
+    });
+    mgr.handleMessage(host.conn, { t: 'room:start' });
+
+    const shotEvents: Array<{ t: string; w?: string }> = [];
+    let urgentSnapCount = 0;
+    let lastSnapMs = 70_000;
+    // Advance past countdown and simulate up to 20s of 60 Hz ticks (exits early once shots arrive)
+    for (let i = 0; i < 60 * 20; i++) {
+      nowMs += 17;
+      mgr.tick(1 / 60);
+      while (host.inbox.length > 0) {
+        const msg = host.inbox.shift()!;
+        if (msg.t === 'snapshot') {
+          const dtMs = msg.ts - lastSnapMs;
+          lastSnapMs = msg.ts;
+          if (msg.ev) {
+            const hasShot = msg.ev.some((ev) => ev.t === 'shot');
+            if (hasShot && dtMs <= 35) urgentSnapCount += 1;
+            for (const ev of msg.ev) {
+              if (ev.t === 'shot') shotEvents.push(ev);
+            }
+          }
+        }
+      }
+      if (shotEvents.length >= 3) break;
+    }
+
+    expect(shotEvents.length).toBeGreaterThanOrEqual(3);
+    expect(urgentSnapCount).toBeGreaterThanOrEqual(1);
+  });
 });
+

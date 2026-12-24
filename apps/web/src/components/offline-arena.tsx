@@ -30,10 +30,11 @@ import {
   type TransportStatus,
 } from '@drop-or-die/game-client';
 import type { OnlineSessionConfig } from '@drop-or-die/game-client/phaser';
-import { MAPS, WEAPONS, WKEYS, type WeaponKey } from '@drop-or-die/game-core';
+import { MAPS, WEAPONS } from '@drop-or-die/game-core';
 import {
   ALLOWED_WINS,
   PCOLORS,
+  TEAMS,
   normalizeRoomCode,
   safeSettings,
   type BotLevel,
@@ -41,6 +42,7 @@ import {
   type RoomStatePayload,
   type ServerMessage,
   type TargetWinsOption,
+  type TeamId,
 } from '@drop-or-die/shared';
 import { ArenaThumbnail, FighterPreview, WeaponSilhouette } from '@/components/arena-preview';
 import { OnlineLobby } from '@/components/online-lobby';
@@ -76,6 +78,9 @@ export function OfflineArena() {
     mapIdx,
     botCount,
     botLevel,
+    teamMode,
+    playerTeam,
+    allyBotCount,
     targetWins,
     colorIndex,
     nick,
@@ -87,6 +92,9 @@ export function OfflineArena() {
     setMapIdx,
     setBotCount,
     setBotLevel,
+    setTeamMode,
+    setPlayerTeam,
+    setAllyBotCount,
     setTargetWins,
     setColorIndex,
     setNick,
@@ -101,7 +109,6 @@ export function OfflineArena() {
   const [showPerf, setShowPerf] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [stats, setStats] = useState<LocalStats>(EMPTY_STATS);
-  const [previewWeapon, setPreviewWeapon] = useState<WeaponKey>('rifle');
 
   // Online multiplayer state (low-frequency UI state only; 60 Hz sim runs outside React)
   const [connStatus, setConnStatus] = useState<TransportStatus>('idle');
@@ -140,13 +147,14 @@ export function OfflineArena() {
         maxPlayers: 6,
         botCount,
         botLevel,
+        teamMode,
         rate: 'normal',
         barrels: true,
         shake: true,
         fx: fxQuality === 'low' ? 'low' : 'high',
         map: mapIdx,
       }),
-    [botCount, botLevel, fxQuality, mapIdx, targetWins],
+    [botCount, botLevel, fxQuality, mapIdx, targetWins, teamMode],
   );
 
   // Hydration-safe localStorage okuma (SSR sırasında çalışmaz)
@@ -321,7 +329,12 @@ export function OfflineArena() {
         next.me
       ) {
         recordedMatchRef.current = true;
-        const won = Boolean(next.matchWinnerName && next.matchWinnerName === next.me.name);
+        const won = next.teamMode
+          ? next.matchWinnerTeam !== null &&
+            next.matchWinnerTeam !== undefined &&
+            next.me.team !== undefined &&
+            next.matchWinnerTeam === next.me.team
+          : Boolean(next.matchWinnerName && next.matchWinnerName === next.me.name);
         setStats((prev) =>
           recordMatchStats(prev, {
             won,
@@ -341,7 +354,7 @@ export function OfflineArena() {
       transportRef.current?.send({ t: 'room:rematch' });
       return;
     }
-    arenaRef.current?.restart(matchSettings, nick, colorIndex);
+    arenaRef.current?.restart(matchSettings, nick, colorIndex, playerTeam, allyBotCount);
   };
 
   const persistProfile = () => {
@@ -460,7 +473,7 @@ export function OfflineArena() {
     setRoomError(null);
     ensureTransport().send({
       t: 'room:create',
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex },
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex, team: playerTeam },
       settings: matchSettings,
     });
   };
@@ -470,7 +483,7 @@ export function OfflineArena() {
     ensureTransport().send({
       t: 'room:join',
       code,
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex },
+      profile: { name: nick.trim() || 'Oyuncu', colorIndex, team: playerTeam },
     });
   };
 
@@ -560,7 +573,7 @@ export function OfflineArena() {
           <div className="grid gap-4 lg:grid-cols-12">
             {/* Left column: Fighter profile & play actions */}
             <Card className="space-y-4 border-white/12 bg-[#0c111b]/90 p-5 backdrop-blur-sm lg:col-span-5">
-              <FighterPreview color={activeColor} name={nick} weapon={previewWeapon} />
+              <FighterPreview color={activeColor} name={nick} weapon={null} />
 
               <div className="space-y-1.5">
                 <label className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
@@ -653,7 +666,7 @@ export function OfflineArena() {
               </div>
             </Card>
 
-            {/* Right column: Visual map selector, bot controls & weapon arsenal */}
+            {/* Right column: Visual map selector, mode & team controls */}
             <Card className="space-y-4 border-white/12 bg-[#0c111b]/90 p-5 backdrop-blur-sm lg:col-span-7">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -701,7 +714,165 @@ export function OfflineArena() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3.5 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                    {t.gameModeLabel}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTeamMode(false)}
+                      className={`min-h-[44px] rounded-lg border font-display text-xs font-bold tracking-wider transition-colors cursor-pointer ${
+                        !teamMode
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {t.modeFfa}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeamMode(true);
+                        if (allyBotCount + botCount > 5) {
+                          setBotCount(Math.max(1, 5 - allyBotCount));
+                        }
+                      }}
+                      className={`min-h-[44px] rounded-lg border font-display text-xs font-bold tracking-wider transition-colors cursor-pointer ${
+                        teamMode
+                          ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {t.modeTeam}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                    {t.difficulty}
+                  </div>
+                  <select
+                    value={botLevel}
+                    onChange={(e) => setBotLevel(e.target.value as BotLevel)}
+                    className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#080b11] px-3 text-base sm:text-sm font-medium text-white outline-none focus:border-[var(--cyan)]"
+                  >
+                    <option value="easy">{t.easy}</option>
+                    <option value="normal">{t.normal}</option>
+                    <option value="hard">{t.hard}</option>
+                  </select>
+                </div>
+              </div>
+
+              {teamMode ? (
+                <div className="space-y-3 rounded-xl border border-white/10 bg-[#080b11]/75 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                      {t.teamLabel}
+                    </span>
+                    <span className="font-display text-xs font-bold tracking-wider tabular-nums text-white">
+                      {playerTeam === 0 ? `${1 + allyBotCount}v${botCount}` : `${botCount}v${1 + allyBotCount}`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {([0, 1] as TeamId[]).map((tid) => {
+                      const info = TEAMS[tid];
+                      const selected = playerTeam === tid;
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          onClick={() => setPlayerTeam(tid)}
+                          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-lg border-2 font-display text-xs font-bold tracking-wider transition-all cursor-pointer ${
+                            selected ? 'text-white shadow-md' : 'border-white/10 bg-[#0c111b] text-white/60 hover:text-white'
+                          }`}
+                          style={
+                            selected
+                              ? {
+                                  borderColor: info.color,
+                                  backgroundColor: `${info.color}24`,
+                                }
+                              : undefined
+                          }
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: info.color }}
+                          />
+                          {tid === 0 ? t.teamBlue : t.teamRed}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                        {t.allyBotsLabel}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-[44px] min-w-[44px]"
+                          onClick={() => setAllyBotCount(Math.max(0, allyBotCount - 1))}
+                        >
+                          −
+                        </Button>
+                        <span className="flex-1 text-center font-display text-lg font-bold tabular-nums text-white">
+                          {allyBotCount}
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-[44px] min-w-[44px]"
+                          onClick={() => {
+                            const nextAlly = Math.min(2, allyBotCount + 1);
+                            setAllyBotCount(nextAlly);
+                            if (nextAlly + botCount > 5) {
+                              setBotCount(Math.max(1, 5 - nextAlly));
+                            }
+                          }}
+                        >
+                          +
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                        {t.enemyBotsLabel}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-[44px] min-w-[44px]"
+                          onClick={() => setBotCount(Math.max(1, botCount - 1))}
+                        >
+                          −
+                        </Button>
+                        <span className="flex-1 text-center font-display text-lg font-bold tabular-nums text-white">
+                          {botCount}
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-[44px] min-w-[44px]"
+                          onClick={() => setBotCount(Math.min(Math.max(1, 5 - allyBotCount), botCount + 1))}
+                        >
+                          +
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] font-medium text-[var(--cyan)]/90">{t.friendlyFireOff}</p>
+                </div>
+              ) : (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                     {t.bots}
@@ -728,57 +899,61 @@ export function OfflineArena() {
                     </Button>
                   </div>
                 </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                    {t.difficulty}
-                  </div>
-                  <select
-                    value={botLevel}
-                    onChange={(e) => setBotLevel(e.target.value as BotLevel)}
-                    className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#080b11] px-3 text-base sm:text-sm font-medium text-white outline-none focus:border-[var(--cyan)]"
-                  >
-                    <option value="easy">{t.easy}</option>
-                    <option value="normal">{t.normal}</option>
-                    <option value="hard">{t.hard}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3.5">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.arsenalTitle}
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-                  {WKEYS.map((wk) => {
-                    const def = WEAPONS[wk];
-                    const selected = previewWeapon === wk;
-                    return (
-                      <button
-                        key={wk}
-                        type="button"
-                        onClick={() => setPreviewWeapon(wk)}
-                        className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 transition-colors cursor-pointer ${
-                          selected
-                            ? 'border-white/40 bg-white/10'
-                            : 'border-white/8 bg-[#080b11]/80 hover:border-white/20'
-                        }`}
-                      >
-                        <WeaponSilhouette
-                          weapon={wk}
-                          color={def.c}
-                          className="h-4 w-10"
-                        />
-                        <span className="truncate font-display text-[10px] font-bold tracking-wide text-white/80">
-                          {def.n}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
             </Card>
           </div>
+
+          {/* Bottom How to Play section */}
+          <section
+            aria-label={t.howToPlayTitle}
+            className="rounded-2xl border border-white/10 bg-[#0c111b]/85 p-5 backdrop-blur-sm"
+          >
+            <h2 className="mb-3.5 font-display text-sm font-bold tracking-widest text-[var(--amber)]">
+              {t.howToPlayTitle}
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
+                <h3 className="font-display text-xs font-bold tracking-wider text-white">
+                  {t.howGoalTitle}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                  {t.howGoalDesc}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
+                <h3 className="font-display text-xs font-bold tracking-wider text-white">
+                  {t.howCombatTitle}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                  {t.howCombatDesc}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
+                <h3 className="font-display text-xs font-bold tracking-wider text-[var(--cyan)]">
+                  {t.howTeamTitle}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                  {t.howTeamDesc}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5 sm:col-span-1 lg:col-span-2">
+                <h3 className="font-display text-xs font-bold tracking-wider text-white">
+                  {t.howControlsPcTitle}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                  {t.howControlsPcDesc}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
+                <h3 className="font-display text-xs font-bold tracking-wider text-white">
+                  {t.howControlsMobileTitle}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                  {t.howControlsMobileDesc}
+                </p>
+              </div>
+            </div>
+          </section>
 
           {/* Clean unboxed stats & controls footer */}
           <footer className="flex flex-col justify-between gap-2 border-t border-white/10 pt-3.5 text-xs text-[var(--muted-foreground)] md:flex-row md:items-center">
@@ -923,6 +1098,7 @@ export function OfflineArena() {
           onJoinRoom={handleJoinRoom}
           onLeaveRoom={handleLeaveRoom}
           onToggleReady={(ready) => transportRef.current?.send({ t: 'room:ready', ready })}
+          onSelectTeam={(team) => transportRef.current?.send({ t: 'room:team', team })}
           onUpdateSettings={handleUpdateRoomSettings}
           onStartMatch={() => transportRef.current?.send({ t: 'room:start' })}
           onBackMenu={closeOnlineToMenu}
@@ -944,6 +1120,8 @@ export function OfflineArena() {
         settings={mode === 'online' && onlineSession ? onlineSession.settings : matchSettings}
         nick={nick}
         colorIndex={colorIndex}
+        playerTeam={playerTeam}
+        allyBotCount={allyBotCount}
         botLevel={botLevel}
         fxQuality={fxQuality}
         soundEnabled={soundEnabled}
@@ -1146,18 +1324,31 @@ export function OfflineArena() {
       {/* Kompakt skor çipleri (masaüstü / geniş ekranlarda sol üst alt) */}
       {isMatchLike && (
         <div className="safe-hud-top pointer-events-none absolute left-0 top-14 z-10 hidden flex-wrap gap-1 sm:flex">
-          {hud?.players.map((p) => (
-            <div
-              key={p.id}
-              className={`flex items-center gap-1.5 rounded-lg border bg-[#080b11]/68 px-2 py-1 text-[11px] backdrop-blur-sm ${
-                p.alive ? 'border-white/10' : 'border-white/5 opacity-45'
-              }`}
-            >
-              <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: p.color }} />
-              <span className="font-medium text-white/90">{p.name}</span>
-              <span className="font-display font-bold tabular-nums text-[var(--amber)]">{p.score}</span>
-            </div>
-          ))}
+          {hud?.players.map((p) => {
+            const teamInfo = hud.teamMode && p.team !== undefined ? TEAMS[p.team] : null;
+            return (
+              <div
+                key={p.id}
+                className={`flex items-center gap-1.5 rounded-lg border bg-[#080b11]/72 px-2 py-1 text-[11px] backdrop-blur-sm ${
+                  p.alive ? 'border-white/12' : 'border-white/5 opacity-45'
+                }`}
+                style={teamInfo ? { borderColor: `${teamInfo.color}99` } : undefined}
+              >
+                {teamInfo ? (
+                  <span
+                    className="rounded px-1 py-0.5 font-display text-[9px] font-bold leading-none text-[#080b11]"
+                    style={{ backgroundColor: teamInfo.color }}
+                  >
+                    {p.team === 0 ? 'M' : 'K'}
+                  </span>
+                ) : (
+                  <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: p.color }} />
+                )}
+                <span className="font-medium text-white/95">{p.name}</span>
+                <span className="font-display font-bold tabular-nums text-[var(--amber)]">{p.score}</span>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -1179,7 +1370,14 @@ export function OfflineArena() {
                   : t.newRound
                 : t.round}
             </div>
-            <div className="mt-1 font-display text-3xl font-bold text-white">
+            <div
+              className="mt-1 font-display text-3xl font-bold text-white"
+              style={
+                hud.phase === 'roundend' && hud.winnerTeam !== null && hud.winnerTeam !== undefined
+                  ? { color: TEAMS[hud.winnerTeam].color }
+                  : undefined
+              }
+            >
               {hud.phase === 'countdown'
                 ? Math.max(1, Math.ceil(hud.phaseT))
                 : hud.winnerName
@@ -1198,7 +1396,14 @@ export function OfflineArena() {
               <div className="font-display text-xs font-semibold tracking-widest text-[var(--cyan)]">
                 {t.brand}
               </div>
-              <h2 className="mt-1 font-display text-2xl font-bold text-[var(--amber)]">
+              <h2
+                className="mt-1 font-display text-2xl font-bold text-[var(--amber)]"
+                style={
+                  hud.matchWinnerTeam !== null && hud.matchWinnerTeam !== undefined
+                    ? { color: TEAMS[hud.matchWinnerTeam].color }
+                    : undefined
+                }
+              >
                 {hud.matchWinnerName ?? '—'} {t.wonMatch}
               </h2>
             </div>
@@ -1215,20 +1420,32 @@ export function OfflineArena() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedPlayers.map((p) => (
-                    <tr key={p.id} className="border-t border-white/5">
-                      <td className="flex items-center gap-2 px-3 py-2 font-medium text-white">
-                        <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: p.color }} />
-                        <span className="truncate max-w-[120px]">{p.name}</span>
-                      </td>
-                      <td className="px-2 py-2 text-center font-display font-bold text-[var(--amber)]">
-                        {p.score}
-                      </td>
-                      <td className="px-2 py-2 text-center text-white/85">{p.kills}</td>
-                      <td className="px-2 py-2 text-center text-white/60">{p.deaths}</td>
-                      <td className="px-2 py-2 text-right text-[var(--cyan)]">{p.dmg}</td>
-                    </tr>
-                  ))}
+                  {sortedPlayers.map((p) => {
+                    const teamInfo = hud.teamMode && p.team !== undefined ? TEAMS[p.team] : null;
+                    return (
+                      <tr key={p.id} className="border-t border-white/5">
+                        <td className="flex items-center gap-2 px-3 py-2 font-medium text-white">
+                          {teamInfo ? (
+                            <span
+                              className="rounded px-1.5 py-0.5 font-display text-[9px] font-bold leading-none text-[#080b11]"
+                              style={{ backgroundColor: teamInfo.color }}
+                            >
+                              {p.team === 0 ? 'M' : 'K'}
+                            </span>
+                          ) : (
+                            <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: p.color }} />
+                          )}
+                          <span className="truncate max-w-[120px]">{p.name}</span>
+                        </td>
+                        <td className="px-2 py-2 text-center font-display font-bold text-[var(--amber)]">
+                          {p.score}
+                        </td>
+                        <td className="px-2 py-2 text-center text-white/85">{p.kills}</td>
+                        <td className="px-2 py-2 text-center text-white/60">{p.deaths}</td>
+                        <td className="px-2 py-2 text-right text-[var(--cyan)]">{p.dmg}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

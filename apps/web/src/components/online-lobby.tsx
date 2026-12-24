@@ -16,10 +16,12 @@ import type { TransportStatus } from '@drop-or-die/game-client';
 import { MAPS } from '@drop-or-die/game-core';
 import {
   ALLOWED_WINS,
+  TEAMS,
   normalizeRoomCode,
   type BotLevel,
   type MatchSettings,
   type RoomStatePayload,
+  type TeamId,
 } from '@drop-or-die/shared';
 import { ArenaThumbnail } from '@/components/arena-preview';
 import { Button } from '@/components/ui/button';
@@ -38,6 +40,7 @@ interface OnlineLobbyProps {
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onToggleReady: (ready: boolean) => void;
+  onSelectTeam: (team: TeamId) => void;
   onUpdateSettings: (patch: Partial<MatchSettings>) => void;
   onStartMatch: () => void;
   onBackMenu: () => void;
@@ -55,12 +58,26 @@ export function OnlineLobby({
   onJoinRoom,
   onLeaveRoom,
   onToggleReady,
+  onSelectTeam,
   onUpdateSettings,
   onStartMatch,
   onBackMenu,
 }: OnlineLobbyProps) {
   const [joinCode, setJoinCode] = useState(initialCode);
   const [copied, setCopied] = useState(false);
+
+  const isTeamMode = Boolean(room?.settings.teamMode);
+  const blueHumans = room?.players.filter((p) => (p.team ?? 0) === 0).length ?? 0;
+  const redHumans = room?.players.filter((p) => p.team === 1).length ?? 0;
+  let blueTotal = blueHumans;
+  let redTotal = redHumans;
+  if (room && isTeamMode) {
+    const botSlots = Math.max(0, Math.min(room.settings.botCount, 6 - room.players.length));
+    for (let i = 0; i < botSlots; i++) {
+      if (blueTotal <= redTotal) blueTotal += 1;
+      else redTotal += 1;
+    }
+  }
 
   const isHost = Boolean(room && clientId && room.hostId === clientId);
   const me = room?.players.find((p) => p.id === clientId) ?? null;
@@ -208,20 +225,75 @@ export function OnlineLobby({
                 </Button>
               </div>
 
+              {isTeamMode && (
+                <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#080b11]/80 px-3 py-2.5">
+                  <div className="flex items-center justify-between text-xs font-display font-bold tracking-wider">
+                    <span style={{ color: TEAMS[0].color }}>
+                      {t.teamBlue} {blueTotal}
+                    </span>
+                    <span className="text-[11px] text-white/60">
+                      {blueTotal}v{redTotal}
+                    </span>
+                    <span style={{ color: TEAMS[1].color }}>
+                      {redTotal} {t.teamRed}
+                    </span>
+                  </div>
+                  <p className="text-center text-[10px] font-medium text-[var(--muted-foreground)]">
+                    {t.friendlyFireOff}
+                  </p>
+                </div>
+              )}
+
               <div className="space-y-2">
-                {room.players.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#080b11] px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="h-3.5 w-3.5 shrink-0 rounded-sm"
-                        style={{ backgroundColor: p.color }}
-                      />
-                      <span className="truncate text-sm font-semibold text-white">{p.name}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                {room.players.map((p) => {
+                  const pTeam: TeamId = p.team === 1 ? 1 : 0;
+                  const teamInfo = TEAMS[pTeam];
+                  const isMe = p.id === clientId;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#080b11] px-3 py-2"
+                      style={isTeamMode ? { borderColor: `${teamInfo.color}66` } : undefined}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-sm"
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <span className="truncate text-sm font-semibold text-white">{p.name}</span>
+                        {isTeamMode && !isMe && (
+                          <span
+                            className="rounded px-1.5 py-0.5 font-display text-[10px] font-bold leading-none text-[#080b11]"
+                            style={{ backgroundColor: teamInfo.color }}
+                          >
+                            {pTeam === 0 ? 'M' : 'K'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isTeamMode && isMe && (
+                          <div className="flex items-center gap-1">
+                            {([0, 1] as TeamId[]).map((tid) => {
+                              const ti = TEAMS[tid];
+                              const active = pTeam === tid;
+                              return (
+                                <button
+                                  key={tid}
+                                  type="button"
+                                  onClick={() => onSelectTeam(tid)}
+                                  className={`min-h-[32px] rounded px-2 font-display text-[10px] font-bold tracking-wider transition-all cursor-pointer ${
+                                    active
+                                      ? 'text-[#080b11]'
+                                      : 'border border-white/15 bg-white/5 text-white/65 hover:text-white'
+                                  }`}
+                                  style={active ? { backgroundColor: ti.color } : undefined}
+                                >
+                                  {tid === 0 ? t.teamBlue : t.teamRed}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         {p.host ? (
                           <span className="flex items-center gap-1 rounded bg-[var(--amber)]/15 px-2 py-0.5 font-display text-[10px] font-bold text-[var(--amber)]">
                             <Crown className="h-3 w-3" />
@@ -238,9 +310,10 @@ export function OnlineLobby({
                             {p.ready ? t.readyBtn : t.notReadyBtn}
                           </span>
                         )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="flex gap-2">
@@ -307,6 +380,38 @@ export function OnlineLobby({
                       </div>
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.gameModeLabel}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => onUpdateSettings({ teamMode: false })}
+                    className={`min-h-[44px] rounded-lg border font-display text-xs font-bold tracking-wider transition-colors ${
+                      !isTeamMode
+                        ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
+                        : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
+                    } ${isHost ? 'cursor-pointer hover:border-white/25' : 'opacity-75 cursor-default'}`}
+                  >
+                    {t.modeFfa}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => onUpdateSettings({ teamMode: true })}
+                    className={`min-h-[44px] rounded-lg border font-display text-xs font-bold tracking-wider transition-colors ${
+                      isTeamMode
+                        ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
+                        : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
+                    } ${isHost ? 'cursor-pointer hover:border-white/25' : 'opacity-75 cursor-default'}`}
+                  >
+                    {t.modeTeam}
+                  </button>
                 </div>
               </div>
 

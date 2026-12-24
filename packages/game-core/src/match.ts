@@ -1,6 +1,8 @@
 import {
   SKINS,
+  TEAMS,
   createDefaultInput,
+  getTeamWinnerKey,
   type InputState,
   type MatchPhase,
   type MatchSettings,
@@ -47,6 +49,7 @@ import {
   ROCKET_BLAST_DAMAGE,
   ROCKET_BLAST_RADIUS,
   ROCKET_GRAVITY,
+  ROCKET_HIT_PAD,
   ROLLD,
   ROLLV,
   ROUND_COUNTDOWN,
@@ -76,6 +79,57 @@ import type {
 
 function isPickupGoal(goal: PlayerState | PickupState): goal is PickupState {
   return 'kind' in goal;
+}
+
+/** Slab segment-vs-AABB intersection so fast/diagonal rockets never tunnel past airborne players. */
+function segmentHitsBox(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (x1 < minX || x1 > maxX) return false;
+  } else {
+    const inv = 1 / dx;
+    let tx1 = (minX - x1) * inv;
+    let tx2 = (maxX - x1) * inv;
+    if (tx1 > tx2) {
+      const tmp = tx1;
+      tx1 = tx2;
+      tx2 = tmp;
+    }
+    t0 = Math.max(t0, tx1);
+    t1 = Math.min(t1, tx2);
+    if (t0 > t1) return false;
+  }
+
+  if (Math.abs(dy) < 1e-8) {
+    if (y1 < minY || y1 > maxY) return false;
+  } else {
+    const inv = 1 / dy;
+    let ty1 = (minY - y1) * inv;
+    let ty2 = (maxY - y1) * inv;
+    if (ty1 > ty2) {
+      const tmp = ty1;
+      ty1 = ty2;
+      ty2 = tmp;
+    }
+    t0 = Math.max(t0, ty1);
+    t1 = Math.min(t1, ty2);
+    if (t0 > t1) return false;
+  }
+
+  return true;
 }
 
 /**
@@ -236,6 +290,7 @@ export class Match {
       skin,
       bot: Boolean(r.bot),
       dc: false,
+      ...(r.team === 0 || r.team === 1 ? { team: r.team } : {}),
       x: 100,
       y: 700,
       safeX: 100,
@@ -280,6 +335,11 @@ export class Match {
   byId(id: string | null | undefined): PlayerState | undefined {
     if (!id) return undefined;
     return this.players.find((p) => p.id === id);
+  }
+
+  areTeammates(a: PlayerState | null | undefined, b: PlayerState | null | undefined): boolean {
+    if (!this.settings.teamMode || !a || !b || a === b) return false;
+    return (a.team === 0 || a.team === 1) && a.team === b.team;
   }
 
   resetRound(): void {
@@ -602,8 +662,20 @@ export class Match {
 
     if (active && this.phase === 'playing') {
       const alive = this.players.filter((p) => p.alive && !p.pending);
-      if (this.players.length > 1 && alive.length <= 1) {
-        this.endRound(alive[0] ?? null);
+      if (this.players.length > 1) {
+        if (this.settings.teamMode) {
+          const aliveTeams = new Set<number>();
+          let unteamedAlive = 0;
+          for (const p of alive) {
+            if (p.team === 0 || p.team === 1) aliveTeams.add(p.team);
+            else unteamedAlive += 1;
+          }
+          if (aliveTeams.size + unteamedAlive <= 1) {
+            this.endRound(alive[0] ?? null);
+          }
+        } else if (alive.length <= 1) {
+          this.endRound(alive[0] ?? null);
+        }
       }
     }
   }
@@ -694,7 +766,7 @@ export class Match {
       let best: PlayerState | null = null;
       let bd = 600;
       for (const o of this.players) {
-        if (o === p || !o.alive) continue;
+        if (o === p || !o.alive || this.areTeammates(p, o)) continue;
         const d = Math.hypot(o.x - p.x, o.y - p.y);
         if (d < bd && this.los(p.x, p.y - AIM_Y, o.x, o.y - AIM_Y)) {
           bd = d;
@@ -889,7 +961,13 @@ export class Match {
 
     this.events.push({ t: 'shot', x: ox, y: oy, a: p.aim, w: p.weapon, c: p.color, ci: p.ci });
     if (p.ammo <= 0) {
+      // Mermisi biten silah elde kalmaz; otomatik olarak kaybolur
+      p.weapon = null;
+      p.ammo = 0;
+      p.fireCd = Math.min(p.fireCd, 0.22);
       this.events.push({ t: 'empty', x: p.x, y: p.y });
+      this.events.push({ t: 'throw', x: p.x, y: p.y - 24 });
+      this.events.push({ t: 'spark', x: ox, y: oy, c: w.c });
     }
   }
 
@@ -901,7 +979,7 @@ export class Match {
     let hit = false;
 
     for (const o of this.players) {
-      if (o === p || !o.alive || o.invT > 0) continue;
+      if (o === p || !o.alive || o.invT > 0 || this.areTeammates(p, o)) continue;
       if (Math.abs(o.x - px) < 32 && Math.abs(o.y - 26 - py) < 36) {
         hit = true;
         this.damage(o, PUNCH_DAMAGE, p, ang(p.x, p.y, o.x, o.y), 'punch');
@@ -976,7 +1054,7 @@ export class Match {
   }
 
   damage(o: PlayerState, amount: number, src: PlayerState | null, dir: number, kind: DamageKind): void {
-    if (!o.alive || o.invT > 0) return;
+    if (!o.alive || o.invT > 0 || this.areTeammates(src, o)) return;
     let dmg = amount;
     if (!Number.isFinite(dmg) || dmg <= 0) return;
 
@@ -1051,7 +1129,7 @@ export class Match {
     this.events.push({ t: 'boom', x, y, r: radius, c: col ?? '#ff7a18' });
 
     for (const o of this.players) {
-      if (!o.alive) continue;
+      if (!o.alive || this.areTeammates(src, o)) continue;
       const d = Math.hypot(o.x - x, o.y - 26 - y);
       if (d < radius) {
         const fall = 1 - d / radius;
@@ -1137,14 +1215,26 @@ export class Match {
         if (dead) break;
 
         for (const p of this.players) {
-          if (!p.alive || p.id === b.own || p.invT > 0) continue;
-          if (
-            b.x > p.x - PW / 2 - 2 - pad &&
-            b.x < p.x + PW / 2 + 2 + pad &&
-            b.y > p.y - HIT_H - 2 - pad &&
-            b.y < p.y + 2 + pad
-          ) {
-            if (b.type === 'rocket') {
+          if (!p.alive || p.id === b.own || p.invT > 0 || this.areTeammates(owner, p)) continue;
+          const isRocket = b.type === 'rocket';
+          const hitPad = (isRocket ? ROCKET_HIT_PAD : 2) + pad;
+          const hit = isRocket
+            ? segmentHitsBox(
+                prevX,
+                prevY,
+                b.x,
+                b.y,
+                p.x - PW / 2 - hitPad,
+                p.y - HIT_H - hitPad,
+                p.x + PW / 2 + hitPad,
+                p.y + hitPad,
+              )
+            : b.x > p.x - PW / 2 - hitPad &&
+              b.x < p.x + PW / 2 + hitPad &&
+              b.y > p.y - HIT_H - hitPad &&
+              b.y < p.y + hitPad;
+          if (hit) {
+            if (isRocket) {
               this.explode(
                 b.x,
                 b.y,
@@ -1268,6 +1358,17 @@ export class Match {
   endRound(winner: PlayerState | null): void {
     this.phase = 'roundend';
     this.phaseT = ROUND_END_DELAY;
+    if (this.settings.teamMode && winner && (winner.team === 0 || winner.team === 1)) {
+      const winTeam = winner.team;
+      const key = getTeamWinnerKey(winTeam);
+      const info = TEAMS[winTeam];
+      this.winner = key;
+      for (const p of this.players) {
+        if (p.team === winTeam) p.score += 1;
+      }
+      this.events.push({ t: 'roundwin', id: key, n: `${info.name} TAKIM`, c: info.color });
+      return;
+    }
     this.winner = winner ? winner.id : null;
     if (winner) {
       winner.score += 1;
@@ -1281,7 +1382,10 @@ export class Match {
     const champ = this.players.find((p) => p.score >= this.settings.wins);
     if (champ) {
       this.phase = 'matchend';
-      this.matchWinner = champ.id;
+      this.matchWinner =
+        this.settings.teamMode && (champ.team === 0 || champ.team === 1)
+          ? getTeamWinnerKey(champ.team)
+          : champ.id;
       this.events.push({ t: 'matchend' });
     } else {
       this.round += 1;
@@ -1315,7 +1419,7 @@ export class Match {
       let en: PlayerState | null = null;
       let ed = 1e9;
       for (const o of this.players) {
-        if (o === p || !o.alive) continue;
+        if (o === p || !o.alive || this.areTeammates(p, o)) continue;
         const d = Math.hypot(o.x - p.x, o.y - p.y);
         if (d < ed) {
           ed = d;
@@ -1494,7 +1598,7 @@ export class Match {
       if (p.rollCd <= 0) {
         let incoming = false;
         for (const b of this.bullets) {
-          if (b.own === p.id) continue;
+          if (b.own === p.id || this.areTeammates(p, this.byId(b.own))) continue;
           const bx = p.x - b.x;
           const by = p.y - 28 - b.y;
           const bd = Math.hypot(bx, by);
@@ -1598,6 +1702,7 @@ export class Match {
       ci: p.ci,
       bot: p.bot,
       host: p.id === this.localId,
+      ...(p.team === 0 || p.team === 1 ? { team: p.team } : {}),
     }));
   }
 }

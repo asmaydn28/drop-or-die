@@ -12,13 +12,15 @@ import type {
   OnlineSessionConfig,
   PhaserArenaController,
 } from '@drop-or-die/game-client/phaser';
-import type { BotLevel, MatchSettings } from '@drop-or-die/shared';
+import type { BotLevel, MatchSettings, TeamId } from '@drop-or-die/shared';
 
 export interface PhaserArenaHandle {
   restart: (
     settings?: MatchSettings,
     nick?: string,
     colorIndex?: number,
+    playerTeam?: TeamId,
+    allyBotCount?: number,
   ) => void;
   togglePause: () => void;
   setShowHitboxes: (value: boolean) => void;
@@ -33,6 +35,8 @@ export interface PhaserArenaViewProps {
   settings: MatchSettings;
   nick: string;
   colorIndex: number;
+  playerTeam?: TeamId;
+  allyBotCount?: number;
   botLevel: BotLevel;
   fxQuality: FxQualityMode;
   soundEnabled: boolean;
@@ -58,6 +62,8 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
       settings,
       nick,
       colorIndex,
+      playerTeam = 0,
+      allyBotCount = 0,
       botLevel,
       fxQuality,
       soundEnabled,
@@ -78,6 +84,8 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
       settings,
       nick,
       colorIndex,
+      playerTeam,
+      allyBotCount,
       botLevel,
       fxQuality,
       soundEnabled,
@@ -97,10 +105,10 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
     useImperativeHandle(
       ref,
       () => ({
-        restart: (nextSettings, nextNick, nextColorIndex) => {
+        restart: (nextSettings, nextNick, nextColorIndex, nextPlayerTeam, nextAllyBotCount) => {
           const ctrl = controllerRef.current;
           if (!ctrl) return;
-          ctrl.restart(nextSettings, nextNick, nextColorIndex);
+          ctrl.restart(nextSettings, nextNick, nextColorIndex, nextPlayerTeam, nextAllyBotCount);
         },
         togglePause: () => {
           controllerRef.current?.togglePause();
@@ -180,6 +188,8 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
           settings: init.settings,
           nick: init.nick,
           colorIndex: init.colorIndex,
+          playerTeam: init.playerTeam,
+          allyBotCount: init.allyBotCount,
           botLevel: init.botLevel,
           onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
         });
@@ -203,6 +213,8 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
             settings: init.settings,
             nick: init.nick,
             colorIndex: init.colorIndex,
+            playerTeam: init.playerTeam,
+            allyBotCount: init.allyBotCount,
             botLevel: init.botLevel,
             fxQuality: init.fxQuality,
             soundEnabled: init.soundEnabled,

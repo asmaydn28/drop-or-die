@@ -23,8 +23,11 @@ import {
 import {
   BOTNAMES,
   PCOLORS,
+  TEAMS,
   applyDeltaSnapshot,
   createDefaultInput,
+  getTeamWinnerKey,
+  parseTeamWinnerKey,
   type BotLevel,
   type InputState,
   type MatchSettings,
@@ -32,6 +35,7 @@ import {
   type NetSnapshotMessage,
   type RosterEntry,
   type ServerMessage,
+  type TeamId,
 } from '@drop-or-die/shared';
 import type { HudPlayerSummary, HudSnapshot, KillFeedEntry } from './index';
 import type { Transport } from './net/transport';
@@ -110,6 +114,8 @@ export interface PhaserArenaOptions {
   settings: MatchSettings;
   nick: string;
   colorIndex: number;
+  playerTeam?: TeamId;
+  allyBotCount?: number;
   botLevel?: BotLevel;
   fxQuality?: FxQualityMode;
   soundEnabled?: boolean;
@@ -467,6 +473,9 @@ export class PhaserArenaController {
         options.nick,
         options.colorIndex,
         mergedSettings.botCount,
+        Boolean(mergedSettings.teamMode),
+        options.playerTeam ?? 0,
+        options.allyBotCount ?? 0,
       );
       this.match = new Match(mergedSettings.map, mergedSettings, roster);
       this.match.localId = this.localId;
@@ -487,7 +496,14 @@ export class PhaserArenaController {
     this.onFatalRenderError?.(err);
   }
 
-  private buildRoster(nick: string, colorIndex: number, botCount: number): RosterEntry[] {
+  private buildRoster(
+    nick: string,
+    colorIndex: number,
+    botCount: number,
+    teamMode = false,
+    playerTeam: TeamId = 0,
+    allyBotCount = 0,
+  ): RosterEntry[] {
     const safeCi = Math.abs(Math.trunc(colorIndex)) % PCOLORS.length;
     const meColor = PCOLORS[safeCi] ?? PCOLORS[0]!;
     const roster: RosterEntry[] = [
@@ -499,8 +515,46 @@ export class PhaserArenaController {
         bot: false,
         host: true,
         ready: true,
+        ...(teamMode ? { team: playerTeam } : {}),
       },
     ];
+    if (teamMode) {
+      const enemyTeam: TeamId = playerTeam === 0 ? 1 : 0;
+      const allies = clamp(Math.trunc(allyBotCount), 0, 2);
+      const enemies = clamp(Math.trunc(botCount), 1, 5 - allies);
+      let bIdx = 0;
+      for (let i = 0; i < allies; i++) {
+        const ci = (safeCi + bIdx + 1) % PCOLORS.length;
+        const col = PCOLORS[ci] ?? PCOLORS[0]!;
+        roster.push({
+          id: `b${bIdx}`,
+          name: BOTNAMES[bIdx % BOTNAMES.length] ?? `Bot${bIdx + 1}`,
+          color: col.c,
+          ci,
+          bot: true,
+          host: false,
+          ready: true,
+          team: playerTeam,
+        });
+        bIdx += 1;
+      }
+      for (let i = 0; i < enemies; i++) {
+        const ci = (safeCi + bIdx + 1) % PCOLORS.length;
+        const col = PCOLORS[ci] ?? PCOLORS[0]!;
+        roster.push({
+          id: `b${bIdx}`,
+          name: BOTNAMES[bIdx % BOTNAMES.length] ?? `Bot${bIdx + 1}`,
+          color: col.c,
+          ci,
+          bot: true,
+          host: false,
+          ready: true,
+          team: enemyTeam,
+        });
+        bIdx += 1;
+      }
+      return roster;
+    }
     const count = clamp(botCount, 1, 5);
     for (let i = 0; i < count; i++) {
       const ci = (safeCi + i + 1) % PCOLORS.length;
@@ -1260,14 +1314,18 @@ export class PhaserArenaController {
         case 'shot': {
           const def = WEAPONS[ev.w];
           const vol = this.soundVolFor(ev.x, ev.y);
-          this.sound.play(def.snd, vol, this.soundPanFor(ev.x));
+          // priority=true prevents simultaneous gunfire from multiple players in the same snapshot batch from being muted
+          this.sound.play(def.snd, vol, this.soundPanFor(ev.x), true);
           this.flashEmitter?.setParticleTint(hexToNum(ev.c));
           this.flashEmitter?.explode(1, ev.x, ev.y);
           if (!lowFx) {
             this.shellEmitter?.explode(1, ev.x - Math.cos(ev.a) * 14, ev.y - Math.sin(ev.a) * 14);
           }
           const isLocalShot =
-            me && me.alive && Math.hypot(me.x - ev.x, me.y - AIM_Y - ev.y) < 58 && me.weapon === ev.w;
+            me &&
+            me.alive &&
+            Math.hypot(me.x - ev.x, me.y - AIM_Y - ev.y) < 58 &&
+            (!me.weapon || me.weapon === ev.w);
           const shakeAdd =
             ev.w === 'rocket' ? 0.34 : ev.w === 'shotgun' || ev.w === 'sniper' ? 0.2 : 0.045;
           if (vol > 0.52) {
@@ -1281,7 +1339,10 @@ export class PhaserArenaController {
           }
           for (const pl of this.match.players) {
             if (!pl.alive) continue;
-            if (Math.hypot(pl.x - ev.x, pl.y - AIM_Y - ev.y) < 58 && pl.weapon === ev.w) {
+            if (
+              Math.hypot(pl.x - ev.x, pl.y - AIM_Y - ev.y) < 58 &&
+              (!pl.weapon || pl.weapon === ev.w)
+            ) {
               const rig = this.fighters.get(pl.id);
               if (rig) {
                 rig.recoil = Math.min(
@@ -1296,7 +1357,7 @@ export class PhaserArenaController {
           break;
         }
         case 'punch':
-          this.sound.play('punch', this.soundVolFor(ev.x, ev.y), this.soundPanFor(ev.x));
+          this.sound.play('punch', this.soundVolFor(ev.x, ev.y), this.soundPanFor(ev.x), Boolean(this.onlineTransport));
           if (ev.hit) {
             this.sparkEmitter?.setParticleTint(0xffffff);
             this.sparkEmitter?.explode(lowFx ? 5 : 10, ev.x, ev.y);
@@ -1306,7 +1367,7 @@ export class PhaserArenaController {
           }
           break;
         case 'hit': {
-          this.sound.play('hit', this.soundVolFor(ev.x, ev.y) * 0.95, this.soundPanFor(ev.x));
+          this.sound.play('hit', this.soundVolFor(ev.x, ev.y) * 0.95, this.soundPanFor(ev.x), Boolean(this.onlineTransport));
           this.spawnFloat(
             ev.x + (Math.random() * 14 - 7),
             ev.y - 16,
@@ -1378,18 +1439,28 @@ export class PhaserArenaController {
           }
           break;
         }
-        case 'roundwin':
-          if (ev.id === this.localId) {
+        case 'roundwin': {
+          const myTeamWinKey =
+            this.match.settings.teamMode && me && (me.team === 0 || me.team === 1)
+              ? getTeamWinnerKey(me.team)
+              : this.localId;
+          if (ev.id === this.localId || ev.id === myTeamWinKey) {
             this.sound.play('win', 1, 0, true);
           } else {
             this.sound.play('lose', 0.85, 0, true);
           }
           break;
-        case 'matchend':
-          if (this.match.matchWinner === this.localId) {
+        }
+        case 'matchend': {
+          const myTeamWinKey =
+            this.match.settings.teamMode && me && (me.team === 0 || me.team === 1)
+              ? getTeamWinnerKey(me.team)
+              : this.localId;
+          if (this.match.matchWinner === this.localId || this.match.matchWinner === myTeamWinKey) {
             this.sound.play('win', 1.1, 0, true);
           }
           break;
+        }
         default:
           break;
       }
@@ -1723,11 +1794,13 @@ export class PhaserArenaController {
 
       const root = scene.add.container(p.x, p.y);
       const shadow = scene.add.image(0, 0, TEXTURE_KEYS.shadow).setAlpha(0.75);
+      const teamInfoInit =
+        this.match.settings.teamMode && (p.team === 0 || p.team === 1) ? TEAMS[p.team] : null;
       const aura = scene.add
         .image(0, -24, TEXTURE_KEYS.glow)
-        .setTint(hexToNum(p.color))
-        .setAlpha(isMe ? 0.26 : 0.14)
-        .setScale(0.76);
+        .setTint(teamInfoInit ? hexToNum(teamInfoInit.color) : hexToNum(p.color))
+        .setAlpha(teamInfoInit ? (isMe ? 0.34 : 0.24) : isMe ? 0.26 : 0.14)
+        .setScale(teamInfoInit ? 0.86 : 0.76);
 
       const bodyGroup = scene.add.container(0, 0);
       const spinGroup = scene.add.container(0, -24);
@@ -1786,13 +1859,17 @@ export class PhaserArenaController {
 
       const labelGroup = scene.add.container(0, -76);
       const hpGfx = scene.add.graphics();
+      const teamInfo =
+        this.match.settings.teamMode && (p.team === 0 || p.team === 1) ? TEAMS[p.team] : null;
+      const labelTitle = teamInfo ? `[${teamInfo.short}] ${p.name}` : p.name;
+      const labelColor = isMe ? '#fef08a' : (teamInfo?.color ?? '#ffffff');
       const nameText = scene.add
-        .text(0, -19, p.name, {
+        .text(0, -19, labelTitle, {
           fontFamily: '"Chakra Petch", sans-serif',
           fontSize: '15px',
           fontStyle: 'bold',
-          color: isMe ? '#fef08a' : '#ffffff',
-          backgroundColor: 'rgba(6, 9, 15, 0.72)',
+          color: labelColor,
+          backgroundColor: 'rgba(6, 9, 15, 0.78)',
           stroke: '#05070c',
           strokeThickness: 4.5,
           resolution: this.textRes,
@@ -2025,9 +2102,13 @@ export class PhaserArenaController {
 
       // Floating health bar + ammo micro-bar + crisp name badge
       rig.labelGroup.setPosition(0, -76 + bob);
-      if (rig.lastName !== p.name) {
-        rig.nameText.setText(p.name);
-        rig.lastName = p.name;
+      const teamInfo =
+        this.match.settings.teamMode && (p.team === 0 || p.team === 1) ? TEAMS[p.team] : null;
+      const desiredLabel = teamInfo ? `[${teamInfo.short}] ${p.name}` : p.name;
+      if (rig.lastName !== desiredLabel) {
+        rig.nameText.setText(desiredLabel);
+        rig.nameText.setColor(isMe ? '#fef08a' : (teamInfo?.color ?? '#ffffff'));
+        rig.lastName = desiredLabel;
       }
       const hpInt = Math.max(0, Math.round(p.hp));
       const hpPct = clamp(hpInt / 100, 0, 1);
@@ -2035,7 +2116,7 @@ export class PhaserArenaController {
       hg.clear();
       hg.fillStyle(0x05070c, 0.92);
       hg.fillRoundedRect(-30, -5, 60, 10, 3);
-      hg.lineStyle(1, 0xffffff, 0.22);
+      hg.lineStyle(teamInfo ? 2 : 1, teamInfo ? hexToNum(teamInfo.color) : 0xffffff, teamInfo ? 0.95 : 0.22);
       hg.strokeRoundedRect(-30, -5, 60, 10, 3);
       const hpColor = hpInt > 55 ? 0x9dff3c : hpInt > 26 ? 0xffb020 : 0xff3b30;
       hg.fillStyle(hpColor, 1);
@@ -2476,12 +2557,31 @@ export class PhaserArenaController {
   }
 
   // ---- Public Control API ----
-  restart(settings?: MatchSettings, nick?: string, colorIndex?: number): void {
+  restart(
+    settings?: MatchSettings,
+    nick?: string,
+    colorIndex?: number,
+    playerTeam?: TeamId,
+    allyBotCount?: number,
+  ): void {
     const nextSettings = settings ?? this.match.settings;
     const me = this.match.byId(this.localId);
     const nextNick = nick ?? me?.name ?? 'Oyuncu';
     const nextCi = colorIndex ?? me?.ci ?? 0;
-    const roster = this.buildRoster(nextNick, nextCi, nextSettings.botCount);
+    const prevTeam = playerTeam ?? me?.team ?? 0;
+    const prevAllies =
+      allyBotCount ??
+      (nextSettings.teamMode
+        ? this.match.players.filter((p) => p.bot && p.team === prevTeam).length
+        : 0);
+    const roster = this.buildRoster(
+      nextNick,
+      nextCi,
+      nextSettings.botCount,
+      Boolean(nextSettings.teamMode),
+      prevTeam,
+      prevAllies,
+    );
     this.match = new Match(nextSettings.map, nextSettings, roster);
     this.match.localId = this.localId;
     this.lastMapIdx = -1;
@@ -2579,6 +2679,7 @@ export class PhaserArenaController {
       ammo: p.ammo,
       maxAmmo: p.weapon ? WEAPONS[p.weapon].ammo : 0,
       bot: p.bot,
+      ...(p.team === 0 || p.team === 1 ? { team: p.team } : {}),
     }));
 
     const me = players.find((p) => p.id === this.localId) ?? null;
@@ -2594,10 +2695,14 @@ export class PhaserArenaController {
       }
     }
 
-    const winnerPlayer = this.match.winner ? this.match.byId(this.match.winner) : undefined;
-    const matchWinnerPlayer = this.match.matchWinner
-      ? this.match.byId(this.match.matchWinner)
-      : undefined;
+    const winnerTeam = parseTeamWinnerKey(this.match.winner);
+    const matchWinnerTeam = parseTeamWinnerKey(this.match.matchWinner);
+    const winnerPlayer =
+      this.match.winner && winnerTeam === null ? this.match.byId(this.match.winner) : undefined;
+    const matchWinnerPlayer =
+      this.match.matchWinner && matchWinnerTeam === null
+        ? this.match.byId(this.match.matchWinner)
+        : undefined;
 
     this.onHudUpdate({
       phase: this.match.phase,
@@ -2606,8 +2711,12 @@ export class PhaserArenaController {
       wins: this.match.settings.wins,
       roundTime: this.match.roundTime,
       sudden: this.match.sudden,
-      winnerName: winnerPlayer?.name ?? null,
-      matchWinnerName: matchWinnerPlayer?.name ?? null,
+      winnerName:
+        winnerTeam !== null ? `${TEAMS[winnerTeam].name} TAKIM` : (winnerPlayer?.name ?? null),
+      matchWinnerName:
+        matchWinnerTeam !== null
+          ? `${TEAMS[matchWinnerTeam].name} TAKIM`
+          : (matchWinnerPlayer?.name ?? null),
       mapName: this.match.map.name,
       localId: this.localId,
       me,
@@ -2624,6 +2733,9 @@ export class PhaserArenaController {
       online: Boolean(this.onlineTransport),
       roomCode: this.onlineRoomCode ?? undefined,
       pingMs: this.onlineTransport?.getRttMs() ?? undefined,
+      teamMode: Boolean(this.match.settings.teamMode),
+      winnerTeam,
+      matchWinnerTeam,
     });
   }
 }

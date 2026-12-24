@@ -82,21 +82,22 @@ export const INPUT_STALE_TIMEOUT_MS = 600;
 /** Yakın dövüş (yumruk) ve silah düşürme */
 export const PUNCH_COOLDOWN = 0.34;
 export const PUNCH_DURATION = 0.18;
-export const PUNCH_DAMAGE = 12;
+export const PUNCH_DAMAGE = 9;
 export const PUNCH_KNOCKBACK_X = 300;
 export const PUNCH_KNOCKBACK_Y = -220;
 export const DISARM_CHANCE = 0.6;
 export const REGRAB = 0.14;
 
 /** Patlama ve varil sabitleri */
-export const BOOM_CAP = 70;
+export const BOOM_CAP = 52;
 export const BOOM_WINDOW = 420;
-export const ROCKET_GRAVITY = 260;
-export const ROCKET_BLAST_RADIUS = 132;
-export const ROCKET_BLAST_DAMAGE = 68;
+export const ROCKET_GRAVITY = 220;
+export const ROCKET_HIT_PAD = 12;
+export const ROCKET_BLAST_RADIUS = 138;
+export const ROCKET_BLAST_DAMAGE = 40;
 export const BARREL_HP = 34;
 export const BARREL_BLAST_RADIUS = 140;
-export const BARREL_BLAST_DAMAGE = 62;
+export const BARREL_BLAST_DAMAGE = 38;
 export const BARREL_FUSE = 0.15;
 export const BARREL_CHAIN_DAMAGE = 40;
 export const BARREL_CHAIN_RADIUS_MULT = 1.05;
@@ -132,12 +133,12 @@ export const NETWORK_DEFAULTS = {
   localInterpMaxMs: 130,
 } as const;
 
-/** Silah tanımları (birebir mevcut değerler) */
+/** Silah tanımları (dengeli çatışma süresi için optimize edilmiş hasarlar) */
 export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   pistol: {
     key: 'pistol',
     n: 'TABANCA',
-    dmg: 22,
+    dmg: 14,
     rof: 0.44,
     ammo: 12,
     spd: 980,
@@ -152,7 +153,7 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   uzi: {
     key: 'uzi',
     n: 'M. TABANCA',
-    dmg: 8,
+    dmg: 5,
     rof: 0.095,
     ammo: 32,
     spd: 960,
@@ -167,7 +168,7 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   shotgun: {
     key: 'shotgun',
     n: 'POMPALI',
-    dmg: 10,
+    dmg: 6,
     rof: 0.86,
     ammo: 6,
     spd: 880,
@@ -182,7 +183,7 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   rifle: {
     key: 'rifle',
     n: 'TÜFEK',
-    dmg: 20,
+    dmg: 12,
     rof: 0.145,
     ammo: 30,
     spd: 1200,
@@ -197,7 +198,7 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   rocket: {
     key: 'rocket',
     n: 'ROKETATAR',
-    dmg: 62,
+    dmg: 38,
     rof: 1.5,
     ammo: 3,
     spd: 660,
@@ -216,7 +217,7 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   sniper: {
     key: 'sniper',
     n: 'KESKİN',
-    dmg: 78,
+    dmg: 48,
     rof: 1.38,
     ammo: 5,
     spd: 1520,
