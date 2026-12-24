@@ -336,18 +336,33 @@ export function TouchControls({
     const st = stateRef.current;
     if (which === 'move' && st.movePid === e.pointerId) {
       st.movePid = null;
+      st.moveLastAt = 0;
       src.moveActive = false;
       src.moveX = 0;
       src.moveY = 0;
+      src.moveJumpArmed = true;
       setMoveActiveUi(false);
-      if (moveBaseRef.current) moveBaseRef.current.style.opacity = '0';
+      if (moveBaseRef.current) {
+        moveBaseRef.current.style.opacity = '0';
+        moveBaseRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
+      if (moveKnobRef.current) {
+        moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
     } else if (which === 'aim' && st.aimPid === e.pointerId) {
       st.aimPid = null;
+      st.aimLastAt = 0;
       src.aimActive = false;
       src.aimX = 0;
       src.aimY = 0;
       setAimActiveUi(false);
-      if (aimBaseRef.current) aimBaseRef.current.style.opacity = '0';
+      if (aimBaseRef.current) {
+        aimBaseRef.current.style.opacity = '0';
+        aimBaseRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
+      if (aimKnobRef.current) {
+        aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
     }
   };
 

@@ -127,4 +127,6 @@ export const en: TranslationDict = {
   reloadApp: 'Reload',
   killPit: 'pit fall',
   killSudden: 'sudden death',
+  arsenalTitle: 'WEAPON ARSENAL',
+  pitBadge: 'Pit Hazard',
 };

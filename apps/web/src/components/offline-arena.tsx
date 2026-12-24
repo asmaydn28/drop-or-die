@@ -21,14 +21,16 @@ import {
 import {
   WebSocketTransport,
   createTouchInputSource,
+  getSharedSoundEngine,
   sanitizeControlSettings,
+  unlockSharedAudio,
   type ControlSettings,
   type FxQualityMode,
   type HudSnapshot,
   type TransportStatus,
 } from '@drop-or-die/game-client';
-import type { OnlineSessionConfig } from '@drop-or-die/game-client/pixi';
-import { MAPS, WEAPONS } from '@drop-or-die/game-core';
+import type { OnlineSessionConfig } from '@drop-or-die/game-client/phaser';
+import { MAPS, WEAPONS, WKEYS, type WeaponKey } from '@drop-or-die/game-core';
 import {
   ALLOWED_WINS,
   PCOLORS,
@@ -40,8 +42,9 @@ import {
   type ServerMessage,
   type TargetWinsOption,
 } from '@drop-or-die/shared';
+import { ArenaThumbnail, FighterPreview, WeaponSilhouette } from '@/components/arena-preview';
 import { OnlineLobby } from '@/components/online-lobby';
-import type { PixiArenaHandle } from '@/components/pixi-arena-view';
+import type { PhaserArenaHandle } from '@/components/phaser-arena-view';
 import { OfflineIndicator, PWAInstallButton } from '@/components/pwa-controls';
 import { RotateBlocker } from '@/components/rotate-blocker';
 import { SettingsDrawer } from '@/components/settings-drawer';
@@ -53,8 +56,8 @@ import { MESSAGES, isLocale } from '@/i18n';
 import { EMPTY_STATS, loadLocalStats, recordMatchStats, type LocalStats } from '@/lib/stats';
 import { useUiStore } from '@/store/ui-store';
 
-const PixiArenaView = dynamic(
-  () => import('@/components/pixi-arena-view').then((m) => m.PixiArenaView),
+const PhaserArenaView = dynamic(
+  () => import('@/components/phaser-arena-view').then((m) => m.PhaserArenaView),
   { ssr: false },
 );
 
@@ -98,6 +101,7 @@ export function OfflineArena() {
   const [showPerf, setShowPerf] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [stats, setStats] = useState<LocalStats>(EMPTY_STATS);
+  const [previewWeapon, setPreviewWeapon] = useState<WeaponKey>('rifle');
 
   // Online multiplayer state (low-frequency UI state only; 60 Hz sim runs outside React)
   const [connStatus, setConnStatus] = useState<TransportStatus>('idle');
@@ -115,7 +119,7 @@ export function OfflineArena() {
   const inGame = mode === 'match' || mode === 'online';
   const isMatchLike = mode === 'match' || mode === 'online';
   const viewport = useViewport(inGame);
-  const arenaRef = useRef<PixiArenaHandle | null>(null);
+  const arenaRef = useRef<PhaserArenaHandle | null>(null);
   const transportRef = useRef<WebSocketTransport | null>(null);
   const touchRef = useRef(createTouchInputSource());
   const recordedMatchRef = useRef(false);
@@ -254,6 +258,12 @@ export function OfflineArena() {
   const handleToggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
+    const shared = getSharedSoundEngine();
+    shared.setEnabled(next);
+    if (next) {
+      shared.unlock();
+      shared.play('ui', 0.9, 0, true);
+    }
     arenaRef.current?.setSoundEnabled(next);
     try {
       localStorage.setItem('dd_v2_sfx', next ? '1' : '0');
@@ -265,6 +275,11 @@ export function OfflineArena() {
   const handleToggleMusic = () => {
     const next = !musicEnabled;
     setMusicEnabled(next);
+    const shared = getSharedSoundEngine();
+    shared.setMusicEnabled(next);
+    if (next && soundEnabled) {
+      shared.unlock();
+    }
     arenaRef.current?.setMusicEnabled(next);
     try {
       localStorage.setItem('dd_v2_mus', next ? '1' : '0');
@@ -339,6 +354,8 @@ export function OfflineArena() {
   };
 
   const startMatch = () => {
+    unlockSharedAudio(soundEnabled, musicEnabled);
+    if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
     persistProfile();
     recordedMatchRef.current = false;
     setHud(null);
@@ -394,6 +411,8 @@ export function OfflineArena() {
   };
 
   const startQuickMatch = () => {
+    unlockSharedAudio(soundEnabled, musicEnabled);
+    if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
     persistProfile();
     setRoomError(null);
     setQueueWaiting(1);
@@ -415,6 +434,8 @@ export function OfflineArena() {
   };
 
   const openOnlineLobby = () => {
+    unlockSharedAudio(soundEnabled, musicEnabled);
+    if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
     persistProfile();
     setRoomError(null);
     ensureTransport();
@@ -471,17 +492,31 @@ export function OfflineArena() {
   }, [hud]);
 
   if (mode === 'menu') {
+    const activeMap = MAPS[mapIdx] ?? MAPS[0]!;
+    const activeColor = PCOLORS[colorIndex]?.c ?? '#ffb020';
+
     return (
-      <main className="min-h-dvh bg-[#080b11] text-[var(--foreground)] px-4 py-5 md:py-10">
-        <div className="mx-auto max-w-4xl space-y-4 md:space-y-6">
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="font-display text-3xl font-bold tracking-wider text-[var(--amber)] sm:text-4xl md:text-5xl">
+      <main className="relative min-h-dvh overflow-x-hidden bg-[#080b11] px-4 py-5 text-[var(--foreground)] md:py-9">
+        {/* Atmospheric backdrop matching selected arena palette */}
+        <div
+          className="pointer-events-none fixed inset-0 opacity-22 transition-colors duration-500"
+          style={{
+            background: `radial-gradient(ellipse 75% 55% at 50% -10%, ${activeMap.theme.accent}44, transparent 70%), radial-gradient(ellipse 55% 40% at 88% 92%, ${activeMap.theme.glow}26, transparent 70%)`,
+          }}
+          aria-hidden="true"
+        />
+
+        <div className="relative z-10 mx-auto max-w-5xl space-y-5">
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+            <div className="flex items-baseline gap-3">
+              <h1 className="font-display text-3xl font-bold tracking-wider text-[var(--amber)] sm:text-4xl">
                 {t.brand}
               </h1>
-              <p className="mt-0.5 text-xs text-[var(--muted-foreground)] sm:text-sm">{t.subtitle}</p>
+              <span className="hidden text-xs font-medium tracking-wide text-[var(--muted-foreground)] sm:inline">
+                {t.subtitle}
+              </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <PWAInstallButton t={t} compact />
               <Button
                 variant="secondary"
@@ -497,7 +532,7 @@ export function OfflineArena() {
                 size="sm"
                 onClick={handleToggleMusic}
                 title={t.music}
-                className={`min-h-[44px] min-w-[44px] ${musicEnabled && soundEnabled ? '' : 'opacity-50'}`}
+                className={`min-h-[44px] min-w-[44px] ${musicEnabled && soundEnabled ? '' : 'opacity-45'}`}
               >
                 <Music className="h-4 w-4" />
               </Button>
@@ -522,8 +557,11 @@ export function OfflineArena() {
             </div>
           </header>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="p-4 sm:p-5 space-y-4">
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* Left column: Fighter profile & play actions */}
+            <Card className="space-y-4 border-white/12 bg-[#0c111b]/90 p-5 backdrop-blur-sm lg:col-span-5">
+              <FighterPreview color={activeColor} name={nick} weapon={previewWeapon} />
+
               <div className="space-y-1.5">
                 <label className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.nickLabel}
@@ -531,8 +569,11 @@ export function OfflineArena() {
                 <input
                   value={nick}
                   maxLength={14}
+                  autoComplete="nickname"
+                  autoCorrect="off"
+                  spellCheck={false}
                   onChange={(e) => setNick(e.target.value)}
-                  className="w-full min-h-[44px] rounded-lg border border-white/15 bg-[#080b11] px-3 text-sm text-white outline-none focus:border-[var(--cyan)]"
+                  className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#080b11] px-3 text-base sm:text-sm font-medium text-white outline-none transition-colors focus:border-[var(--cyan)]"
                 />
               </div>
 
@@ -540,17 +581,17 @@ export function OfflineArena() {
                 <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.colorLabel}
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-6 gap-2">
                   {PCOLORS.map((col, idx) => (
                     <button
                       key={col.c}
                       type="button"
                       onClick={() => setColorIndex(idx)}
                       aria-label={col.n}
-                      className={`h-11 w-11 rounded-lg border-2 transition-transform cursor-pointer ${
+                      className={`h-11 rounded-lg border-2 transition-transform cursor-pointer ${
                         colorIndex === idx
-                          ? 'scale-105 border-white'
-                          : 'border-transparent opacity-75 hover:opacity-100'
+                          ? 'scale-105 border-white shadow-lg'
+                          : 'border-transparent opacity-70 hover:opacity-100'
                       }`}
                       style={{ backgroundColor: col.c }}
                     />
@@ -568,36 +609,41 @@ export function OfflineArena() {
                       key={w}
                       type="button"
                       onClick={() => handleChangeTargetWins(w)}
-                      className={`min-h-[44px] rounded-lg border font-display text-sm font-bold transition-colors cursor-pointer ${
+                      className={`min-h-[44px] rounded-lg border font-display text-sm font-bold tabular-nums transition-colors cursor-pointer ${
                         targetWins === w
                           ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/30'
+                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/25 hover:text-white'
                       }`}
                     >
-                      {w} {t.roundsShort}
+                      {w}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-1">
+              <div className="space-y-2 pt-1">
                 <Button
                   size="lg"
-                  className="w-full min-h-[52px] bg-[var(--acid)] text-[#080b11] hover:bg-[#b8ff6a] font-display tracking-wider"
+                  className="min-h-[52px] w-full bg-[var(--amber)] font-display text-base tracking-wider text-[#080b11] hover:bg-[#ffc147]"
                   onClick={startQuickMatch}
                 >
                   <Zap className="h-4 w-4" />
-                  {t.quickMatch} ({targetWins} {t.roundsShort})
+                  {t.quickMatch} · {targetWins} {t.roundsShort}
                 </Button>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Button size="lg" className="w-full min-h-[48px]" onClick={startMatch}>
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    className="min-h-[48px] w-full border border-white/15 bg-white/8 text-white hover:bg-white/14"
+                    onClick={startMatch}
+                  >
                     <Play className="h-4 w-4" />
                     {t.playOffline}
                   </Button>
                   <Button
                     variant="cyan"
                     size="lg"
-                    className="w-full min-h-[48px]"
+                    className="min-h-[48px] w-full"
                     onClick={openOnlineLobby}
                   >
                     <Users className="h-4 w-4" />
@@ -607,24 +653,49 @@ export function OfflineArena() {
               </div>
             </Card>
 
-            <Card className="p-4 sm:p-5 space-y-4">
+            {/* Right column: Visual map selector, bot controls & weapon arsenal */}
+            <Card className="space-y-4 border-white/12 bg-[#0c111b]/90 p-5 backdrop-blur-sm lg:col-span-7">
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.map}
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                    {t.map}
+                  </span>
+                  <span className="font-display text-xs font-bold tracking-wider text-[var(--amber)]">
+                    {activeMap.name}
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5">
                   {MAPS.map((m, idx) => (
                     <button
                       key={m.name}
                       type="button"
                       onClick={() => setMapIdx(idx)}
-                      className={`min-h-[44px] rounded-lg border px-2 py-2 text-xs font-bold tracking-wide transition-colors cursor-pointer ${
+                      className={`group overflow-hidden rounded-xl border text-left transition-all cursor-pointer ${
                         mapIdx === idx
-                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/30'
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/10'
+                          : 'border-white/10 bg-[#080b11] hover:border-white/25'
                       }`}
                     >
-                      {m.name}
+                      <div className="relative h-20 w-full overflow-hidden border-b border-white/10">
+                        <ArenaThumbnail
+                          mapIdx={idx}
+                          className="h-full w-full transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span
+                          className={`font-display text-xs font-bold tracking-wider ${
+                            mapIdx === idx ? 'text-[var(--amber)]' : 'text-white/90'
+                          }`}
+                        >
+                          {m.name}
+                        </span>
+                        {m.pit && (
+                          <span className="text-[10px] font-medium text-[var(--muted-foreground)]">
+                            {t.pitBadge}
+                          </span>
+                        )}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -644,7 +715,7 @@ export function OfflineArena() {
                     >
                       −
                     </Button>
-                    <span className="flex-1 text-center font-display text-lg font-bold">
+                    <span className="flex-1 text-center font-display text-lg font-bold tabular-nums text-white">
                       {botCount}
                     </span>
                     <Button
@@ -665,7 +736,7 @@ export function OfflineArena() {
                   <select
                     value={botLevel}
                     onChange={(e) => setBotLevel(e.target.value as BotLevel)}
-                    className="w-full min-h-[44px] rounded-lg border border-white/15 bg-[#080b11] px-2 text-sm text-white outline-none focus:border-[var(--cyan)]"
+                    className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#080b11] px-3 text-base sm:text-sm font-medium text-white outline-none focus:border-[var(--cyan)]"
                   >
                     <option value="easy">{t.easy}</option>
                     <option value="normal">{t.normal}</option>
@@ -674,37 +745,64 @@ export function OfflineArena() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/10 bg-[#080b11]/70 p-3 space-y-2">
-                <div className="text-[10px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.statsTitle}
+              <div className="space-y-2 border-t border-white/10 pt-3.5">
+                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+                  {t.arsenalTitle}
                 </div>
-                <div className="grid grid-cols-4 gap-2 text-center">
-                  <div>
-                    <div className="font-display text-base font-bold text-white">{stats.matches}</div>
-                    <div className="text-[9px] text-[var(--muted-foreground)]">{t.statMatches}</div>
-                  </div>
-                  <div>
-                    <div className="font-display text-base font-bold text-[var(--amber)]">{stats.wins}</div>
-                    <div className="text-[9px] text-[var(--muted-foreground)]">{t.statWins}</div>
-                  </div>
-                  <div>
-                    <div className="font-display text-base font-bold text-[var(--cyan)]">{stats.kills}</div>
-                    <div className="text-[9px] text-[var(--muted-foreground)]">{t.statKills}</div>
-                  </div>
-                  <div>
-                    <div className="font-display text-base font-bold text-white/90">{stats.totalDamage}</div>
-                    <div className="text-[9px] text-[var(--muted-foreground)]">{t.statDamage}</div>
-                  </div>
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                  {WKEYS.map((wk) => {
+                    const def = WEAPONS[wk];
+                    const selected = previewWeapon === wk;
+                    return (
+                      <button
+                        key={wk}
+                        type="button"
+                        onClick={() => setPreviewWeapon(wk)}
+                        className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-white/40 bg-white/10'
+                            : 'border-white/8 bg-[#080b11]/80 hover:border-white/20'
+                        }`}
+                      >
+                        <WeaponSilhouette
+                          weapon={wk}
+                          color={def.c}
+                          className="h-4 w-10"
+                        />
+                        <span className="truncate font-display text-[10px] font-bold tracking-wide text-white/80">
+                          {def.n}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-
-              <div className="rounded-lg border border-white/10 bg-[#080b11]/70 p-3 text-xs text-[var(--muted-foreground)] space-y-1">
-                <div className="font-semibold text-white">{t.controlsTitle}</div>
-                <p className="leading-relaxed">{showTouch ? t.mobileControlsHint : t.controlsSummary}</p>
               </div>
             </Card>
           </div>
 
+          {/* Clean unboxed stats & controls footer */}
+          <footer className="flex flex-col justify-between gap-2 border-t border-white/10 pt-3.5 text-xs text-[var(--muted-foreground)] md:flex-row md:items-center">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+              <span className="font-semibold text-white/90">
+                {stats.matches} <span className="font-normal text-[var(--muted-foreground)]">{t.statMatches}</span>
+              </span>
+              <span className="opacity-35">·</span>
+              <span className="font-semibold text-[var(--amber)]">
+                {stats.wins} <span className="font-normal text-[var(--muted-foreground)]">{t.statWins}</span>
+              </span>
+              <span className="opacity-35">·</span>
+              <span className="font-semibold text-[var(--cyan)]">
+                {stats.kills} <span className="font-normal text-[var(--muted-foreground)]">{t.statKills}</span>
+              </span>
+              <span className="opacity-35">·</span>
+              <span className="font-semibold text-white/85">
+                {stats.totalDamage} <span className="font-normal text-[var(--muted-foreground)]">{t.statDamage}</span>
+              </span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
+              {showTouch ? t.mobileControlsHint : t.controlsSummary}
+            </p>
+          </footer>
         </div>
 
         {settingsOpen && (
@@ -840,7 +938,7 @@ export function OfflineArena() {
 
   return (
     <div className="game-lock bg-[#080b11]">
-      <PixiArenaView
+      <PhaserArenaView
         key={mode === 'online' ? `online-${onlineSession?.roomCode ?? ''}` : mode}
         ref={arenaRef}
         settings={mode === 'online' && onlineSession ? onlineSession.settings : matchSettings}
@@ -874,15 +972,15 @@ export function OfflineArena() {
 
       {/* Üst HUD (güvenli alan uyumlu, parmak alanlarını açık bırakır) */}
       <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2">
-        {/* Sol: Can + Mermi + Harita */}
+        {/* Sol: Can + Silah Silüeti + Mermi + Harita */}
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           {hud?.me && (
-            <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-[#080b11]/78 px-2.5 py-1">
+            <div className="flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#080b11]/78 px-3 py-1.5 backdrop-blur-sm">
               <div className="flex flex-col">
-                <span className="font-display text-sm font-bold leading-none text-white sm:text-base">
+                <span className="font-display text-sm font-bold leading-none tabular-nums text-white sm:text-base">
                   {hud.me.hp}
                 </span>
-                <div className="mt-0.5 h-1 w-12 overflow-hidden rounded-full bg-white/15 sm:w-16">
+                <div className="mt-1 h-1.5 w-14 overflow-hidden rounded-full bg-white/12 sm:w-20">
                   <div
                     className="h-full transition-all"
                     style={{
@@ -893,31 +991,45 @@ export function OfflineArena() {
                   />
                 </div>
               </div>
-              <div className="border-l border-white/15 pl-2">
-                <div className="text-[9px] font-semibold leading-none tracking-wider text-[var(--muted-foreground)]">
-                  {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
-                </div>
-                <div className="font-display text-xs font-bold leading-tight text-[var(--amber)] sm:text-sm">
-                  {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
+              <div className="flex items-center gap-2 border-l border-white/12 pl-2.5">
+                <WeaponSilhouette
+                  weapon={hud.me.weapon}
+                  color={hud.me.weapon ? WEAPONS[hud.me.weapon].c : '#f4ece1'}
+                  className="hidden h-4 w-9 sm:block"
+                />
+                <div>
+                  <div className="text-[9px] font-semibold leading-none tracking-wider text-[var(--muted-foreground)]">
+                    {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
+                  </div>
+                  <div className="font-display text-xs font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
+                    {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
-          <div className="hidden rounded-lg border border-white/15 bg-[#080b11]/72 px-2.5 py-1 font-display text-[11px] font-bold tracking-wider text-[var(--cyan)] md:block">
-            {hud?.online && hud.roomCode ? `${hud.roomCode} · ${hud.pingMs ?? pingMs}ms · ` : ''}
-            {t.round} {hud?.round ?? 1}/{hud?.wins ?? 3} · {hud?.mapName ?? MAPS[mapIdx]?.name} ·{' '}
-            {hud?.fps ?? 60} FPS
+          <div className="hidden rounded-xl border border-white/10 bg-[#080b11]/68 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm md:block">
+            {hud?.online && hud.roomCode ? (
+              <span className="text-[var(--cyan)]">
+                {hud.roomCode} · {hud.pingMs ?? pingMs}ms ·{' '}
+              </span>
+            ) : null}
+            <span>
+              {t.round} {hud?.round ?? 1}/{hud?.wins ?? 3}
+            </span>
+            <span className="mx-1.5 opacity-35">·</span>
+            <span className="text-[var(--amber)]">{hud?.mapName ?? MAPS[mapIdx]?.name}</span>
           </div>
         </div>
 
-        {/* Orta: Sayaç (eğitimde gizli) */}
+        {/* Orta: Sayaç */}
         {isMatchLike && (
           <div
-            className={`rounded-lg border px-3 py-1 font-display text-base font-bold sm:px-4 sm:text-lg ${
+            className={`rounded-xl border px-3.5 py-1.5 font-display text-base font-bold tabular-nums backdrop-blur-sm sm:px-5 sm:text-lg ${
               hud?.sudden
-                ? 'border-[var(--flame)] bg-[var(--flame)]/20 text-[var(--flame)]'
-                : 'border-white/15 bg-[#080b11]/78 text-white'
+                ? 'border-[var(--flame)] bg-[var(--flame)]/22 text-[var(--flame)]'
+                : 'border-white/12 bg-[#080b11]/78 text-white'
             }`}
           >
             {hud?.sudden ? t.suddenDeath : formatTimer(hud?.roundTime ?? 90)}
@@ -1033,17 +1145,17 @@ export function OfflineArena() {
 
       {/* Kompakt skor çipleri (masaüstü / geniş ekranlarda sol üst alt) */}
       {isMatchLike && (
-        <div className="safe-hud-top pointer-events-none absolute left-0 top-12 z-10 hidden flex-wrap gap-1 sm:flex">
+        <div className="safe-hud-top pointer-events-none absolute left-0 top-14 z-10 hidden flex-wrap gap-1 sm:flex">
           {hud?.players.map((p) => (
             <div
               key={p.id}
-              className={`flex items-center gap-1.5 rounded-md border bg-[#080b11]/68 px-2 py-0.5 text-[11px] ${
+              className={`flex items-center gap-1.5 rounded-lg border bg-[#080b11]/68 px-2 py-1 text-[11px] backdrop-blur-sm ${
                 p.alive ? 'border-white/10' : 'border-white/5 opacity-45'
               }`}
             >
-              <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: p.color }} />
-              <span className="font-medium">{p.name}</span>
-              <span className="font-display font-bold text-[var(--amber)]">{p.score}</span>
+              <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: p.color }} />
+              <span className="font-medium text-white/90">{p.name}</span>
+              <span className="font-display font-bold tabular-nums text-[var(--amber)]">{p.score}</span>
             </div>
           ))}
         </div>
@@ -1165,10 +1277,12 @@ export function OfflineArena() {
               <Play className="h-4 w-4" />
               {t.resume}
             </Button>
-            <Button variant="secondary" size="lg" className="w-full" onClick={handleRestart}>
-              <RotateCcw className="h-4 w-4" />
-              {t.restart}
-            </Button>
+            {mode !== 'online' && (
+              <Button variant="secondary" size="lg" className="w-full" onClick={handleRestart}>
+                <RotateCcw className="h-4 w-4" />
+                {t.restart}
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="lg"
@@ -1182,7 +1296,7 @@ export function OfflineArena() {
               variant="ghost"
               size="lg"
               className="w-full"
-              onClick={() => setMode('menu')}
+              onClick={() => (mode === 'online' ? closeOnlineToMenu() : setMode('menu'))}
             >
               <ArrowLeft className="h-4 w-4" />
               {t.backHome}
@@ -1215,7 +1329,7 @@ export function OfflineArena() {
           t={t}
           isIos={viewport.isIos}
           onTryFullscreen={() => void viewport.requestLandscapeFullscreen()}
-          onBack={() => setMode('menu')}
+          onBack={() => (mode === 'online' ? closeOnlineToMenu() : setMode('menu'))}
         />
       )}
       <OfflineIndicator t={t} />

@@ -26,9 +26,11 @@ function clampNum(v: number, min: number, max: number): number {
 }
 
 /**
- * Prosedürel WebAudio ses motoru (dış dosya/CDN gerektirmez).
- * Ayrı müzik/efekt kanalları, dinamik kompresör, düğüm temizliği (node leak önleme),
- * stereo pan, mesafe sönümleme, iOS kilit açma ve temiz dispose() içerir.
+ * Procedural WebAudio arena sound & music engine (zero external files or CDN required).
+ * - Stereo arena slapback echo send bus
+ * - Layered weapon synthesis (transient crack + sub punch + mechanical bolt/pump foley)
+ * - Dynamic 128 BPM industrial-synth soundtrack (kick, snare, hats, bassline, lead riff)
+ * - Safe master limiter so overlapping explosions never clip
  */
 export class SoundEngine {
   private ac: AudioContext | null = null;
@@ -36,15 +38,23 @@ export class SoundEngine {
   private master: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private musBus: GainNode | null = null;
+  private revSend: GainNode | null = null;
+  private revDelayL: DelayNode | null = null;
+  private revDelayR: DelayNode | null = null;
+  private revFbL: GainNode | null = null;
+  private revFbR: GainNode | null = null;
+  private revFilter: BiquadFilterNode | null = null;
+  private revMerge: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pendingTimeouts = new Set<ReturnType<typeof setTimeout>>();
   private nextNoteTime = 0;
   private step = 0;
-  private intensity = 0;
+  private bar = 0;
+  private intensity = 0.4;
   private enabled = true;
   private musicEnabled = true;
-  private volume = 0.8;
+  private volume = 0.9;
   private ready = false;
   private lastPlayed = new Map<SoundName, number>();
 
@@ -60,14 +70,14 @@ export class SoundEngine {
       return;
     }
 
-    // Kompresör: üst üste binen silah ve patlama seslerinin bozulmasını / mobilde kesilmesini önler
+    // Master limiter / glue compressor
     if (typeof this.ac.createDynamicsCompressor === 'function') {
       const comp = this.ac.createDynamicsCompressor();
-      comp.threshold.value = -14;
-      comp.knee.value = 18;
+      comp.threshold.value = -10;
+      comp.knee.value = 14;
       comp.ratio.value = 6;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.12;
       comp.connect(this.ac.destination);
       this.compressor = comp;
     }
@@ -77,24 +87,84 @@ export class SoundEngine {
     this.master.connect(this.compressor ?? this.ac.destination);
 
     this.sfxBus = this.ac.createGain();
-    this.sfxBus.gain.value = 0.72;
+    this.sfxBus.gain.value = 0.95;
     this.sfxBus.connect(this.master);
 
     this.musBus = this.ac.createGain();
-    this.musBus.gain.value = 0;
+    this.musBus.gain.value = this.targetMusicGain();
     this.musBus.connect(this.master);
 
-    const len = Math.floor(this.ac.sampleRate);
+    // Lightweight stereo slapback / arena tail bus
+    if (
+      typeof this.ac.createDelay === 'function' &&
+      typeof this.ac.createBiquadFilter === 'function'
+    ) {
+      const revSend = this.ac.createGain();
+      revSend.gain.value = 0.28;
+
+      const revFilter = this.ac.createBiquadFilter();
+      revFilter.type = 'lowpass';
+      revFilter.frequency.value = 2200;
+
+      const dL = this.ac.createDelay(0.5);
+      dL.delayTime.value = 0.078;
+      const dR = this.ac.createDelay(0.5);
+      dR.delayTime.value = 0.124;
+
+      const fbL = this.ac.createGain();
+      fbL.gain.value = 0.3;
+      const fbR = this.ac.createGain();
+      fbR.gain.value = 0.26;
+
+      const revMerge = this.ac.createGain();
+      revMerge.gain.value = 0.48;
+
+      revSend.connect(revFilter);
+      revFilter.connect(dL);
+      revFilter.connect(dR);
+
+      dL.connect(fbL);
+      fbL.connect(dR);
+      dR.connect(fbR);
+      fbR.connect(dL);
+
+      dL.connect(revMerge);
+      dR.connect(revMerge);
+      revMerge.connect(this.master);
+
+      this.revSend = revSend;
+      this.revFilter = revFilter;
+      this.revDelayL = dL;
+      this.revDelayR = dR;
+      this.revFbL = fbL;
+      this.revFbR = fbR;
+      this.revMerge = revMerge;
+    }
+
+    // Pink-weighted noise buffer for fat punchy gunfire & drums
+    const len = Math.floor(this.ac.sampleRate * 1.4);
     const buf = this.ac.createBuffer(1, len, this.ac.sampleRate);
     const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
     for (let i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      data[i] = clampNum(white * 0.72 + (b0 + b1 + b2) * 0.95, -1, 1);
     }
     this.noise = buf;
     this.ready = true;
-    this.nextNoteTime = this.ac.currentTime + 0.08;
-    this.timer = setInterval(() => this.sched(), 45);
+    this.nextNoteTime = this.ac.currentTime + 0.04;
+    this.timer = setInterval(() => this.sched(), 32);
+    this.applyGain();
     this.applyMusicGain();
+  }
+
+  isUnlocked(): boolean {
+    return Boolean(this.ac && (this.ac.state as string) === 'running');
   }
 
   unlock(): void {
@@ -104,14 +174,19 @@ export class SoundEngine {
     const ac = this.ac;
     if (!ac) return;
     const state = ac.state as string;
-    if (state === 'suspended' || state === 'interrupted') {
+    if (state !== 'running') {
       try {
-        void ac.resume();
+        void ac.resume().then(() => {
+          if (this.nextNoteTime < ac.currentTime) {
+            this.nextNoteTime = ac.currentTime + 0.04;
+          }
+          this.applyGain();
+          this.applyMusicGain();
+        });
       } catch {
-        // ignore resume errors on restricted browsers
+        // ignore resume errors
       }
     }
-    // iOS Safari donanım ses hattını ilk dokunuşta açmak için sessiz 1 örnekli tampon çal
     try {
       const buf = ac.createBuffer(1, 1, 22050);
       const src = ac.createBufferSource();
@@ -129,12 +204,17 @@ export class SoundEngine {
       // ignore unlock buffer failure
     }
     if (this.nextNoteTime < ac.currentTime) {
-      this.nextNoteTime = ac.currentTime + 0.05;
+      this.nextNoteTime = ac.currentTime + 0.04;
     }
+    this.applyGain();
+    this.applyMusicGain();
   }
 
   resume(): void {
-    if (!this.ac) return;
+    if (!this.ac) {
+      this.init();
+      return;
+    }
     const state = this.ac.state as string;
     if (state === 'suspended' || state === 'interrupted') {
       try {
@@ -158,7 +238,7 @@ export class SoundEngine {
   setMusicEnabled(on: boolean): void {
     this.musicEnabled = on;
     if (on && this.ac) {
-      this.nextNoteTime = this.ac.currentTime + 0.06;
+      this.nextNoteTime = this.ac.currentTime + 0.04;
     }
     this.applyMusicGain();
   }
@@ -177,29 +257,29 @@ export class SoundEngine {
   }
 
   setIntensity(v: number): void {
-    this.intensity = v;
+    this.intensity = clampNum(v, 0, 1);
     this.applyMusicGain();
   }
 
   private targetGain(): number {
-    return this.enabled ? 0.92 * this.volume : 0;
+    return this.enabled ? 0.96 * this.volume : 0;
   }
 
   private targetMusicGain(): number {
-    if (!this.enabled || !this.musicEnabled) return 0;
-    return this.intensity > 0.5 ? 0.14 : 0.06;
+    if (!this.enabled || !this.musicEnabled || this.intensity <= 0.01) return 0;
+    return this.intensity > 0.5 ? 0.28 : 0.14;
   }
 
   private applyGain(): void {
     if (this.master && this.ac) {
-      this.master.gain.setTargetAtTime(this.targetGain(), this.ac.currentTime, 0.04);
+      this.master.gain.setTargetAtTime(this.targetGain(), this.ac.currentTime, 0.02);
     }
   }
 
   private applyMusicGain(): void {
     if (this.musBus && this.ac) {
       const target = this.targetMusicGain();
-      const tc = target === 0 ? 0.04 : 0.35;
+      const tc = target === 0 ? 0.05 : 0.18;
       this.musBus.gain.setTargetAtTime(target, this.ac.currentTime, tc);
     }
   }
@@ -213,30 +293,53 @@ export class SoundEngine {
     this.pendingTimeouts.add(id);
   }
 
-  private connectToSfx(node: AudioNode, pan?: number): () => void {
+  private connectToSfx(node: AudioNode, pan?: number, reverbSend = 0): () => void {
     const ac = this.ac!;
     const sfx = this.sfxBus!;
+    const cleanups: Array<() => void> = [];
+
+    let out: AudioNode = node;
     if (pan !== undefined && typeof ac.createStereoPanner === 'function') {
       const p = ac.createStereoPanner();
       p.pan.value = clampNum(pan, -1, 1);
       node.connect(p);
-      p.connect(sfx);
-      return () => {
+      out = p;
+      cleanups.push(() => {
         try {
           node.disconnect();
           p.disconnect();
         } catch {
-          // ignore disconnect errors
+          // ignore
         }
-      };
+      });
+    } else {
+      cleanups.push(() => {
+        try {
+          node.disconnect();
+        } catch {
+          // ignore
+        }
+      });
     }
-    node.connect(sfx);
+
+    out.connect(sfx);
+
+    if (reverbSend > 0 && this.revSend) {
+      const rg = ac.createGain();
+      rg.gain.value = clampNum(reverbSend, 0, 1);
+      out.connect(rg);
+      rg.connect(this.revSend);
+      cleanups.push(() => {
+        try {
+          rg.disconnect();
+        } catch {
+          // ignore
+        }
+      });
+    }
+
     return () => {
-      try {
-        node.disconnect();
-      } catch {
-        // ignore disconnect errors
-      }
+      for (const fn of cleanups) fn();
     };
   }
 
@@ -248,6 +351,7 @@ export class SoundEngine {
     vol: number,
     pan?: number,
     delaySec = 0,
+    reverb = 0,
   ): void {
     if (!this.ready || !this.ac || !this.sfxBus) return;
     const t = this.ac.currentTime + delaySec;
@@ -260,10 +364,10 @@ export class SoundEngine {
     }
     const g = this.ac.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(safeVol, t + Math.min(0.008, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(safeVol, t + Math.min(0.005, dur * 0.25));
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g);
-    const cleanupBus = this.connectToSfx(g, pan);
+    const cleanupBus = this.connectToSfx(g, pan, reverb);
     o.onended = () => {
       try {
         o.disconnect();
@@ -285,6 +389,7 @@ export class SoundEngine {
     pan?: number,
     q = 1,
     delaySec = 0,
+    reverb = 0,
   ): void {
     if (!this.ready || !this.ac || !this.noise || !this.sfxBus) return;
     const t = this.ac.currentTime + delaySec;
@@ -301,11 +406,11 @@ export class SoundEngine {
     bq.Q.value = q;
     const g = this.ac.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(safeVol, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(safeVol, t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(bq);
     bq.connect(g);
-    const cleanupBus = this.connectToSfx(g, pan);
+    const cleanupBus = this.connectToSfx(g, pan, reverb);
     s.onended = () => {
       try {
         s.disconnect();
@@ -315,18 +420,19 @@ export class SoundEngine {
       }
       cleanupBus();
     };
-    // Rastgele başlangıç ofseti ile arka arkaya atışlarda aynı gürültü dokusu tekrarlanmaz
-    s.start(t, Math.random() * 0.5);
+    s.start(t, Math.random() * 0.7);
     s.stop(t + dur + 0.03);
   }
 
   play(name: SoundName, vol = 1, pan = 0, priority = false): void {
-    if (!this.ready || !this.enabled || this.volume <= 0) return;
-    if (this.ac) {
-      const state = this.ac.state as string;
-      if (state === 'suspended' || state === 'interrupted') {
-        this.resume();
-      }
+    if (!this.enabled || this.volume <= 0) return;
+    if (!this.ac) {
+      this.init();
+    }
+    if (!this.ready || !this.ac) return;
+    const state = this.ac.state as string;
+    if (state === 'suspended' || state === 'interrupted') {
+      this.resume();
     }
 
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -336,104 +442,151 @@ export class SoundEngine {
     }
     this.lastPlayed.set(name, now);
 
-    const v = clampNum(vol, 0, 1.25);
+    const v = clampNum(vol, 0, 1.3);
     if (v <= 0.02) return;
 
-    const jit = 0.96 + Math.random() * 0.08;
+    const jit = 0.94 + Math.random() * 0.12;
     switch (name) {
       case 'pistol':
-        // Keskin 9mm tabanca çatlağı + gövde vuruşu
-        this.nz(0.11, 0.36 * v, 2800 * jit, 480, 'lowpass', pan);
-        this.nz(0.035, 0.22 * v, 4200 * jit, 1800, 'highpass', pan);
-        this.tone(320 * jit, 78, 0.085, 'triangle', 0.24 * v, pan);
+        this.nz(0.13, 0.48 * v, 3400 * jit, 480, 'lowpass', pan, 0.9, 0, 0.28);
+        this.nz(0.035, 0.34 * v, 5400 * jit, 2100, 'highpass', pan, 1.1);
+        this.tone(390 * jit, 72, 0.095, 'triangle', 0.36 * v, pan);
+        this.tone(1850 * jit, 1120, 0.028, 'square', 0.06 * v, pan, 0.042);
         break;
+
       case 'uzi':
-        // Kısa, seri makineli tabanca sesi
-        this.nz(0.055, 0.24 * v, 2800 * jit, 920, 'bandpass', pan, 1.1);
-        this.tone(520 * jit, 190, 0.042, 'square', 0.12 * v, pan);
+        this.nz(0.06, 0.34 * v, 3400 * jit, 920, 'bandpass', pan, 1.1, 0, 0.16);
+        this.tone(540 * jit, 160, 0.045, 'sawtooth', 0.2 * v, pan);
+        this.tone(2400 * jit, 1600, 0.02, 'triangle', 0.06 * v, pan, 0.018);
         break;
+
       case 'shotgun':
-        // Ağır pompalı patlaması + derin göğüs vuruşu
-        this.nz(0.28, 0.48 * v, 1700 * jit, 190, 'lowpass', pan);
-        this.tone(138 * jit, 38, 0.22, 'sine', 0.34 * v, pan);
-        this.nz(0.06, 0.16 * v, 1400, 620, 'bandpass', pan, 1.8, 0.24);
+        this.nz(0.36, 0.68 * v, 2200 * jit, 160, 'lowpass', pan, 0.85, 0, 0.5);
+        this.nz(0.07, 0.38 * v, 4400 * jit, 1200, 'highpass', pan, 1.0, 0, 0.24);
+        this.tone(152 * jit, 32, 0.28, 'sine', 0.55 * v, pan);
+        this.tone(265 * jit, 52, 0.14, 'sawtooth', 0.24 * v, pan);
+        // Pump-action "chk-chk"
+        this.nz(0.06, 0.24 * v, 1700, 720, 'bandpass', pan, 2.2, 0.22);
+        this.nz(0.055, 0.21 * v, 2250, 960, 'bandpass', pan, 2.4, 0.31);
         break;
+
       case 'rifle':
-        // Tok tüfek sesi + keskin üst çatlak
-        this.nz(0.14, 0.38 * v, 3200 * jit, 520, 'lowpass', pan);
-        this.nz(0.04, 0.2 * v, 3800 * jit, 1400, 'highpass', pan);
-        this.tone(240 * jit, 62, 0.11, 'sawtooth', 0.2 * v, pan);
+        this.nz(0.16, 0.52 * v, 3800 * jit, 500, 'lowpass', pan, 0.9, 0, 0.32);
+        this.nz(0.042, 0.34 * v, 4900 * jit, 1550, 'highpass', pan, 1.0);
+        this.tone(265 * jit, 54, 0.125, 'sawtooth', 0.3 * v, pan);
+        this.tone(116 * jit, 40, 0.095, 'sine', 0.28 * v, pan);
+        this.tone(1750 * jit, 920, 0.025, 'square', 0.05 * v, pan, 0.046);
         break;
+
       case 'sniper':
-        // Güçlü süpersonik keskin nişancı çatlağı + yankılı kuyruk
-        this.nz(0.36, 0.52 * v, 3600 * jit, 240, 'lowpass', pan);
-        this.nz(0.05, 0.34 * v, 4800 * jit, 1600, 'highpass', pan);
-        this.tone(190 * jit, 42, 0.28, 'sawtooth', 0.28 * v, pan);
-        this.tone(92 * jit, 34, 0.32, 'sine', 0.3 * v, pan);
+        this.nz(0.5, 0.72 * v, 4800 * jit, 210, 'lowpass', pan, 0.8, 0, 0.78);
+        this.nz(0.065, 0.52 * v, 6400 * jit, 1800, 'highpass', pan, 1.2, 0, 0.34);
+        this.tone(260 * jit, 36, 0.36, 'sawtooth', 0.38 * v, pan, 0, 0.48);
+        this.tone(108 * jit, 26, 0.46, 'sine', 0.5 * v, pan);
+        this.nz(0.055, 0.18 * v, 2800, 1100, 'bandpass', pan, 2.8, 0.34);
         break;
+
       case 'rocket':
-        // Ateşleme patlaması + itki uğultusu
-        this.nz(0.48, 0.38 * v, 1100 * jit, 190, 'bandpass', pan, 0.75);
-        this.tone(185 * jit, 52, 0.38, 'sawtooth', 0.24 * v, pan);
-        this.tone(90 * jit, 40, 0.24, 'sine', 0.22 * v, pan);
+        this.nz(0.62, 0.56 * v, 1400 * jit, 170, 'bandpass', pan, 0.7, 0, 0.6);
+        this.nz(0.42, 0.3 * v, 320, 1750 * jit, 'bandpass', pan, 1.4, 0.04, 0.4);
+        this.tone(195 * jit, 46, 0.46, 'sawtooth', 0.34 * v, pan, 0, 0.32);
+        this.tone(98 * jit, 32, 0.34, 'sine', 0.38 * v, pan);
         break;
+
       case 'punch':
-        this.nz(0.09, 0.34 * v, 700, 180, 'lowpass', pan);
-        this.tone(170 * jit, 60, 0.1, 'sine', 0.22 * v, pan);
+        this.nz(0.11, 0.46 * v, 900, 180, 'lowpass', pan, 1.0, 0, 0.16);
+        this.tone(205 * jit, 48, 0.12, 'sine', 0.38 * v, pan);
+        this.tone(720 * jit, 220, 0.035, 'triangle', 0.14 * v, pan);
         break;
+
       case 'hit':
-        this.tone(900 * jit, 320, 0.06, 'square', 0.16 * v, pan);
-        this.nz(0.05, 0.18 * v, 2200, 900, 'highpass', pan);
+        // Crisp hitmarker ping + meaty thud
+        this.tone(1320 * jit, 520, 0.052, 'triangle', 0.28 * v, pan);
+        this.tone(390 * jit, 130, 0.062, 'sine', 0.2 * v, pan);
+        this.nz(0.04, 0.22 * v, 3400, 1200, 'highpass', pan);
         break;
+
       case 'boom':
-        this.nz(0.8, 0.58 * v, 1250, 55, 'lowpass', pan);
-        this.nz(0.28, 0.24 * v, 2600, 420, 'bandpass', pan, 0.9);
-        this.tone(100, 26, 0.58, 'sine', 0.46 * v, pan);
+        this.nz(1.05, 0.75 * v, 1600, 44, 'lowpass', pan, 0.85, 0, 0.86);
+        this.nz(0.4, 0.38 * v, 3400, 420, 'bandpass', pan, 0.9, 0, 0.54);
+        this.tone(118, 22, 0.7, 'sine', 0.65 * v, pan, 0, 0.45);
+        this.tone(72, 20, 0.52, 'sawtooth', 0.26 * v, pan);
         break;
+
       case 'death':
-        this.tone(420, 70, 0.42, 'sawtooth', 0.22 * v, pan);
-        this.nz(0.3, 0.18 * v, 900, 200, 'lowpass', pan);
+        this.tone(480, 62, 0.48, 'sawtooth', 0.3 * v, pan, 0, 0.42);
+        this.tone(240, 48, 0.4, 'triangle', 0.24 * v, pan, 0.03, 0.32);
+        this.nz(0.36, 0.28 * v, 1200, 180, 'lowpass', pan, 1.0, 0, 0.28);
+        // Satisfying elimination confirmation chime
+        this.scheduleDelayed(55, () =>
+          this.tone(880, 1318, 0.12, 'triangle', 0.18 * v, 0, 0, 0.35),
+        );
         break;
+
       case 'pickup':
-        this.tone(620, 980, 0.09, 'triangle', 0.2 * v, pan);
-        this.scheduleDelayed(70, () => this.tone(980, 1320, 0.08, 'triangle', 0.16 * v, pan));
+        this.tone(587, 880, 0.08, 'triangle', 0.28 * v, pan, 0, 0.24);
+        this.scheduleDelayed(60, () =>
+          this.tone(880, 1175, 0.1, 'triangle', 0.25 * v, pan, 0, 0.28),
+        );
+        this.scheduleDelayed(115, () =>
+          this.tone(1175, 1568, 0.1, 'sine', 0.18 * v, pan, 0, 0.3),
+        );
         break;
+
       case 'jump':
-        this.tone(300 * jit, 640, 0.08, 'sine', 0.11 * v, pan);
+        this.tone(250 * jit, 620, 0.09, 'sine', 0.2 * v, pan);
+        this.nz(0.045, 0.1 * v, 1500, 620, 'bandpass', pan);
         break;
+
       case 'land':
-        this.nz(0.06, 0.13 * v, 420, 180, 'lowpass', pan);
+        this.nz(0.08, 0.22 * v, 480, 130, 'lowpass', pan);
+        this.tone(108 * jit, 45, 0.065, 'sine', 0.18 * v, pan);
         break;
+
       case 'roll':
-        this.nz(0.2, 0.13 * v, 900, 400, 'bandpass', pan, 1.4);
+        this.nz(0.24, 0.24 * v, 1350, 380, 'bandpass', pan, 1.35, 0, 0.12);
+        this.tone(170 * jit, 86, 0.14, 'sine', 0.14 * v, pan);
         break;
+
       case 'throw':
-        this.nz(0.12, 0.16 * v, 1400, 600, 'bandpass', pan, 1.1);
+        this.nz(0.15, 0.26 * v, 1850, 520, 'bandpass', pan, 1.2);
+        this.tone(440, 180, 0.09, 'triangle', 0.13 * v, pan);
         break;
+
       case 'empty':
-        // Kuru tetik sesi (iki kısa klik)
-        this.tone(420, 240, 0.025, 'square', 0.13 * v, pan);
-        this.tone(180, 120, 0.03, 'triangle', 0.1 * v, pan, 0.035);
+        this.tone(490, 260, 0.028, 'square', 0.22 * v, pan);
+        this.tone(220, 130, 0.032, 'triangle', 0.18 * v, pan, 0.036);
         break;
+
       case 'ui':
-        this.tone(720, 940, 0.04, 'square', 0.07, 0);
+        this.tone(660, 990, 0.05, 'triangle', 0.16, 0, 0, 0.14);
         break;
+
       case 'tick':
-        this.tone(1150, 1150, 0.05, 'square', 0.1, 0);
+        this.tone(1046, 1318, 0.06, 'triangle', 0.2, 0, 0, 0.22);
         break;
+
       case 'round':
-        [440, 660, 880].forEach((f, i) =>
-          this.scheduleDelayed(i * 110, () => this.tone(f, f * 1.5, 0.16, 'triangle', 0.16, 0)),
+        [392, 523.25, 659.25, 783.99].forEach((f, i) =>
+          this.scheduleDelayed(i * 80, () =>
+            this.tone(f, f * 1.08, 0.22, 'triangle', 0.24, 0, 0, 0.36),
+          ),
         );
         break;
+
       case 'win':
-        [523, 659, 784, 1046, 1318].forEach((f, i) =>
-          this.scheduleDelayed(i * 105, () => this.tone(f, f, 0.22, 'triangle', 0.18, 0)),
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+          this.scheduleDelayed(i * 90, () =>
+            this.tone(f, f, 0.32, 'triangle', 0.28, 0, 0, 0.45),
+          ),
         );
         break;
+
       case 'lose':
-        [440, 330, 220].forEach((f, i) =>
-          this.scheduleDelayed(i * 150, () => this.tone(f, f * 0.8, 0.28, 'sawtooth', 0.14, 0)),
+        [392, 311.13, 261.63, 196].forEach((f, i) =>
+          this.scheduleDelayed(i * 130, () =>
+            this.tone(f, f * 0.92, 0.32, 'sawtooth', 0.2, 0, 0, 0.3),
+          ),
         );
         break;
     }
@@ -441,35 +594,45 @@ export class SoundEngine {
 
   private sched(): void {
     if (!this.ready || !this.ac || typeof document === 'undefined' || document.hidden) return;
-    if (!this.enabled || !this.musicEnabled || this.volume <= 0) return;
+    if (!this.enabled || !this.musicEnabled || this.volume <= 0 || this.intensity <= 0.01) return;
+    if ((this.ac.state as string) !== 'running') return;
     const t = this.ac.currentTime;
-    const spb = 60 / 112 / 2;
-    if (this.nextNoteTime < t) this.nextNoteTime = t + 0.05;
-    while (this.nextNoteTime < t + 0.25) {
-      this.playBeat(this.step, this.nextNoteTime);
+    const spb = 60 / 128 / 2; // High-energy 128 BPM eighth-note grid
+    if (this.nextNoteTime < t) this.nextNoteTime = t + 0.04;
+    while (this.nextNoteTime < t + 0.22) {
+      this.playBeat(this.step, this.bar, this.nextNoteTime);
       this.step = (this.step + 1) % 16;
+      if (this.step === 0) this.bar = (this.bar + 1) % 4;
       this.nextNoteTime += spb;
     }
   }
 
-  private playBeat(i: number, t: number): void {
+  private playBeat(i: number, bar: number, t: number): void {
     if (!this.ac || !this.musBus) return;
     const hot = this.intensity > 0.5;
-    const seq = [0, 0, 7, 0, 3, 0, 5, 0, 0, 0, 7, 0, 3, 0, -2, 0];
-    if (i % 2 === 0) {
-      const semi = seq[i] ?? 0;
+    const rootShift = bar === 1 ? 0 : bar === 2 ? 3 : bar === 3 ? -2 : 0;
+    const bassSeq = [0, 0, 7, 0, 3, 0, 5, 0, 0, 0, 10, 7, 3, 0, 5, -2];
+    const leadSeq = [
+      12, -1, 15, 19, -1, 17, 15, 12,
+      12, -1, 19, 22, 19, -1, 17, 15,
+    ];
+
+    // Driving warm synth bass (audible even in calm mode!)
+    if (i % 2 === 0 || (hot && i % 4 === 3)) {
+      const semi = (bassSeq[i] ?? 0) + rootShift;
       const f = 55 * Math.pow(2, semi / 12);
       const o = this.ac.createOscillator();
       o.type = 'sawtooth';
       o.frequency.value = f;
       const bq = this.ac.createBiquadFilter();
       bq.type = 'lowpass';
-      bq.frequency.value = hot ? 520 : 300;
-      bq.Q.value = 6;
+      bq.frequency.setValueAtTime(hot ? 920 : 520, t);
+      bq.frequency.exponentialRampToValueAtTime(hot ? 240 : 165, t + 0.19);
+      bq.Q.value = 4.2;
       const g = this.ac.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.32, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      g.gain.exponentialRampToValueAtTime(hot ? 0.36 : 0.28, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
       o.connect(bq);
       bq.connect(g);
       g.connect(this.musBus);
@@ -483,16 +646,49 @@ export class SoundEngine {
         }
       };
       o.start(t);
-      o.stop(t + 0.3);
+      o.stop(t + 0.25);
     }
-    if (i % 8 === 0) {
+
+    // Catchy cyberpunk synth lead riff during combat
+    const leadNote = leadSeq[i] ?? -1;
+    if (leadNote >= 0) {
+      const f = 110 * Math.pow(2, (leadNote + rootShift) / 12);
+      const o = this.ac.createOscillator();
+      o.type = hot ? 'sawtooth' : 'triangle';
+      o.frequency.value = f;
+      const bq = this.ac.createBiquadFilter();
+      bq.type = 'lowpass';
+      bq.frequency.setValueAtTime(hot ? 2400 : 1200, t);
+      bq.frequency.exponentialRampToValueAtTime(hot ? 700 : 420, t + 0.16);
+      const g = this.ac.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(hot ? 0.14 : 0.08, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+      o.connect(bq);
+      bq.connect(g);
+      g.connect(this.musBus);
+      o.onended = () => {
+        try {
+          o.disconnect();
+          bq.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      o.start(t);
+      o.stop(t + 0.2);
+    }
+
+    // Punchy four-on-the-floor kick drum
+    if (i % 4 === 0) {
       const o = this.ac.createOscillator();
       o.type = 'sine';
-      o.frequency.setValueAtTime(140, t);
-      o.frequency.exponentialRampToValueAtTime(42, t + 0.13);
+      o.frequency.setValueAtTime(hot ? 172 : 145, t);
+      o.frequency.exponentialRampToValueAtTime(38, t + 0.11);
       const g = this.ac.createGain();
-      g.gain.setValueAtTime(0.45, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+      g.gain.setValueAtTime(hot ? 0.58 : 0.42, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
       o.connect(g);
       g.connect(this.musBus);
       o.onended = () => {
@@ -506,16 +702,18 @@ export class SoundEngine {
       o.start(t);
       o.stop(t + 0.2);
     }
-    if (hot && i % 2 === 1 && this.noise) {
+
+    // Crisp off-beat hi-hat
+    if (i % 2 === 1 && this.noise) {
       const s = this.ac.createBufferSource();
       s.buffer = this.noise;
       s.loop = true;
       const bq = this.ac.createBiquadFilter();
       bq.type = 'highpass';
-      bq.frequency.value = 7000;
+      bq.frequency.value = 6400;
       const g = this.ac.createGain();
-      g.gain.setValueAtTime(0.11, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      g.gain.setValueAtTime(hot ? 0.16 : 0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
       s.connect(bq);
       bq.connect(g);
       g.connect(this.musBus);
@@ -528,18 +726,21 @@ export class SoundEngine {
           // ignore
         }
       };
-      s.start(t);
-      s.stop(t + 0.07);
+      s.start(t, Math.random() * 0.5);
+      s.stop(t + 0.06);
     }
-    if (hot && i === 8 && this.noise) {
+
+    // Tight snare clap on beats 2 and 4
+    if ((i === 4 || i === 12) && this.noise) {
       const s = this.ac.createBufferSource();
       s.buffer = this.noise;
       s.loop = true;
       const bq = this.ac.createBiquadFilter();
       bq.type = 'bandpass';
-      bq.frequency.value = 1900;
+      bq.frequency.value = 1850;
+      bq.Q.value = 0.85;
       const g = this.ac.createGain();
-      g.gain.setValueAtTime(0.24, t);
+      g.gain.setValueAtTime(hot ? 0.28 : 0.14, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
       s.connect(bq);
       bq.connect(g);
@@ -553,7 +754,7 @@ export class SoundEngine {
           // ignore
         }
       };
-      s.start(t);
+      s.start(t, Math.random() * 0.5);
       s.stop(t + 0.16);
     }
   }
@@ -575,7 +776,34 @@ export class SoundEngine {
     this.master = null;
     this.sfxBus = null;
     this.musBus = null;
+    this.revSend = null;
+    this.revDelayL = null;
+    this.revDelayR = null;
+    this.revFbL = null;
+    this.revFbR = null;
+    this.revFilter = null;
+    this.revMerge = null;
     this.ready = false;
     this.lastPlayed.clear();
   }
+}
+
+let sharedSoundEngine: SoundEngine | null = null;
+
+/**
+ * Returns the app-wide SoundEngine singleton so audio can be unlocked synchronously
+ * inside a React button click BEFORE the Phaser bundle finishes lazy-loading.
+ */
+export function getSharedSoundEngine(): SoundEngine {
+  if (!sharedSoundEngine) {
+    sharedSoundEngine = new SoundEngine();
+  }
+  return sharedSoundEngine;
+}
+
+export function unlockSharedAudio(soundEnabled = true, musicEnabled = true): void {
+  const s = getSharedSoundEngine();
+  s.setEnabled(soundEnabled);
+  s.setMusicEnabled(musicEnabled);
+  s.unlock();
 }

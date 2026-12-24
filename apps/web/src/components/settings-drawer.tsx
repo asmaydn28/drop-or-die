@@ -50,8 +50,8 @@ export function SettingsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0d131d] p-4 shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0c111b]/95 p-5 shadow-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
           <h2 className="font-display text-lg font-bold tracking-wider text-white">{t.settings}</h2>
           <Button variant="ghost" size="sm" onClick={onClose} className="min-h-[44px] min-w-[44px]">

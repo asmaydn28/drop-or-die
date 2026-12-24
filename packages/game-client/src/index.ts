@@ -27,7 +27,12 @@ import {
 
 export { PerfMonitor, type FxQualityMode, type PerfMetrics } from './perf-monitor';
 export { SlotPool } from './pool';
-export { SoundEngine, type SoundName } from './sound';
+export {
+  SoundEngine,
+  getSharedSoundEngine,
+  unlockSharedAudio,
+  type SoundName,
+} from './sound';
 export {
   type MessageListener,
   type StatusListener,

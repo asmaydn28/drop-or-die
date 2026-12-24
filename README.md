@@ -1,18 +1,68 @@
 # DROP OR DIE — 2D Online Arena
 
-Üyelik gerektirmeyen, tarayıcıda ve mobilde çalışan 2D çok oyunculu arena dövüşü (2–6 oyuncu).
+Üyelik gerektirmeyen, masaüstü ve mobilde tarayıcı üzerinden oynanan **2–6 oyunculu** 2D çok oyunculu arena dövüşü. **Phaser 4.3** tabanlı WebGL/Canvas motoru, yetkili 60 Hz Node.js/WebSocket sunucusu ve PWA desteğiyle tek portta çalışır.
 
-## Mimari
+## Öne Çıkan Özellikler
+
+- **Phaser 4.3 Oyun Motoru:** Otomatik WebGL / Canvas 2D seçimi, hata durumunda hafif Canvas 2D yedek moduna geçiş.
+- **2× Cel-Shaded Karakter Sprite'ları:** Hareketli bacaklar, akan taktik atkı, geri tepme, ezilme/uzama (squash & stretch), yuvarlanma gölgesi, kalkan halkası ve ragdoll parçaları.
+- **4 Atmosferik Arena (Lazy Yükleme):**
+  - `FABRİKA` — Endüstriyel dökümhane ve yükselen kor parçacıkları
+  - `ÇATILAR` — Yağmurlu gece çatısı ve çukur tehlikesi
+  - `METRO` — Yeraltı istasyonu ve süzülen toz zerrecikleri
+  - `KULE` — Fırtınalı yüksek kule, yağmur, şimşek ve çukur tehlikesi
+- **6 Silah + Yakın Dövüş:** Tabanca (`TABANCA`), Makineli Tabanca (`M. TABANCA`), Pompalı (`POMPALI`), Tüfek (`TÜFEK`), Roketatar (`ROKETATAR`), Keskin Nişancı (`KESKİN`), yumruk/silah düşürme ve can paketi (`+38`).
+- **Oyun His & Görsel Geri Bildirim:** Fare yönüne kamera öncülüğü (look-ahead), yakınlaştırma vurgusu (zoom punch), kısa hitstop, hitmarker `X`, `[E]` alma rozeti, kill feed, seri afişleri ve ani ölüm (Sudden Death) modu.
+- **Ses & Müzik:** Ortak WebAudio motoruyla prosedürel silah/patlama/hareket efektleri ve yoğunluğa göre dinamik değişen 128 BPM synth müzik.
+- **Oyun Modları:**
+  - **Hızlı Maç:** Online eşleşme kuyruğu (maks. 6 oyuncu)
+  - **Botlara Karşı (Offline):** 1–5 bot, kolay/normal/zor seviye
+  - **Özel Oda (Online):** Oda kodu oluşturma/paylaşma, hazır sistemi ve host ayarları
+- **Mobil & PWA Desteği:** Çift analog yüzen dokunmatik kontroller (sol hareket, sağ nişan + otomatik ateş, yay dizilimli `AL` / `YUVARLAN` / `ZIPLA` tuşları), sol el modu, dikey ekran döndürme uyarısı, güvenli alan (`safe-area-inset`) uyumu, iOS otomatik zoom koruması ve yüklenebilir PWA desteği.
+- **Çoklu Dil & Ayarlar:** TR/EN arayüz, ses/müzik açma-kapama, FX kalite seçimi (`Oto` / `Yüksek` / `Düşük`), `F3` performans katmanı.
+
+## Mimari ve Klasör Düzeni
 
 ```text
-apps/web/                 Next.js 16 (App Router), React 19, Tailwind 4, PWA, TR/EN i18n
+apps/web/                 Next.js 16 (App Router), React 19, Tailwind CSS 4, PWA, TR/EN i18n
+  src/app/                layout, page, error, manifest, globals.css
+  src/components/         offline-arena, online-lobby, phaser-arena-view, touch-controls,
+                          settings-drawer, rotate-blocker, arena-preview, pwa-controls, ui/
 packages/game-core/       Saf TypeScript 60 Hz simülasyon, fizik, silahlar, haritalar, bot AI
-packages/game-client/     PixiJS v8 render, dinamik çözünürlük, ses, dokunmatik kontroller, ağ katmanı
+packages/game-client/     Phaser 4.3 render (phaser-arena.ts, phaser-textures.ts), WebAudio ses
+                          motoru, dokunmatik kontroller, performans izleme, WebSocket/tahmin katmanı
 packages/shared/          Ortak tipler, Zod doğrulayıcılar, delta snapshot protokolü
-server.ts & server/       Tek port HTTP + WebSocket (/ws) yetkili oda sunucusu
+server.ts & server/       Tek port HTTP + Next.js + WebSocket (/ws) yetkili oda sunucusu
 ```
 
-## Kurulum ve Çalıştırma
+> Not: Kök dizindeki `index.html`, `css/`, `js/` ve `server.js` dosyaları ilk sürüm (v1) statik arşivi olarak tutulmaktadır ve aktif Next.js/Phaser 4.3 monorepo derlemesine dahil değildir.
+
+## Kontroller
+
+### Bilgisayar (PC)
+
+| Tuş | İşlev |
+| --- | --- |
+| `A` / `D` veya `←` / `→` | Hareket |
+| `W`, `Space` veya `↑` | Zıpla |
+| `S` veya `↓` | Platformdan in |
+| Fare + Sol Tık (veya `J`) | Nişan al / Ateş et |
+| Sağ Tık (veya `F`) | Yumruk / yakın dövüş |
+| `E` | Silah/can al veya elindeki silahı fırlat |
+| `Shift` | Yuvarlan (roll) |
+| `Esc` | Duraklat |
+| `H` | Hitbox görünümünü aç/kapat |
+| `F3` | Performans (FPS / ping / FX) paneli |
+
+### Mobil (Dokunmatik — Yatay Ekran)
+
+- **Sol alan (%42):** Yüzen hareket analoğu (aşağı itince platformdan inme).
+- **Sağ alan (%42):** Yüzen nişan analoğu ve otomatik ateş (silahsızken yumruk).
+- **Sağ kenar yay butonları:** `AL`/`AT`, `YUVARLAN`, `ZIPLA` (Ayarlar'dan sol el modu, boyut, opaklık, ölü bölge ve hassasiyet düzenlenebilir).
+
+## Yerel Kurulum ve Komutlar
+
+Gereksinim: **Node.js `>=20`** ve **npm**.
 
 ```bash
 npm install
@@ -23,30 +73,39 @@ Diğer komutlar:
 
 ```bash
 npm run typecheck   # Tüm çalışma alanları için TypeScript strict kontrolü
-npm run test        # Vitest birim ve ağ/oda testleri
+npm run test        # Vitest birim, içerik, kontrol ve ağ/oda testleri
 npm run lint        # ESLint kontrolü
 npm run build       # Üretim derlemesi (apps/web)
-npm run start       # Üretim HTTP + WebSocket sunucusu
+npm run start       # Üretim HTTP + WebSocket sunucusu (tsx server.ts)
 ```
 
-## Ortam Değişkenleri
+## Render.com Deploy Ayarları
+
+Proje, tek bir Render Web Service üzerinde hem arayüzü hem de `/ws` WebSocket oda sunucusunu birlikte yayınlamak üzere yapılandırılmıştır:
+
+| Ayar | Değer |
+| --- | --- |
+| **Runtime / Environment** | `Node` (Node.js `>=20` — `package.json` `engines` alanında tanımlı) |
+| **Build Command** | `npm install && npm run build` |
+| **Start Command** | `npm run start` |
+| **Health Check Path** | `/healthz` |
+
+### Ortam Değişkenleri
 
 Örnek dosya: `.env.example`
 
-- `PORT`: Sunucu portu (varsayılan `3000`).
-- `NEXT_PUBLIC_WS_URL`: Ön yüz Vercel/Netlify gibi ayrı bir yerde yayınlanıyorsa ayrı çalışan oyun sunucusunun WebSocket adresi (örn. `wss://sunucu.example.com/ws`). Boş bırakılırsa aynı kaynak `/ws` kullanılır.
+- `PORT`: Render tarafından otomatik atanır (yerelde varsayılan `3000`).
+- `NEXT_PUBLIC_WS_URL`: Ön yüz ve oyun sunucusu aynı Render servisinde çalışıyorsa **boş bırakın** (istemci otomatik olarak aynı domain üzerindeki `/ws` yoluna bağlanır). Ön yüz ayrı bir yerde yayınlanıyorsa `wss://<servis>.onrender.com/ws` adresini girin.
+- `NG_ALLOWED_HOSTS`: İsteğe bağlı geliştirme/proxy host izin listesi (virgülle ayrılmış).
 
-## Sağlık Kontrolleri
+### Sağlık Kontrolleri
 
 - `GET /healthz`
 - `GET /api/rooms/health`
 
+Her iki uç nokta da `{ ok: true, rooms, clients, activeMatches }` JSON yanıtı döndürür.
+
 ## Yeni Silah veya Harita Ekleme
 
-- **Silah:** `packages/game-core/src/balance.ts` içindeki `WEAPONS` ve düşme ağırlıklarına veri ekle; `packages/shared` tiplerini ve gerekirse `GUNGAME_ORDER` listesini güncelle.
-- **Harita:** `packages/game-core/src/maps.ts` içindeki `MAPS` dizisine karo, spawn, silah doğma, varil ve tema tanımını ekle. Çukurlu haritalarda `pit: true` ayarlanır.
-
-## Yayın Notu
-
-- **Bot modu ve PWA:** Vercel veya Netlify üzerinde doğrudan çalışır (`apps/web/.next`).
-- **Online odalar (`/ws`):** Kalıcı WebSocket desteği için `npm run start` ile uzun ömürlü bir Node sunucusu (Fly.io, Railway, Render vb.) kullanın ve ön yüzün `NEXT_PUBLIC_WS_URL` değerini bu sunucuya yönlendirin.
+- **Silah:** `packages/game-core/src/balance.ts` içindeki `WEAPONS` ve düşme ağırlıklarına veri ekle; `packages/shared` tiplerini ve gerekiyorsa `GUNGAME_ORDER` listesini güncelle. Ardından `packages/game-client/src/phaser-textures.ts` dosyasına silah çizimini ekle.
+- **Harita:** `packages/game-core/src/maps.ts` içindeki `MAPS` dizisine karo, spawn, silah doğma, varil ve tema tanımını ekle. Çukurlu haritalarda `pit: true` ayarlanır. Harita paleti/atmosferi `packages/game-client/src/phaser-textures.ts` üzerinden özelleştirilebilir.

@@ -125,6 +125,8 @@ export const tr = {
   reloadApp: 'Yenile',
   killPit: 'uçurum',
   killSudden: 'ani ölüm',
+  arsenalTitle: 'SİLAH CEPHANELİĞİ',
+  pitBadge: 'Uçurumlu',
 } as const;
 
 export type TranslationDict = { [K in keyof typeof tr]: string };

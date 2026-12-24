@@ -21,6 +21,7 @@ import {
   type MatchSettings,
   type RoomStatePayload,
 } from '@drop-or-die/shared';
+import { ArenaThumbnail } from '@/components/arena-preview';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { TranslationDict } from '@/i18n/tr';
@@ -162,6 +163,10 @@ export function OnlineLobby({
                 <input
                   value={joinCode}
                   maxLength={6}
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
                   placeholder={t.roomCodePlaceholder}
                   onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
                   className="w-full min-h-[48px] rounded-lg border border-white/15 bg-[#080b11] px-3 text-center font-display text-xl font-bold tracking-[0.25em] text-white uppercase outline-none focus:border-[var(--cyan)]"
@@ -270,20 +275,36 @@ export function OnlineLobby({
                 <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.map}
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2">
                   {MAPS.map((m, idx) => (
                     <button
                       key={m.name}
                       type="button"
                       disabled={!isHost}
                       onClick={() => onUpdateSettings({ map: idx })}
-                      className={`min-h-[44px] rounded-lg border px-2 py-2 text-xs font-bold tracking-wide transition-colors ${
+                      className={`group overflow-hidden rounded-xl border text-left transition-colors ${
                         room.settings.map === idx
-                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
-                      } ${isHost ? 'cursor-pointer hover:border-white/30' : 'opacity-75 cursor-default'}`}
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/10'
+                          : 'border-white/10 bg-[#080b11]'
+                      } ${isHost ? 'cursor-pointer hover:border-white/30' : 'opacity-80 cursor-default'}`}
                     >
-                      {m.name}
+                      <div className="relative h-14 w-full overflow-hidden border-b border-white/10">
+                        <ArenaThumbnail mapIdx={idx} className="h-full w-full" />
+                      </div>
+                      <div className="flex items-center justify-between px-2.5 py-1.5">
+                        <span
+                          className={`font-display text-xs font-bold tracking-wider ${
+                            room.settings.map === idx ? 'text-[var(--amber)]' : 'text-white/85'
+                          }`}
+                        >
+                          {m.name}
+                        </span>
+                        {m.pit && (
+                          <span className="text-[10px] font-medium text-[var(--muted-foreground)]">
+                            {t.pitBadge}
+                          </span>
+                        )}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -331,7 +352,7 @@ export function OnlineLobby({
                     disabled={!isHost}
                     value={room.settings.botLevel}
                     onChange={(e) => onUpdateSettings({ botLevel: e.target.value as BotLevel })}
-                    className="w-full min-h-[44px] rounded-lg border border-white/15 bg-[#080b11] px-2 text-sm text-white outline-none focus:border-[var(--cyan)] disabled:opacity-75"
+                    className="w-full min-h-[44px] rounded-lg border border-white/15 bg-[#080b11] px-2 text-base sm:text-sm text-white outline-none focus:border-[var(--cyan)] disabled:opacity-75"
                   >
                     <option value="easy">{t.easy}</option>
                     <option value="normal">{t.normal}</option>
