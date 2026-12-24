@@ -63,6 +63,13 @@ describe('computeTouchInput & updateMoveStickState', () => {
     expect(src.edgeRoll).toBe(false);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
+    // Slight thumb downward drift while running left/right must NOT drop through platforms on Jump
+    updateMoveStickState(src, 0.65, 0.64, 0.5, 0.016);
+    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
+
+    updateMoveStickState(src, -0.5, 0.85, -0.4, 0.016);
+    expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
+
     updateMoveStickState(src, 0.1, 0.9, 0.1, 0.016);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(true);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).jump).toBe(false);

@@ -126,8 +126,8 @@ export interface ComputedTouchInput {
 
 export const JUMP_UP_THRESHOLD = -0.68;
 export const JUMP_REARM_THRESHOLD = -0.44;
-export const DROP_DOWN_THRESHOLD = 0.72;
-export const DROP_MAX_X = 0.62;
+export const DROP_DOWN_THRESHOLD = 0.8;
+export const DROP_MAX_X = 0.42;
 export const FLICK_ROLL_SPEED = 4.6; // normalized stick units/sec
 export const DOUBLE_TAP_ROLL_MS = 280;
 
@@ -159,10 +159,10 @@ export function computeTouchInput(
     mx = clamp(scaled * 1.18, -1, 1);
   }
 
-  // Sol analog aşağı itilip ZIPLA'ya basıldığında tek yönlü platformdan inmek için down aktif olur.
-  // Yukarı itiş zıplatmaz ve flick takla atmaz.
+  // Sol analog belirgin şekilde düz aşağı itilip ZIPLA'ya basıldığında tek yönlü platformdan inilir.
+  // Sağa-sola koşarken parmak hafif aşağı kaysa bile yanlışlıkla aşağı düşülmez.
   const down =
-    src.moveActive && src.moveY >= 0.58 && Math.abs(src.moveX) < 0.72;
+    src.moveActive && src.moveY >= DROP_DOWN_THRESHOLD && Math.abs(src.moveX) < DROP_MAX_X;
 
   const aimMag = Math.hypot(src.aimX, src.aimY);
   let aimMode: 'stick' | 'auto' | 'none' = 'none';

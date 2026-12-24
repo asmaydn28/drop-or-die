@@ -199,6 +199,8 @@ interface PickupNode {
   glow: Phaser.GameObjects.Image;
   ring: Phaser.GameObjects.Image;
   icon: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+  lastLabelKey: string;
 }
 
 interface RocketNode {
@@ -244,6 +246,7 @@ export class PhaserArenaController {
   private showHitboxes = false;
   private resizeObserver: ResizeObserver | null = null;
   private isWebGL = false;
+  private readonly textRes: number;
 
   // Scene objects
   private bgSkyImg: Phaser.GameObjects.Image | null = null;
@@ -429,6 +432,8 @@ export class PhaserArenaController {
     this.controlSettings = options.controlSettings ?? { ...DEFAULT_CONTROL_SETTINGS };
     this.touchInput = options.touchInput ?? null;
     this.perf = new PerfMonitor(options.fxQuality ?? 'auto');
+    this.textRes =
+      typeof window !== 'undefined' ? clamp(Math.ceil(window.devicePixelRatio || 2), 2, 3) : 2;
     this.sound.setEnabled(options.soundEnabled ?? true);
     this.sound.setMusicEnabled(options.musicEnabled ?? true);
     this.sound.setIntensity(0.45);
@@ -617,15 +622,18 @@ export class PhaserArenaController {
     this.hitmarkerGfx = scene.add.graphics().setDepth(92);
     this.fxLayer.add(this.hitmarkerGfx);
 
-    // World-space floating [E] pickup badge
+    // World-space floating pickup action badge (high-DPI crisp text)
     this.pickupBadge = scene.add
       .text(0, 0, '', {
         fontFamily: '"Chakra Petch", sans-serif',
-        fontSize: '12px',
+        fontSize: '15px',
         fontStyle: 'bold',
-        color: '#fde68a',
-        backgroundColor: 'rgba(8, 11, 17, 0.88)',
-        padding: { left: 7, right: 7, top: 3, bottom: 3 },
+        color: '#fef08a',
+        backgroundColor: 'rgba(6, 9, 15, 0.94)',
+        stroke: '#05070c',
+        strokeThickness: 4,
+        resolution: this.textRes,
+        padding: { left: 9, right: 9, top: 4, bottom: 4 },
       })
       .setOrigin(0.5, 1)
       .setVisible(false)
@@ -971,10 +979,23 @@ export class PhaserArenaController {
           this.acc += dt;
           let steps = 0;
           while (this.acc >= FIXED_STEP && steps < 4) {
+            const stepEdge = inp.jump || inp.punch || inp.pick || inp.roll;
+            // Keep prediction timers in sync with authoritative server Match.step()
+            me.fireCd -= FIXED_STEP;
+            me.punchCd -= FIXED_STEP;
+            me.rollCd -= FIXED_STEP;
+            me.invT -= FIXED_STEP;
+            me.hurtT -= FIXED_STEP;
+            me.dropT -= FIXED_STEP;
+            me.punchT -= FIXED_STEP;
+            me.regrabT -= FIXED_STEP;
+            if (me.rollT > 0) me.rollT -= FIXED_STEP;
+
             const seq = this.predictor.record(inp, FIXED_STEP);
             this.match.control(me, inp, FIXED_STEP);
             this.match.physics(me, FIXED_STEP);
-            if (this.netInputAcc >= 0.033) {
+            // Send edge actions (jump/roll/punch/pick) immediately so the throttle never drops them
+            if (stepEdge || this.netInputAcc >= 0.033) {
               this.netInputAcc = 0;
               this.onlineTransport.send({ t: 'input', seq, input: { ...inp } });
             }
@@ -1381,11 +1402,12 @@ export class PhaserArenaController {
     const node = scene.add
       .text(x, y, text, {
         fontFamily: '"Chakra Petch", sans-serif',
-        fontSize: '18px',
+        fontSize: '22px',
         fontStyle: 'bold',
         color,
-        stroke: '#070a10',
-        strokeThickness: 4,
+        stroke: '#05070c',
+        strokeThickness: 5,
+        resolution: this.textRes,
       })
       .setOrigin(0.5);
     this.fxLayer.add(node);
@@ -1762,16 +1784,19 @@ export class PhaserArenaController {
 
       const shieldGfx = scene.add.graphics();
 
-      const labelGroup = scene.add.container(0, -70);
+      const labelGroup = scene.add.container(0, -76);
       const hpGfx = scene.add.graphics();
       const nameText = scene.add
-        .text(0, -14, p.name, {
+        .text(0, -19, p.name, {
           fontFamily: '"Chakra Petch", sans-serif',
-          fontSize: '12px',
+          fontSize: '15px',
           fontStyle: 'bold',
-          color: isMe ? '#fde68a' : '#f1f5f9',
-          stroke: '#070a10',
-          strokeThickness: 3.5,
+          color: isMe ? '#fef08a' : '#ffffff',
+          backgroundColor: 'rgba(6, 9, 15, 0.72)',
+          stroke: '#05070c',
+          strokeThickness: 4.5,
+          resolution: this.textRes,
+          padding: { left: 6, right: 6, top: 2, bottom: 2 },
         })
         .setOrigin(0.5);
       labelGroup.add([hpGfx, nameText]);
@@ -1998,8 +2023,8 @@ export class PhaserArenaController {
         rig.shieldGfx.strokeCircle(0, -HIT_H / 2 + 4, 31);
       }
 
-      // Floating health bar + ammo micro-bar + name
-      rig.labelGroup.setPosition(0, -70 + bob);
+      // Floating health bar + ammo micro-bar + crisp name badge
+      rig.labelGroup.setPosition(0, -76 + bob);
       if (rig.lastName !== p.name) {
         rig.nameText.setText(p.name);
         rig.lastName = p.name;
@@ -2008,26 +2033,30 @@ export class PhaserArenaController {
       const hpPct = clamp(hpInt / 100, 0, 1);
       const hg = rig.hpGfx;
       hg.clear();
-      hg.fillStyle(0x070a10, 0.85);
-      hg.fillRoundedRect(-25, -4, 50, 7, 2.5);
+      hg.fillStyle(0x05070c, 0.92);
+      hg.fillRoundedRect(-30, -5, 60, 10, 3);
+      hg.lineStyle(1, 0xffffff, 0.22);
+      hg.strokeRoundedRect(-30, -5, 60, 10, 3);
       const hpColor = hpInt > 55 ? 0x9dff3c : hpInt > 26 ? 0xffb020 : 0xff3b30;
       hg.fillStyle(hpColor, 1);
       if (hpPct > 0) {
-        hg.fillRoundedRect(-23.5, -2.5, 47 * hpPct, 4, 1.5);
+        hg.fillRoundedRect(-28, -3, 56 * hpPct, 6, 2);
       }
       if (p.weapon) {
         const amPct = clamp(p.ammo / Math.max(1, WEAPONS[p.weapon].ammo), 0, 1);
-        hg.fillStyle(hexToNum(WEAPONS[p.weapon].c), 0.92);
+        hg.fillStyle(0x05070c, 0.85);
+        hg.fillRect(-28, 6, 56, 3);
+        hg.fillStyle(hexToNum(WEAPONS[p.weapon].c), 1);
         if (amPct > 0) {
-          hg.fillRect(-23.5, 3.5, 47 * amPct, 2);
+          hg.fillRect(-28, 6, 56 * amPct, 3);
         }
       }
       if (isMe) {
-        hg.fillStyle(0xfde68a, 1);
+        hg.fillStyle(0xfef08a, 1);
         hg.beginPath();
-        hg.moveTo(-4, -27);
-        hg.lineTo(4, -27);
-        hg.lineTo(0, -21);
+        hg.moveTo(-5, -39);
+        hg.lineTo(5, -39);
+        hg.lineTo(0, -32);
         hg.closePath();
         hg.fill();
       }
@@ -2078,6 +2107,7 @@ export class PhaserArenaController {
     if (!scene || !this.pickupLayer) return;
 
     const me = this.match.byId(this.localId);
+    const isTouchRecent = Boolean(this.touchInput && performance.now() - this.touchInput.lastTouchAt < 15_000);
     let nearestId = -1;
     let nearestLabel = '';
     let nearestX = 0;
@@ -2088,43 +2118,66 @@ export class PhaserArenaController {
     for (const k of this.match.pickups) {
       seen.add(k.id);
       const colHex = k.kind === 'health' ? 0x9dff3c : hexToNum(WEAPONS[k.w].c);
+      const labelStr = k.kind === 'health' ? '+38 CAN' : WEAPONS[k.w].n;
+      const labelKey = k.kind === 'health' ? 'health' : k.w;
+      const labelColor =
+        k.kind === 'health' ? '#bef264' : `#${lightenColor(colHex, 0.38).toString(16).padStart(6, '0')}`;
+
       let node = this.pickups.get(k.id);
       if (!node) {
         const container = scene.add.container(k.x, k.y);
         const glow = scene.add
           .image(0, 0, TEXTURE_KEYS.glow)
           .setBlendMode(Phaser.BlendModes.ADD)
-          .setScale(0.72)
-          .setAlpha(0.32);
-        const ring = scene.add.image(0, 14, TEXTURE_KEYS.ring).setScale(0.35, 0.12).setAlpha(0.65);
+          .setScale(0.84)
+          .setAlpha(0.36);
+        const ring = scene.add.image(0, 14, TEXTURE_KEYS.ring).setScale(0.4, 0.14).setAlpha(0.75);
         const icon = scene.add.image(
           0,
           0,
           k.kind === 'health' ? TEXTURE_KEYS.medkit : TEXTURE_KEYS.weapon(k.w),
         );
-        container.add([glow, ring, icon]);
+        const label = scene.add
+          .text(0, -24, labelStr, {
+            fontFamily: '"Chakra Petch", sans-serif',
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: labelColor,
+            backgroundColor: 'rgba(6, 9, 15, 0.88)',
+            stroke: '#05070c',
+            strokeThickness: 3.5,
+            resolution: this.textRes,
+            padding: { left: 6, right: 6, top: 2, bottom: 2 },
+          })
+          .setOrigin(0.5, 1);
+        container.add([glow, ring, icon, label]);
         this.pickupLayer.add(container);
-        node = { container, glow, ring, icon };
+        node = { container, glow, ring, icon, label, lastLabelKey: labelKey };
         this.pickups.set(k.id, node);
       }
       const bob = Math.sin(k.bob * 3.2 + this.clockT * 2.5) * 4;
       node.container.setPosition(k.x, k.y);
-      node.glow.setTint(colHex).setPosition(0, bob).setAlpha(0.3 + Math.sin(this.clockT * 4) * 0.1);
+      node.glow.setTint(colHex).setPosition(0, bob).setAlpha(0.34 + Math.sin(this.clockT * 4) * 0.12);
       node.ring.setTint(colHex);
       if (k.kind === 'health') {
-        node.icon.setTexture(TEXTURE_KEYS.medkit).setScale(0.68).setPosition(0, bob);
+        node.icon.setTexture(TEXTURE_KEYS.medkit).setScale(0.78).setPosition(0, bob);
       } else {
-        node.icon.setTexture(TEXTURE_KEYS.weapon(k.w)).setScale(0.5).setPosition(0, bob);
+        node.icon.setTexture(TEXTURE_KEYS.weapon(k.w)).setScale(0.58).setPosition(0, bob);
       }
+      if (node.lastLabelKey !== labelKey) {
+        node.label.setText(labelStr).setColor(labelColor);
+        node.lastLabelKey = labelKey;
+      }
+      node.label.setPosition(0, -22 + bob);
 
       if (me && me.alive && (k.kind === 'health' || k.ammo > 0)) {
         const d = Math.hypot(k.x - me.x, k.y - (me.y - 24));
         if (d < bestDist) {
           bestDist = d;
           nearestId = k.id;
-          nearestLabel = k.kind === 'health' ? '[E] +38 CAN' : `[E] ${WEAPONS[k.w].n}`;
+          nearestLabel = isTouchRecent ? `AL · ${labelStr}` : `[E] ${labelStr}`;
           nearestX = k.x;
-          nearestY = k.y - 24 + bob;
+          nearestY = k.y - 26 + bob;
         }
       }
     }
@@ -2133,6 +2186,8 @@ export class PhaserArenaController {
       if (!seen.has(id)) {
         node.container.destroy();
         this.pickups.delete(id);
+      } else {
+        node.label.setVisible(id !== nearestId);
       }
     }
 

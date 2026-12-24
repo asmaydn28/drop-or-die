@@ -1055,27 +1055,31 @@ function buildCoreFxTextures(scene: Phaser.Scene): void {
   buildBarrel(TEXTURE_KEYS.barrel, false);
   buildBarrel(TEXTURE_KEYS.barrelDanger, true);
 
-  // Medkit case
+  // Medkit case (high-contrast bright case + crisp dark outline for instant visibility)
   if (!scene.textures.exists(TEXTURE_KEYS.medkit)) {
     const [cv, ctx] = makeCanvas(46, 40);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#05070c';
+    ctx.lineWidth = 4.5;
+    roundRect(ctx, 16, 3, 14, 7, 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2.6;
     roundRect(ctx, 16, 3, 14, 7, 2);
     ctx.stroke();
     const g = ctx.createLinearGradient(0, 8, 0, 36);
-    g.addColorStop(0, '#f8fafc');
-    g.addColorStop(1, '#cbd5e1');
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(1, '#dbeafe');
     ctx.fillStyle = g;
     roundRect(ctx, 5, 8, 36, 27, 5);
     ctx.fill();
-    ctx.strokeStyle = '#0c121b';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#05070c';
+    ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 2.2;
     roundRect(ctx, 8, 11, 30, 21, 3.5);
     ctx.stroke();
-    ctx.fillStyle = '#10b981';
+    ctx.fillStyle = '#16a34a';
     roundRect(ctx, 19.5, 14, 7, 15, 1.5);
     ctx.fill();
     roundRect(ctx, 15.5, 18, 15, 7, 1.5);
