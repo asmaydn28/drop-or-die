@@ -35,8 +35,6 @@ packages/shared/          Ortak tipler, Zod doğrulayıcılar, delta snapshot pr
 server.ts & server/       Tek port HTTP + Next.js + WebSocket (/ws) yetkili oda sunucusu
 ```
 
-> Not: Kök dizindeki `index.html`, `css/`, `js/` ve `server.js` dosyaları ilk sürüm (v1) statik arşivi olarak tutulmaktadır ve aktif Next.js/Phaser 4.3 monorepo derlemesine dahil değildir.
-
 ## Kontroller
 
 ### Bilgisayar (PC)
@@ -86,6 +84,7 @@ Proje, tek bir Render Web Service üzerinde hem arayüzü hem de `/ws` WebSocket
 | Ayar | Değer |
 | --- | --- |
 | **Runtime / Environment** | `Node` (Node.js `>=20` — `package.json` `engines` alanında tanımlı) |
+| **Region** | `Frankfurt` (EU Central) |
 | **Build Command** | `npm install && npm run build` |
 | **Start Command** | `npm run start` |
 | **Health Check Path** | `/healthz` |

@@ -112,6 +112,8 @@ export const en: TranslationDict = {
   connConnecting: 'Connecting to server…',
   connConnected: 'Connected',
   connReconnecting: 'Reconnecting…',
+  connWaking: 'Server is waking up…',
+  connWakingHint: 'The free-tier server may be waking from sleep (this can take around 1 minute). It will connect automatically…',
   connClosed: 'Disconnected',
   targetWins: 'Target Wins',
   backLobby: 'Back to Lobby',

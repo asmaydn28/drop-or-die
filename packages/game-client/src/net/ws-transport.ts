@@ -5,6 +5,9 @@ export interface WebSocketTransportOptions {
   url?: string;
   pingIntervalMs?: number;
   maxReconnectAttempts?: number;
+  wakeAfterAttempts?: number;
+  reconnectBaseDelayMs?: number;
+  reconnectMaxDelayMs?: number;
 }
 
 function defaultWsUrl(): string {
@@ -21,6 +24,9 @@ export class WebSocketTransport implements Transport {
   private readonly url: string;
   private readonly pingIntervalMs: number;
   private readonly maxReconnectAttempts: number;
+  private readonly wakeAfterAttempts: number;
+  private readonly reconnectBaseDelayMs: number;
+  private readonly reconnectMaxDelayMs: number;
 
   private ws: WebSocket | null = null;
   private status: TransportStatus = 'idle';
@@ -41,7 +47,10 @@ export class WebSocketTransport implements Transport {
   constructor(options?: WebSocketTransportOptions) {
     this.url = options?.url ?? defaultWsUrl();
     this.pingIntervalMs = options?.pingIntervalMs ?? 2000;
-    this.maxReconnectAttempts = options?.maxReconnectAttempts ?? 8;
+    this.maxReconnectAttempts = options?.maxReconnectAttempts ?? Number.POSITIVE_INFINITY;
+    this.wakeAfterAttempts = options?.wakeAfterAttempts ?? 2;
+    this.reconnectBaseDelayMs = options?.reconnectBaseDelayMs ?? 500;
+    this.reconnectMaxDelayMs = options?.reconnectMaxDelayMs ?? 3000;
   }
 
   connect(): void {
@@ -51,7 +60,7 @@ export class WebSocketTransport implements Transport {
     }
 
     this.intentionalClose = false;
-    this.setStatus(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
+    this.setStatus(this.getRetryStatus());
 
     try {
       const socket = new WebSocket(this.url);
@@ -118,6 +127,7 @@ export class WebSocketTransport implements Transport {
 
   disconnect(): void {
     this.intentionalClose = true;
+    this.reconnectAttempts = 0;
     this.activeRoomCode = null;
     this.reconnectToken = null;
     this.pendingQueue.length = 0;
@@ -175,6 +185,10 @@ export class WebSocketTransport implements Transport {
     return this.rttMs;
   }
 
+  getReconnectAttempts(): number {
+    return this.reconnectAttempts;
+  }
+
   setActiveRoom(code: string | null): void {
     this.activeRoomCode = code;
   }
@@ -204,14 +218,22 @@ export class WebSocketTransport implements Transport {
     }
   }
 
+  private getRetryStatus(): TransportStatus {
+    if (this.reconnectAttempts <= 0) return 'connecting';
+    return this.reconnectAttempts >= this.wakeAfterAttempts ? 'waking' : 'reconnecting';
+  }
+
   private scheduleReconnect(): void {
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       this.setStatus('closed');
       return;
     }
     this.reconnectAttempts += 1;
-    this.setStatus('reconnecting');
-    const delayMs = Math.min(5000, 400 * Math.pow(1.6, this.reconnectAttempts - 1));
+    this.setStatus(this.getRetryStatus());
+    const delayMs = Math.min(
+      this.reconnectMaxDelayMs,
+      this.reconnectBaseDelayMs * Math.pow(1.5, this.reconnectAttempts - 1),
+    );
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();

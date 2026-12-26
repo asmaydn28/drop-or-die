@@ -110,6 +110,8 @@ export const tr = {
   connConnecting: 'Sunucuya bağlanılıyor…',
   connConnected: 'Bağlı',
   connReconnecting: 'Yeniden bağlanıyor…',
+  connWaking: 'Sunucu uyanıyor…',
+  connWakingHint: 'Ücretsiz sunucu uyku modundan uyanıyor olabilir (yaklaşık 1 dakika sürebilir). Bağlantı otomatik kurulacak…',
   connClosed: 'Bağlantı kesildi',
   targetWins: 'Hedef Tur',
   backLobby: 'Lobiye Dön',

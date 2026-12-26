@@ -23,9 +23,21 @@ type NextFactory = (opts: {
   port: number;
 }) => NextServerLike;
 
+function resolvePort(): number {
+  const portFlagIdx = process.argv.indexOf('--port');
+  if (portFlagIdx !== -1 && process.argv[portFlagIdx + 1]) {
+    const parsed = Number(process.argv[portFlagIdx + 1]);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  const envPort = Number(process.env.PORT || process.env.DEFAULT_APP_PORT || '3000');
+  return Number.isInteger(envPort) && envPort > 0 && envPort <= 65535 ? envPort : 3000;
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dev = process.env.NODE_ENV !== 'production';
-const port = Number(process.env.PORT || process.env.DEFAULT_APP_PORT || '3000');
+const port = resolvePort();
 const hostname = '0.0.0.0';
 const webDir = path.join(__dirname, 'apps', 'web');
 
@@ -37,9 +49,18 @@ const handle = nextApp.getRequestHandler();
 const rooms = new RoomManager();
 
 async function start(): Promise<void> {
-  await nextApp.prepare();
-  const nextUpgrade =
-    typeof nextApp.getUpgradeHandler === 'function' ? nextApp.getUpgradeHandler() : null;
+  let nextUpgrade:
+    | ((
+        req: http.IncomingMessage,
+        socket: import('node:stream').Duplex,
+        head: Buffer,
+      ) => Promise<void>)
+    | null = null;
+
+  const readyPromise = nextApp.prepare().then(() => {
+    nextUpgrade =
+      typeof nextApp.getUpgradeHandler === 'function' ? nextApp.getUpgradeHandler() : null;
+  });
 
   const server = http.createServer((req, res) => {
     const reqUrl = req.url ?? '/';
@@ -54,7 +75,15 @@ async function start(): Promise<void> {
       return;
     }
 
-    void handle(req, res);
+    readyPromise
+      .then(() => handle(req, res))
+      .catch((err) => {
+        console.error('Request handling error:', err);
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        }
+        res.end('Internal Server Error');
+      });
   });
 
   const wss = new WebSocketServer({
@@ -73,11 +102,16 @@ async function start(): Promise<void> {
       return;
     }
 
-    if (nextUpgrade) {
-      void nextUpgrade(req, socket, head);
-      return;
-    }
-    socket.destroy();
+    readyPromise
+      .then(() => {
+        if (nextUpgrade) {
+          return nextUpgrade(req, socket, head);
+        }
+        socket.destroy();
+      })
+      .catch(() => {
+        socket.destroy();
+      });
   });
 
   wss.on('connection', (ws: WebSocket) => {
@@ -126,9 +160,17 @@ async function start(): Promise<void> {
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 
-  server.listen(port, hostname, () => {
-    console.log(`DROP OR DIE ready on http://${hostname}:${port} (dev=${dev}, ws=/ws)`);
+  server.on('error', (err) => {
+    console.error('Failed to bind DROP OR DIE server:', err);
+    process.exit(1);
   });
+
+  server.listen(port, hostname, () => {
+    console.log(`DROP OR DIE listening on http://${hostname}:${port} (dev=${dev}, ws=/ws)`);
+  });
+
+  await readyPromise;
+  console.log(`DROP OR DIE Next.js ready on http://${hostname}:${port}`);
 }
 
 start().catch((err) => {

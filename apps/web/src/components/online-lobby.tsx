@@ -85,11 +85,13 @@ export function OnlineLobby({
   const statusText =
     connStatus === 'connected'
       ? `${t.connConnected}${pingMs > 0 ? ` · ${pingMs} ms` : ''}`
-      : connStatus === 'reconnecting'
-        ? t.connReconnecting
-        : connStatus === 'closed'
-          ? t.connClosed
-          : t.connConnecting;
+      : connStatus === 'waking'
+        ? t.connWaking
+        : connStatus === 'reconnecting'
+          ? t.connReconnecting
+          : connStatus === 'closed'
+            ? t.connClosed
+            : t.connConnecting;
 
   const statusColor =
     connStatus === 'connected'
@@ -145,6 +147,16 @@ export function OnlineLobby({
             <span>{statusText}</span>
           </div>
         </header>
+
+        {connStatus === 'waking' && (
+          <div
+            role="status"
+            className="rounded-lg border border-[var(--amber)]/50 bg-[var(--amber)]/12 px-4 py-2.5 text-xs text-[var(--amber)]"
+          >
+            <strong className="font-display tracking-wider">{t.connWaking}</strong>{' '}
+            <span className="text-white/85">{t.connWakingHint}</span>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="rounded-lg border border-[var(--flame)]/60 bg-[var(--flame)]/15 px-4 py-2.5 text-sm text-white">

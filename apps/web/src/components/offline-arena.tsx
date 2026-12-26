@@ -1005,11 +1005,13 @@ export function OfflineArena() {
     const connText =
       connStatus === 'connected'
         ? `${t.connConnected}${pingMs > 0 ? ` · ${pingMs} ms` : ''}`
-        : connStatus === 'reconnecting'
-          ? t.connReconnecting
-          : connStatus === 'closed'
-            ? t.connClosed
-            : t.connConnecting;
+        : connStatus === 'waking'
+          ? t.connWaking
+          : connStatus === 'reconnecting'
+            ? t.connReconnecting
+            : connStatus === 'closed'
+              ? t.connClosed
+              : t.connConnecting;
 
     return (
       <main className="flex min-h-dvh items-center justify-center bg-[#080b11] px-4 py-8 text-[var(--foreground)]">
@@ -1058,8 +1060,10 @@ export function OfflineArena() {
             </div>
           </div>
 
-          {connStatus !== 'connected' && searchSec >= 4 && (
-            <p className="text-xs text-[var(--amber)]">{t.searchingWakeHint}</p>
+          {(connStatus === 'waking' || (connStatus !== 'connected' && searchSec >= 4)) && (
+            <p className="text-xs text-[var(--amber)]">
+              {connStatus === 'waking' ? t.connWakingHint : t.searchingWakeHint}
+            </p>
           )}
 
           {roomError && (
@@ -1277,14 +1281,19 @@ export function OfflineArena() {
       )}
 
       {/* Zayıf bağlantı uyarısı (online maç) */}
-      {mode === 'online' && (connStatus === 'reconnecting' || pingMs > 140) && (
-        <div
-          role="status"
-          className="pointer-events-none fixed left-1/2 top-14 z-20 -translate-x-1/2 rounded-lg border border-[var(--amber)]/70 bg-[#0d131d]/92 px-3 py-1 font-display text-[11px] font-bold tracking-wider text-[var(--amber)]"
-        >
-          {connStatus === 'reconnecting' ? t.connReconnecting : `${t.weakConn} · ${pingMs}ms`}
-        </div>
-      )}
+      {mode === 'online' &&
+        (connStatus === 'waking' || connStatus === 'reconnecting' || pingMs > 140) && (
+          <div
+            role="status"
+            className="pointer-events-none fixed left-1/2 top-14 z-20 -translate-x-1/2 rounded-lg border border-[var(--amber)]/70 bg-[#0d131d]/92 px-3 py-1 font-display text-[11px] font-bold tracking-wider text-[var(--amber)]"
+          >
+            {connStatus === 'waking'
+              ? t.connWaking
+              : connStatus === 'reconnecting'
+                ? t.connReconnecting
+                : `${t.weakConn} · ${pingMs}ms`}
+          </div>
+        )}
 
       {/* Öldürme akışı (kill feed — güvenli React çıktısı, üst sağ) */}
       {isMatchLike && hud?.killFeed && hud.killFeed.length > 0 && !showPerf && (

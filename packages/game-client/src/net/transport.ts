@@ -1,6 +1,12 @@
 import type { ClientMessage, ServerMessage } from '@drop-or-die/shared';
 
-export type TransportStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
+export type TransportStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'waking'
+  | 'closed';
 
 export type MessageListener = (msg: ServerMessage) => void;
 export type StatusListener = (status: TransportStatus) => void;

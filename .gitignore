@@ -12,4 +12,5 @@ apps/web/out/
 .env*.local
 # Geçici dosyalar
 *.log
+*.tsbuildinfo
 .DS_Store
