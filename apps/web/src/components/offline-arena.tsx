@@ -245,6 +245,16 @@ export function OfflineArena() {
     return () => window.removeEventListener('keydown', onKey);
   }, [inGame]);
 
+  // Harita önizleme görsellerini önceden yükle (mobilde anında açılsın)
+  useEffect(() => {
+    for (const m of MAPS) {
+      if (!m.preview) continue;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = m.preview;
+    }
+  }, []);
+
   // Hızlı Oyun bekleme sayacı
   useEffect(() => {
     if (mode !== 'searching') return;
@@ -548,7 +558,7 @@ export function OfflineArena() {
         {mode !== 'splash' && (
           <header className="safe-hud-top pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2">
             {/* Top-left: Circular fighter avatar + name */}
-            <div className="pointer-events-auto min-w-0">
+            <div className="pointer-events-auto min-w-0 shrink">
               <FighterAvatarButton
                 nick={nick}
                 colorIndex={colorIndex}
@@ -557,15 +567,17 @@ export function OfflineArena() {
             </div>
 
             {/* Top-right: ? (How to play), Sound, Music, Settings, Language */}
-            <div className="pointer-events-auto flex items-center gap-1.5">
-              <PWAInstallButton t={t} compact />
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+              <div className="hidden sm:inline-flex">
+                <PWAInstallButton t={t} compact />
+              </div>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setHowToPlayOpen(true)}
                 title={t.howToPlayTitle}
                 aria-label={t.howToPlayTitle}
-                className="min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md hover:border-[var(--amber)]/60 hover:text-[var(--amber)]"
+                className="min-h-[36px] min-w-[36px] border-white/15 bg-[#0a0f18]/80 px-0 backdrop-blur-md hover:border-[var(--amber)]/60 hover:text-[var(--amber)] sm:min-h-[42px] sm:min-w-[42px]"
               >
                 <HelpCircle className="h-4 w-4" />
               </Button>
@@ -575,7 +587,7 @@ export function OfflineArena() {
                 onClick={handleToggleSound}
                 title={t.sound}
                 aria-label={t.sound}
-                className="min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md"
+                className="min-h-[36px] min-w-[36px] border-white/15 bg-[#0a0f18]/80 px-0 backdrop-blur-md sm:min-h-[42px] sm:min-w-[42px]"
               >
                 {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               </Button>
@@ -585,7 +597,7 @@ export function OfflineArena() {
                 onClick={handleToggleMusic}
                 title={t.music}
                 aria-label={t.music}
-                className={`min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md ${
+                className={`min-h-[36px] min-w-[36px] border-white/15 bg-[#0a0f18]/80 px-0 backdrop-blur-md sm:min-h-[42px] sm:min-w-[42px] ${
                   musicEnabled && soundEnabled ? '' : 'opacity-45'
                 }`}
               >
@@ -597,7 +609,7 @@ export function OfflineArena() {
                 onClick={() => setSettingsOpen(true)}
                 title={t.settings}
                 aria-label={t.settings}
-                className="min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md"
+                className="min-h-[36px] min-w-[36px] border-white/15 bg-[#0a0f18]/80 px-0 backdrop-blur-md sm:min-h-[42px] sm:min-w-[42px]"
               >
                 <Settings className="h-4 w-4" />
               </Button>
@@ -607,7 +619,7 @@ export function OfflineArena() {
                 onClick={handleToggleLocale}
                 title={t.language}
                 aria-label={t.language}
-                className="min-h-[42px] min-w-[46px] whitespace-nowrap border-white/15 bg-[#0a0f18]/78 px-2.5 backdrop-blur-md"
+                className="min-h-[36px] min-w-[36px] whitespace-nowrap border-white/15 bg-[#0a0f18]/80 px-2 backdrop-blur-md sm:min-h-[42px] sm:min-w-[46px] sm:px-2.5"
               >
                 <Languages className="h-4 w-4" />
                 <span className="hidden sm:inline">{locale.toUpperCase()}</span>
@@ -616,12 +628,12 @@ export function OfflineArena() {
           </header>
         )}
 
-        {/* MAIN MENU: strictly fullscreen title + 3 crisp mode buttons, zero clutter */}
+        {/* MAIN MENU: strictly fullscreen title + 3 crisp mode buttons, zero overlap with top bar on any phone/desktop */}
         {mode === 'menu' && (
-          <main className="fixed inset-0 z-10 flex h-dvh w-screen flex-col items-center justify-center overflow-hidden px-6">
-            <div className="animate-menu-rise flex w-full max-w-sm flex-col items-center text-center">
+          <main className="relative z-10 flex h-dvh w-screen flex-col items-center justify-center overflow-y-auto px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)] sm:px-6 sm:pt-[calc(max(0.75rem,env(safe-area-inset-top))+4.25rem)]">
+            <div className="animate-menu-rise my-auto flex w-full max-w-[320px] flex-col items-center text-center sm:max-w-sm">
               <h1
-                className="font-display text-5xl font-bold leading-none tracking-[0.12em] text-white drop-shadow-[0_8px_32px_rgba(0,0,0,0.85)] sm:text-7xl"
+                className="font-display text-[clamp(2rem,8vw,4.5rem)] font-bold leading-none tracking-[0.1em] text-white drop-shadow-[0_8px_32px_rgba(0,0,0,0.85)] [@media(max-height:460px)]:text-4xl"
                 style={{ textShadow: '0 6px 30px rgba(0,0,0,0.88), 0 0 40px rgba(255,176,32,0.22)' }}
               >
                 <span className="text-[var(--amber)]">DROP</span>{' '}
@@ -631,7 +643,7 @@ export function OfflineArena() {
 
               {/* Glowing hairline accent */}
               <div
-                className="mt-4 h-[2px] w-48 rounded-full sm:w-64"
+                className="mt-3 h-[2px] w-44 rounded-full sm:mt-4 sm:w-64"
                 style={{
                   background:
                     'linear-gradient(90deg, transparent 0%, #ffb020 35%, #ffffff 50%, #22e0ff 65%, transparent 100%)',
@@ -639,7 +651,7 @@ export function OfflineArena() {
               />
 
               {/* 3 primary mode buttons ONLY */}
-              <div className="mt-9 flex w-full flex-col gap-3 sm:mt-11 sm:gap-3.5">
+              <div className="mt-6 flex w-full flex-col gap-2.5 sm:mt-10 sm:gap-3.5 [@media(max-height:460px)]:mt-4 [@media(max-height:460px)]:gap-2">
                 <Button
                   size="lg"
                   onClick={() => {
@@ -647,7 +659,7 @@ export function OfflineArena() {
                     if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
                     setMode('quick-setup');
                   }}
-                  className="min-h-[54px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-[#ffd06b]/45 bg-[var(--amber)] font-display text-base font-bold tracking-[0.1em] text-[#080b11] shadow-[0_10px_30px_rgba(255,176,32,0.32)] transition-transform hover:scale-[1.02] hover:bg-[#ffc147] active:scale-[0.98] sm:min-h-[58px] sm:text-lg"
+                  className="min-h-[48px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-[#ffd06b]/45 bg-[var(--amber)] font-display text-sm font-bold tracking-[0.1em] text-[#080b11] shadow-[0_10px_30px_rgba(255,176,32,0.32)] transition-transform hover:scale-[1.02] hover:bg-[#ffc147] active:scale-[0.98] sm:min-h-[58px] sm:text-lg [@media(max-height:460px)]:min-h-[42px]"
                 >
                   <Zap className="h-5 w-5 shrink-0" />
                   <span>{t.quickMatch}</span>
@@ -661,7 +673,7 @@ export function OfflineArena() {
                     if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
                     setMode('bot-setup');
                   }}
-                  className="min-h-[54px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-white/22 bg-[#0b1220]/78 font-display text-base font-bold tracking-[0.1em] text-white backdrop-blur-md transition-transform hover:scale-[1.02] hover:border-white/45 hover:bg-[#131d31]/88 active:scale-[0.98] sm:min-h-[58px] sm:text-lg"
+                  className="min-h-[48px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-white/22 bg-[#0b1220]/78 font-display text-sm font-bold tracking-[0.1em] text-white backdrop-blur-md transition-transform hover:scale-[1.02] hover:border-white/45 hover:bg-[#131d31]/88 active:scale-[0.98] sm:min-h-[58px] sm:text-lg [@media(max-height:460px)]:min-h-[42px]"
                 >
                   <Play className="h-5 w-5 shrink-0 text-[var(--amber)]" />
                   <span>{t.playOffline}</span>
@@ -671,7 +683,7 @@ export function OfflineArena() {
                   variant="cyan"
                   size="lg"
                   onClick={openOnlineLobby}
-                  className="min-h-[54px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-[#7cecff]/45 bg-[var(--cyan)] font-display text-base font-bold tracking-[0.1em] text-[#061018] shadow-[0_10px_30px_rgba(34,224,255,0.25)] transition-transform hover:scale-[1.02] hover:bg-[#49e7ff] active:scale-[0.98] sm:min-h-[58px] sm:text-lg"
+                  className="min-h-[48px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-[#7cecff]/45 bg-[var(--cyan)] font-display text-sm font-bold tracking-[0.1em] text-[#061018] shadow-[0_10px_30px_rgba(34,224,255,0.25)] transition-transform hover:scale-[1.02] hover:bg-[#49e7ff] active:scale-[0.98] sm:min-h-[58px] sm:text-lg [@media(max-height:460px)]:min-h-[42px]"
                 >
                   <Users className="h-5 w-5 shrink-0" />
                   <span>{t.playOnline}</span>

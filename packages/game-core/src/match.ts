@@ -345,6 +345,8 @@ export class Match {
         lastX: 100,
         lastY: 700,
         patrolX: this.mapW / 2,
+        swapCd: 0,
+        lastDroppedPickupId: -1,
       },
       pending: false,
     };
@@ -458,6 +460,9 @@ export class Match {
         p.ai.lastX = p.x;
         p.ai.lastY = p.y;
         p.ai.patrolX = randRange(this.rng, 140, this.mapW - 140);
+        p.ai.swapCd = 0;
+        p.ai.lastDroppedPickupId = -1;
+        p.ai.goal = null;
       }
       this.resolveSolids(p, true);
     });
@@ -1109,9 +1114,9 @@ export class Match {
     this.events.push({ t: 'punch', x: px, y: py, hit, c: p.color, f: p.facing });
   }
 
-  dropWeapon(p: PlayerState, vx?: number, vy?: number): void {
-    if (!p.weapon) return;
-    this.pickups.push({
+  dropWeapon(p: PlayerState, vx?: number, vy?: number): PickupState | null {
+    if (!p.weapon) return null;
+    const dropped: PickupState = {
       id: this.pkId++,
       x: p.x,
       y: p.y - 26,
@@ -1122,9 +1127,11 @@ export class Match {
       ammo: p.ammo,
       life: DROPPED_WEAPON_LIFE,
       bob: 0,
-    });
+    };
+    this.pickups.push(dropped);
     p.weapon = null;
     p.ammo = 0;
+    return dropped;
   }
 
   pickAction(p: PlayerState): void {
@@ -1134,6 +1141,15 @@ export class Match {
     for (const k of this.pickups) {
       if (k.kind === 'weapon' && k.ammo <= 0) continue;
       if (k.kind === 'health' && p.hp >= PLAYER_MAX_HP) continue;
+      // Bots temporarily ignore the exact weapon they just dropped so they never juggle it
+      if (
+        p.bot &&
+        k.kind === 'weapon' &&
+        p.ai.swapCd > 0 &&
+        k.id === p.ai.lastDroppedPickupId
+      ) {
+        continue;
+      }
       const d = Math.hypot(k.x - p.x, k.y - (p.y - 26));
       if (d < bd) {
         bd = d;
@@ -1146,7 +1162,13 @@ export class Match {
         p.hp = Math.min(PLAYER_MAX_HP, p.hp + HEALTH_PACK_HEAL);
         this.events.push({ t: 'heal', x: p.x, y: p.y - 34 });
       } else {
-        if (p.weapon) this.dropWeapon(p, p.facing * 200, -240);
+        if (p.weapon) {
+          const prev = this.dropWeapon(p, p.facing * 200, -240);
+          if (p.bot && prev) {
+            p.ai.lastDroppedPickupId = prev.id;
+            p.ai.swapCd = 2.0;
+          }
+        }
         p.weapon = best.w;
         p.ammo = best.ammo;
         p.regrabT = REGRAB;
@@ -1155,7 +1177,11 @@ export class Match {
       const idx = this.pickups.indexOf(best);
       if (idx >= 0) this.pickups.splice(idx, 1);
     } else if (p.weapon) {
-      this.dropWeapon(p, p.facing * 430, -200);
+      const prev = this.dropWeapon(p, p.facing * 430, -200);
+      if (p.bot && prev) {
+        p.ai.lastDroppedPickupId = prev.id;
+        p.ai.swapCd = 1.6;
+      }
       this.events.push({ t: 'throw', x: p.x, y: p.y - 28 });
     }
   }
@@ -1532,6 +1558,13 @@ export class Match {
     p.ai.fireT -= dt;
     p.ai.jumpT -= dt;
     if (p.ai.turnT > 0) p.ai.turnT -= dt;
+    if (p.ai.swapCd > 0) p.ai.swapCd -= dt;
+
+    // Immediately drop stale pickup goals so bots never chase deleted items or misfire throw
+    if (p.ai.goal && isPickupGoal(p.ai.goal) && !this.pickups.includes(p.ai.goal)) {
+      p.ai.goal = null;
+      p.ai.t = 0;
+    }
 
     // Stuck detection so bots NEVER freeze against pillars, corners, or standing players
     const movedSinceCheck = Math.hypot(p.x - p.ai.lastX, p.y - p.ai.lastY);
@@ -1542,7 +1575,7 @@ export class Match {
       p.ai.lastX = p.x;
       p.ai.lastY = p.y;
     }
-    if (p.ai.stuckT > 0.62) {
+    if (p.ai.stuckT > (isHard ? 0.52 : 0.65)) {
       p.ai.stuckT = 0;
       p.ai.lastX = p.x;
       p.ai.lastY = p.y;
@@ -1562,33 +1595,43 @@ export class Match {
 
     const needsGun = !p.weapon || p.ammo <= 0;
     if (p.ai.t <= 0) {
-      p.ai.t = isHard ? 0.16 + this.rng.next() * 0.14 : isEasy ? 0.34 + this.rng.next() * 0.24 : 0.22 + this.rng.next() * 0.2;
+      p.ai.t = isHard
+        ? 0.14 + this.rng.next() * 0.12
+        : isEasy
+          ? 0.38 + this.rng.next() * 0.24
+          : 0.22 + this.rng.next() * 0.18;
 
       let en: PlayerState | null = null;
       let ed = 1e9;
       for (const o of this.players) {
         if (o === p || !o.alive || this.areTeammates(p, o)) continue;
-        const d = Math.hypot(o.x - p.x, o.y - p.y);
-        if (d < ed) {
-          ed = d;
+        // Prefer slightly closer OR lower-HP exposed enemies on Hard for realistic target focus
+        const rawD = Math.hypot(o.x - p.x, o.y - p.y);
+        const scoreD = isHard ? rawD * (0.72 + (o.hp / PLAYER_MAX_HP) * 0.38) : rawD;
+        if (scoreD < ed) {
+          ed = rawD;
           en = o;
         }
       }
       p.ai.target = en;
 
-      // Closest valid weapon and health pickups
+      // Closest valid weapon and health pickups (ignoring just-dropped weapon while swapCd active)
       let wpk: PickupState | null = null;
       let wpd = 1e9;
       let hpk: PickupState | null = null;
       let hpd = 1e9;
+      const canSwapUpgrade = p.ai.swapCd <= 0;
       for (const k of this.pickups) {
-        const d = Math.hypot(k.x - p.x, k.y - p.y);
+        const d = Math.hypot(k.x - p.x, k.y - (p.y - 26));
         if (k.kind === 'weapon' && k.ammo > 0) {
+          if (!canSwapUpgrade && k.id === p.ai.lastDroppedPickupId) continue;
+          // If already holding a weapon with ammo, only consider strictly better pickups
+          if (!needsGun && k.ammo <= Math.max(p.ammo + 3, 4)) continue;
           if (d < wpd) {
             wpd = d;
             wpk = k;
           }
-        } else if (k.kind === 'health' && p.hp <= (isHard ? 68 : 58)) {
+        } else if (k.kind === 'health' && p.hp <= (isHard ? 72 : isEasy ? 50 : 60)) {
           if (d < hpd) {
             hpd = d;
             hpk = k;
@@ -1596,23 +1639,21 @@ export class Match {
         }
       }
 
-      const fleeForHealth = hpk && p.hp < (isHard ? 52 : 38) && hpd < (isHard ? 620 : 380);
+      const fleeForHealth = hpk && p.hp < (isHard ? 55 : isEasy ? 30 : 40) && hpd < (isHard ? 640 : 400);
       if (fleeForHealth) {
         p.ai.goal = hpk;
       } else if (needsGun) {
-        // Silahsızken rakibe koşmak yerine ÖNCE silah ara; sadece silah yoksa veya rakip burnunun dibindeyse yumruk at
-        const meleeEngageDist = isEasy ? 105 : isHard ? 88 : 96;
+        const meleeEngageDist = isEasy ? 105 : isHard ? 84 : 94;
         if (wpk && (!en || ed > meleeEngageDist)) {
           p.ai.goal = wpk;
         } else if (en && ed <= meleeEngageDist) {
           p.ai.goal = en;
         } else {
-          // Haritada silah yoksa ya da alınamıyorsa yakın sağlık paketini veya devriye/rakip pozisyonunu seç
           p.ai.goal = hpk ?? en;
         }
       } else if (en) {
-        // Silahlıyken yakında çok düşük mermimiz varsa yedek silaha yönel
-        if (p.ammo <= 2 && wpk && wpd < 340 && (!isEasy || this.rng.next() < 0.45)) {
+        // Only go seek a replacement weapon when genuinely running dry & not on swap cooldown
+        if (canSwapUpgrade && p.ammo <= 2 && wpk && wpd < 340 && (!isEasy || this.rng.next() < 0.35)) {
           p.ai.goal = wpk;
         } else {
           p.ai.goal = en;
@@ -1621,7 +1662,9 @@ export class Match {
         p.ai.goal = wpk ?? hpk;
       }
 
-      if (this.rng.next() < (isHard ? 0.36 : 0.28)) {
+      // Human-like strafe rhythm
+      const strafeFlipChance = isHard ? 0.4 : isEasy ? 0.2 : 0.3;
+      if (this.rng.next() < strafeFlipChance) {
         p.ai.strafe = p.ai.strafe > 0 ? -1 : 1;
       }
       if (Math.abs(p.x - p.ai.patrolX) < 60) {
@@ -1632,7 +1675,6 @@ export class Match {
     const goal = p.ai.goal;
     const en = p.ai.target;
     if (!goal) {
-      // No goal yet: actively patrol instead of standing frozen!
       const pdx = p.ai.patrolX - p.x;
       inp.mx = Math.abs(pdx) > 30 ? Math.sign(pdx) : p.ai.strafe;
       inp.fire = false;
@@ -1640,7 +1682,8 @@ export class Match {
       return;
     }
 
-    if (p.weapon && p.ammo <= 0) {
+    // Safely discard an empty gun only once when ready (never spam pick every frame)
+    if (p.weapon && p.ammo <= 0 && p.fireCd <= 0) {
       inp.pick = true;
     }
 
@@ -1648,6 +1691,7 @@ export class Match {
     const dy = goal.y - p.y;
     const dist = Math.hypot(dx, dy);
     const isPick = isPickupGoal(goal);
+    const centerPickDist = isPick ? Math.hypot(goal.x - p.x, goal.y - (p.y - 26)) : Infinity;
     const w = p.weapon && p.ammo > 0 ? WEAPONS[p.weapon] : null;
     const hasClearToEn = en ? this.los(p.x, p.y - AIM_Y, en.x, en.y - 28) : false;
 
@@ -1655,24 +1699,52 @@ export class Match {
     if (isPick) {
       mx = Math.abs(dx) > 10 ? Math.sign(dx) : 0;
     } else if (!w) {
-      // Unarmed combat: if weapon exists nearby don't stay passive; otherwise actively flank/engage enemy
       if (en && Math.abs(dx) > 20) mx = Math.sign(dx);
       else mx = p.ai.strafe;
     } else {
-      const want = clamp(w.range * (isHard ? 0.68 : 0.64), 160, 480);
+      // Weapon-specific optimal engagement distance (feels genuinely tactical & human!)
+      let wantMin = 150;
+      let wantMax = 340;
+      switch (w.key) {
+        case 'shotgun':
+          wantMin = 95;
+          wantMax = 185;
+          break;
+        case 'uzi':
+          wantMin = 130;
+          wantMax = 240;
+          break;
+        case 'pistol':
+          wantMin = 190;
+          wantMax = 320;
+          break;
+        case 'rifle':
+          wantMin = 240;
+          wantMax = 410;
+          break;
+        case 'rocket':
+          // Never hug target with a rocket launcher!
+          wantMin = isHard ? 245 : 195;
+          wantMax = 460;
+          break;
+        case 'sniper':
+          wantMin = isHard ? 390 : 320;
+          wantMax = 620;
+          break;
+      }
+
       if (!hasClearToEn) {
-        // Obstacle or floor blocks LoS to idle player: ALWAYS push aggressively to flank!
         mx = Math.abs(dx) > 28 ? Math.sign(dx) : p.ai.strafe;
-      } else if (dist > want * 1.12) {
+      } else if (dist > wantMax) {
         mx = Math.sign(dx);
-      } else if (dist < want * 0.45 && en && en.weapon) {
-        // Back off gently to keep weapon range while strafing
+      } else if (dist < wantMin && (en?.weapon || w.key === 'rocket')) {
+        // Kite backward cleanly to preserve ideal weapon range / avoid self-blast
         mx = -Math.sign(dx || p.ai.strafe);
       } else {
-        // NEVER stand still in sweet spot — weave & strafe realistically!
         mx = p.ai.strafe;
       }
-      // Keep bots from pinning themselves in map corners against a wall
+
+      // Avoid pinning self against arena edges
       if (p.x < 70 && mx < 0) {
         mx = 1;
         p.ai.strafe = 1;
@@ -1682,15 +1754,15 @@ export class Match {
       }
     }
 
-    // Normal & Hard bots step away from burning/low-HP barrels
+    // Normal & Hard bots step/roll away from burning barrels
     if (!isEasy) {
       for (const b of this.barrels) {
         if (!b.alive && b.fuse > 0) {
           const bd = Math.hypot(p.x - b.x, p.y - b.y);
-          if (bd < 160) {
+          if (bd < BARREL_BLAST_RADIUS + 26) {
             mx = p.x >= b.x ? 1 : -1;
             p.ai.strafe = mx >= 0 ? 1 : -1;
-            if (p.onGround && p.rollCd <= 0 && bd < 120) inp.roll = true;
+            if (p.onGround && p.rollCd <= 0 && bd < BARREL_BLAST_RADIUS * 0.9) inp.roll = true;
             break;
           }
         }
@@ -1751,7 +1823,6 @@ export class Match {
     inp.mx = mx;
 
     if (p.onGround && p.ai.jumpT <= 0 && !inp.jump) {
-      // Drop through one-way platforms smoothly to reach targets below
       if (p.onOneWay && dy > 66 && Math.abs(dx) < 320) {
         inp.down = true;
         inp.jump = true;
@@ -1759,15 +1830,38 @@ export class Match {
       } else {
         let jump = false;
         let nextCd = 0.72;
-        // Climb up toward higher targets / weapons / better LoS
         if (dy < -58 && Math.abs(dx) < 280) {
           jump = true;
           nextCd = 0.72 + this.rng.next() * 0.25;
-        } else if (!isPick && !hasClearToEn && Math.abs(dx) < 360 && this.rng.next() < (isHard ? 0.08 : 0.03)) {
+        } else if (
+          w?.key === 'sniper' &&
+          !isEasy &&
+          p.y > this.mapH - 220 &&
+          this.rng.next() < 0.04
+        ) {
+          // Snipers occasionally hop onto elevated platforms for better angles
+          jump = true;
+          nextCd = 1.05;
+        } else if (
+          !isPick &&
+          !hasClearToEn &&
+          Math.abs(dx) < 360 &&
+          this.rng.next() < (isHard ? 0.09 : 0.03)
+        ) {
           jump = true;
           nextCd = 0.9;
+        } else if (
+          isHard &&
+          !isPick &&
+          hasClearToEn &&
+          en?.input.fire &&
+          this.rng.next() < 0.025
+        ) {
+          // Occasional combat hop during firefights to throw off enemy aim
+          jump = true;
+          nextCd = 1.15;
         }
-        // Leap cleanly over solid cover / containers / subway car
+
         const aheadX = p.x + Math.sign(mx || p.facing) * 38;
         for (const t of this.solids) {
           if (aheadX > t.x - 6 && aheadX < t.x + t.w + 6 && p.y > t.y + 8 && p.y - PH < t.y + t.h) {
@@ -1784,7 +1878,13 @@ export class Match {
     }
 
     if (isPick) {
-      if (dist < 56 && (!p.weapon || p.ammo <= 0 || goal.kind === 'health' || p.ammo <= 2)) {
+      // Exact center-to-pickup check matches pickAction() so bots NEVER trigger throw fallback
+      const wantsPickup =
+        goal.kind === 'health' ||
+        !p.weapon ||
+        p.ammo <= 0 ||
+        (p.ai.swapCd <= 0 && p.ammo <= 2 && goal.ammo > Math.max(p.ammo + 3, 4) && goal.id !== p.ai.lastDroppedPickupId);
+      if (centerPickDist < PICKUP_INTERACT_RADIUS - 4 && wantsPickup) {
         inp.pick = true;
       }
       inp.fire = false;
@@ -1802,32 +1902,93 @@ export class Match {
     if (en) {
       const ex = en.x;
       const ey = en.y - 28;
-      const err = (this.rng.next() - 0.5) * D.err * (1 + dist / 820);
-      const lead = w ? dist / w.spd : 0;
+      let aimX = ex;
+      let aimY = ey;
+      let hasShotTarget = hasClearToEn;
+      let shootingBarrel = false;
+
+      // Tactical explosive barrel shot for Normal & Hard bots when enemy is near a live barrel
+      if (w && !isEasy) {
+        for (const b of this.barrels) {
+          if (!b.alive) continue;
+          const enemyToBarrel = Math.hypot(en.x - b.x, en.y - 24 - (b.y - 22));
+          const selfToBarrel = Math.hypot(p.x - b.x, p.y - 24 - (b.y - 22));
+          if (
+            enemyToBarrel < BARREL_BLAST_RADIUS * 0.92 &&
+            selfToBarrel > BARREL_BLAST_RADIUS * 1.08 &&
+            selfToBarrel < w.range * 1.35 &&
+            this.los(p.x, p.y - AIM_Y, b.x, b.y - 22) &&
+            (isHard || this.rng.next() < 0.55)
+          ) {
+            aimX = b.x;
+            aimY = b.y - 22;
+            hasShotTarget = true;
+            shootingBarrel = true;
+            break;
+          }
+        }
+      }
+
+      const shotDist = Math.hypot(aimX - p.x, aimY - (p.y - AIM_Y));
+      const errScale = isHard ? 0.85 : isEasy ? 1.25 : 1.0;
+      const err = (this.rng.next() - 0.5) * D.err * errScale * (1 + shotDist / 840);
+      const lead = w ? shotDist / w.spd : 0;
+      if (!shootingBarrel && w) {
+        const leadMult = isHard ? 0.96 : isEasy ? 0.25 : 0.72;
+        aimX += en.vx * lead * leadMult;
+        aimY += en.vy * lead * (isHard ? 0.52 : isEasy ? 0.15 : 0.42);
+      }
+      // Rocket gravity arc compensation so Normal & Hard bots lob rockets accurately
+      if (w?.rocket && !isEasy) {
+        const g = w.gravity ?? ROCKET_GRAVITY;
+        aimY -= 0.5 * g * lead * lead * (isHard ? 1.0 : 0.7);
+      }
+
       inp.aimMode = 'stick';
-      inp.aim = ang(p.x, p.y - AIM_Y, ex + en.vx * lead * (isHard ? 0.95 : 0.7), ey + en.vy * lead * 0.45) + err;
+      inp.aim = ang(p.x, p.y - AIM_Y, aimX, aimY) + err;
+
+      // Friendly-fire awareness in team mode: hold shot if an ally stands right on the firing line
+      let allyBlocking = false;
+      if (this.settings.teamMode && !isEasy && w) {
+        const aimCos = Math.cos(inp.aim);
+        const aimSin = Math.sin(inp.aim);
+        for (const a of this.players) {
+          if (a === p || !a.alive || !this.areTeammates(p, a)) continue;
+          const ax = a.x - p.x;
+          const ay = a.y - 28 - (p.y - AIM_Y);
+          const proj = ax * aimCos + ay * aimSin;
+          if (proj > 12 && proj < shotDist - 24) {
+            const perp = Math.abs(-ax * aimSin + ay * aimCos);
+            if (perp < 28) {
+              allyBlocking = true;
+              break;
+            }
+          }
+        }
+      }
 
       if (p.weapon && p.ammo > 0 && w) {
-        if (hasClearToEn && dist < w.range * 1.48 && p.ai.fireT <= 0) {
+        const rocketTooClose = w.rocket && shotDist < 155 && !isEasy;
+        if (hasShotTarget && !allyBlocking && !rocketTooClose && shotDist < w.range * 1.48 && p.ai.fireT <= 0) {
           inp.fire = true;
-          if (this.rng.next() < (isHard ? 0.28 : 0.42)) {
-            p.ai.fireT = D.react * randRange(this.rng, 0.55, 1.35);
+          if (this.rng.next() < (isHard ? 0.24 : isEasy ? 0.52 : 0.38)) {
+            p.ai.fireT = D.react * randRange(this.rng, 0.55, 1.3);
           }
         } else {
           inp.fire = false;
         }
       } else if (!p.weapon) {
         inp.fire = false;
-        const punchChance = isEasy ? 0.52 : isHard ? 0.9 : 0.72;
+        const punchChance = isEasy ? 0.48 : isHard ? 0.92 : 0.72;
         if (dist < 60 && Math.abs(en.y - p.y) < 56 && p.punchCd <= 0 && this.rng.next() < punchChance) {
           inp.punch = true;
         }
       } else {
         inp.fire = false;
-        inp.pick = true;
+        if (p.fireCd <= 0) inp.pick = true;
       }
 
-      // Smart roll-dodging of incoming shots & rockets
+      // Smart roll-dodging of incoming bullets, snipers & rockets
       if (p.rollCd <= 0 && p.onGround) {
         let incoming = false;
         let rocketNear = false;
@@ -1836,16 +1997,24 @@ export class Match {
           const bx = p.x - b.x;
           const by = p.y - 28 - b.y;
           const bd = Math.hypot(bx, by);
-          if (bd < (b.type === 'rocket' ? 240 : 190) && bx * b.vx + by * b.vy > 0) {
+          if (bd < (b.type === 'rocket' ? 250 : 200) && bx * b.vx + by * b.vy > 0) {
             incoming = true;
             if (b.type === 'rocket') rocketNear = true;
             break;
           }
         }
-        const dodgeChance = isEasy ? 0.04 : isHard ? (rocketNear ? 0.22 : 0.13) : rocketNear ? 0.15 : 0.085;
+        const dodgeChance = isEasy
+          ? 0.035
+          : isHard
+            ? rocketNear
+              ? 0.28
+              : 0.16
+            : rocketNear
+              ? 0.17
+              : 0.09;
         if (
           (incoming && this.rng.next() < dodgeChance * D.aggr * 1.35) ||
-          (!isEasy && dist < 260 && en.input.fire && this.rng.next() < 0.018 * D.aggr)
+          (!isEasy && dist < 280 && en.input.fire && this.rng.next() < 0.02 * D.aggr)
         ) {
           inp.roll = true;
         }

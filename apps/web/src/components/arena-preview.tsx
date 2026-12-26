@@ -76,21 +76,34 @@ export function ArenaThumbnail({
   className = 'w-full h-16',
   showGeometryOverlay = true,
 }: ArenaThumbnailProps) {
+  const [retryCount, setRetryCount] = useState(0);
   const [imgFailed, setImgFailed] = useState(false);
   const map = MAPS[mapIdx] ?? MAPS[0]!;
   const th = PREVIEW_THEMES[mapIdx] ?? PREVIEW_THEMES[0]!;
   const mw = map.w || WW;
   const mh = map.h || WH;
   const gradId = `arena-sky-${mapIdx}`;
+  const imgSrc = map.preview
+    ? retryCount > 0
+      ? `${map.preview}?r=${retryCount}`
+      : map.preview
+    : null;
 
   return (
     <div className={`relative overflow-hidden bg-[#080b11] ${className}`}>
-      {map.preview && !imgFailed ? (
+      {imgSrc && !imgFailed ? (
         <img
-          src={map.preview}
+          src={imgSrc}
           alt={map.name}
           loading="eager"
-          onError={() => setImgFailed(true)}
+          decoding="async"
+          onError={() => {
+            if (retryCount < 1) {
+              setRetryCount((c) => c + 1);
+            } else {
+              setImgFailed(true);
+            }
+          }}
           className="h-full w-full object-cover object-center"
         />
       ) : null}

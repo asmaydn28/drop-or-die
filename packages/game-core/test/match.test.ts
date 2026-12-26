@@ -807,5 +807,70 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
     expect(p3.facing).toBe(-1);
     expect(p2.hp).toBeLessThan(prevP2Hp);
   });
-});
 
+  it('prevents bots from repeatedly picking up and dropping weapons in a swap loop', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(4242);
+    const roster: RosterEntry[] = [
+      { id: 'bot1', name: 'Bot1', color: '#ffb020', ci: 0, bot: true },
+      { id: 'human', name: 'Target', color: '#22e0ff', ci: 1, bot: false },
+    ];
+    const match = new Match(0, safeSettings({ map: 0, barrels: false, botLevel: 'normal' }), roster, {
+      rng,
+      clock,
+    });
+    match.phase = 'playing';
+    const bot = placePlayer(match, 'bot1', 600, 820);
+    placePlayer(match, 'human', 1200, 820);
+    bot.weapon = 'pistol';
+    bot.ammo = 2;
+
+    // Spawn two competing weapon pickups right under the bot's feet
+    match.pickups.push(
+      { id: 9001, x: 604, y: 794, vx: 0, vy: 0, kind: 'weapon', w: 'uzi', ammo: 18, life: 30, bob: 0 },
+      { id: 9002, x: 600, y: 794, vx: 0, vy: 0, kind: 'weapon', w: 'rifle', ammo: 16, life: 30, bob: 0 },
+    );
+
+    let swapOrThrowCount = 0;
+    for (let i = 0; i < 150; i++) {
+      match.events.length = 0;
+      match.setInput('human', createDefaultInput());
+      match.step(FIXED_STEP);
+      for (const ev of match.events) {
+        if (ev.t === 'pick' || ev.t === 'throw') swapOrThrowCount += 1;
+      }
+    }
+
+    // Bot should pick up once and fight calmly — never juggle back and forth!
+    expect(swapOrThrowCount).toBeLessThanOrEqual(2);
+    expect(bot.weapon).not.toBeNull();
+  });
+
+  it('allows hard bots to tactically shoot explosive barrels near enemies when self is safe', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(7777);
+    const roster: RosterEntry[] = [
+      { id: 'bot1', name: 'ProBot', color: '#ffb020', ci: 0, bot: true },
+      { id: 'enemy', name: 'Enemy', color: '#22e0ff', ci: 1, bot: false },
+    ];
+    const match = new Match(0, safeSettings({ map: 0, barrels: true, botLevel: 'hard' }), roster, {
+      rng,
+      clock,
+    });
+    match.phase = 'playing';
+    const bot = placePlayer(match, 'bot1', 590, 820);
+    placePlayer(match, 'enemy', 960, 820);
+    bot.weapon = 'rifle';
+    bot.ammo = 20;
+    bot.ai.fireT = 0;
+    bot.ai.t = 0;
+
+    // Place a live barrel right beside the enemy in the clear center lane (560..1040)
+    match.barrels = [{ id: 1, x: 915, y: 820, hp: 34, alive: true, fuse: 0, src: null }];
+    match.botThink(bot, FIXED_STEP, true);
+
+    expect(bot.input.fire).toBe(true);
+    // Aim vector should point right toward the barrel slightly left of enemy
+    expect(Math.cos(bot.input.aim)).toBeGreaterThan(0.95);
+  });
+});

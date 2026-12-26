@@ -55,19 +55,28 @@ export function PhaserMenuBackdrop({ mode = 'menu' }: PhaserMenuBackdropProps) {
         ? 'bg-[#070a10]/74 backdrop-blur-[3px]'
         : 'bg-gradient-to-b from-[#06090f]/58 via-[#06090f]/42 to-[#06090f]/76';
 
+  const heroOpacity =
+    mode === 'splash' ? 'opacity-30' : mode === 'subpage' ? 'opacity-55' : 'opacity-92';
+  const heroScale =
+    mode === 'splash' ? 'scale-105 blur-[2px]' : mode === 'subpage' ? 'scale-[1.03]' : 'scale-100';
+
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#080b11]" aria-hidden="true">
-      {/* Painterly DROP OR DIE key art matching the 4 arena maps */}
+      {/* Ambient blurred fill prevents black bars on tall portrait phones while preserving exact desktop color mood */}
       <img
         src="/menu/hero.jpg"
         alt=""
-        className={`h-full w-full object-cover object-center transition-all duration-700 ${
-          mode === 'splash'
-            ? 'scale-105 opacity-30 blur-[2px]'
-            : mode === 'subpage'
-              ? 'scale-[1.03] opacity-55'
-              : 'scale-100 opacity-90'
+        decoding="async"
+        className={`absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl transition-opacity duration-700 portrait:block landscape:hidden ${
+          mode === 'splash' ? 'opacity-25' : mode === 'subpage' ? 'opacity-45' : 'opacity-70'
         }`}
+      />
+      {/* Main painter-style DROP OR DIE key art: fully visible on portrait mobile, full-bleed cover on landscape/desktop */}
+      <img
+        src="/menu/hero.jpg"
+        alt=""
+        decoding="async"
+        className={`relative h-full w-full object-center transition-all duration-700 portrait:object-contain landscape:object-cover ${heroScale} ${heroOpacity}`}
       />
       {/* Harmonizing amber-to-cyan cinematic scrim so foreground HUD & buttons pop */}
       <div className={`absolute inset-0 transition-all duration-500 ${dimClass}`} />

@@ -597,9 +597,9 @@ export class SoundEngine {
     if (!this.enabled || !this.musicEnabled || this.volume <= 0 || this.intensity <= 0.01) return;
     if ((this.ac.state as string) !== 'running') return;
     const t = this.ac.currentTime;
-    const spb = 60 / 128 / 2; // High-energy 128 BPM eighth-note grid
+    const spb = 60 / 136 / 4; // 136 BPM tight 16th-note tactical combat grid
     if (this.nextNoteTime < t) this.nextNoteTime = t + 0.04;
-    while (this.nextNoteTime < t + 0.22) {
+    while (this.nextNoteTime < t + 0.2) {
       this.playBeat(this.step, this.bar, this.nextNoteTime);
       this.step = (this.step + 1) % 16;
       if (this.step === 0) this.bar = (this.bar + 1) % 4;
@@ -610,29 +610,27 @@ export class SoundEngine {
   private playBeat(i: number, bar: number, t: number): void {
     if (!this.ac || !this.musBus) return;
     const hot = this.intensity > 0.5;
-    const rootShift = bar === 1 ? 0 : bar === 2 ? 3 : bar === 3 ? -2 : 0;
-    const bassSeq = [0, 0, 7, 0, 3, 0, 5, 0, 0, 0, 10, 7, 3, 0, 5, -2];
-    const leadSeq = [
-      12, -1, 15, 19, -1, 17, 15, 12,
-      12, -1, 19, 22, 19, -1, 17, 15,
-    ];
+    // D Phrygian war progression: D -> D -> Eb -> C (tense cinematic military feel)
+    const rootSemi = bar === 2 ? 1 : bar === 3 ? -2 : 0;
+    const d1Freq = 36.71; // Low Drop-D1
 
-    // Driving warm synth bass (audible even in calm mode!)
-    if (i % 2 === 0 || (hot && i % 4 === 3)) {
-      const semi = (bassSeq[i] ?? 0) + rootShift;
-      const f = 55 * Math.pow(2, semi / 12);
+    // 1. Heavy syncopated war-drum / taiko kick
+    const kickHit = hot
+      ? i === 0 || i === 6 || i === 8 || i === 14 || (bar === 3 && i === 11)
+      : i === 0 || i === 8;
+    if (kickHit) {
       const o = this.ac.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = f;
+      o.type = 'sine';
+      o.frequency.setValueAtTime(hot ? 148 : 118, t);
+      o.frequency.exponentialRampToValueAtTime(34, t + 0.14);
       const bq = this.ac.createBiquadFilter();
       bq.type = 'lowpass';
-      bq.frequency.setValueAtTime(hot ? 920 : 520, t);
-      bq.frequency.exponentialRampToValueAtTime(hot ? 240 : 165, t + 0.19);
-      bq.Q.value = 4.2;
+      bq.frequency.value = hot ? 220 : 155;
       const g = this.ac.createGain();
+      const accent = i === 0 || i === 8 ? 1.0 : 0.72;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(hot ? 0.36 : 0.28, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+      g.gain.linearRampToValueAtTime((hot ? 0.62 : 0.42) * accent, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
       o.connect(bq);
       bq.connect(g);
       g.connect(this.musBus);
@@ -647,23 +645,116 @@ export class SoundEngine {
       };
       o.start(t);
       o.stop(t + 0.25);
+
+      // Subtle low taiko skin thump
+      if (this.noise) {
+        const ns = this.ac.createBufferSource();
+        ns.buffer = this.noise;
+        ns.loop = true;
+        const nb = this.ac.createBiquadFilter();
+        nb.type = 'bandpass';
+        nb.frequency.value = hot ? 260 : 190;
+        nb.Q.value = 1.4;
+        const ng = this.ac.createGain();
+        ng.gain.setValueAtTime((hot ? 0.18 : 0.1) * accent, t);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+        ns.connect(nb);
+        nb.connect(ng);
+        ng.connect(this.musBus);
+        ns.onended = () => {
+          try {
+            ns.disconnect();
+            nb.disconnect();
+            ng.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+        ns.start(t, Math.random() * 0.4);
+        ns.stop(t + 0.09);
+      }
     }
 
-    // Catchy cyberpunk synth lead riff during combat
-    const leadNote = leadSeq[i] ?? -1;
-    if (leadNote >= 0) {
-      const f = 110 * Math.pow(2, (leadNote + rootShift) / 12);
+    // 2. Crisp military field snare + ghost roll fills at end of bar 4
+    const snareMain = hot && (i === 4 || i === 12);
+    const snareGhost =
+      hot &&
+      ((bar === 1 && (i === 11 || i === 15)) ||
+        (bar === 3 && (i === 10 || i === 11 || i === 13 || i === 14 || i === 15)));
+    if ((snareMain || snareGhost) && this.noise) {
+      const s = this.ac.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      const bq = this.ac.createBiquadFilter();
+      bq.type = 'bandpass';
+      bq.frequency.value = snareMain ? 1650 : 2100;
+      bq.Q.value = snareMain ? 0.9 : 1.6;
+      const g = this.ac.createGain();
+      const amp = snareMain ? 0.28 : 0.09 + (bar === 3 ? (i - 10) * 0.025 : 0);
+      g.gain.setValueAtTime(amp, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (snareMain ? 0.145 : 0.055));
+      s.connect(bq);
+      bq.connect(g);
+      g.connect(this.musBus);
+      s.onended = () => {
+        try {
+          s.disconnect();
+          bq.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      s.start(t, Math.random() * 0.5);
+      s.stop(t + (snareMain ? 0.17 : 0.07));
+    }
+
+    // 3. Driving 16th-note tactical metallic hi-hat / shrapnel pulse
+    if (this.noise && (hot ? i % 2 === 0 || i === 7 || i === 15 : i % 4 === 2)) {
+      const s = this.ac.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      const bq = this.ac.createBiquadFilter();
+      bq.type = 'highpass';
+      bq.frequency.value = i % 4 === 2 ? 7200 : 8800;
+      const g = this.ac.createGain();
+      g.gain.setValueAtTime(hot ? (i % 4 === 2 ? 0.12 : 0.065) : 0.05, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
+      s.connect(bq);
+      bq.connect(g);
+      g.connect(this.musBus);
+      s.onended = () => {
+        try {
+          s.disconnect();
+          bq.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      s.start(t, Math.random() * 0.5);
+      s.stop(t + 0.05);
+    }
+
+    // 4. Gritty chugging Drop-D war bass riff
+    const bassPattern = hot
+      ? [0, -1, 0, 0, 7, -1, 0, 1, 0, -1, 0, 0, 3, -1, 1, 0]
+      : [0, -1, -1, -1, 0, -1, -1, -1, 0, -1, -1, -1, 1, -1, -1, -1];
+    const bassNote = bassPattern[i] ?? -1;
+    if (bassNote >= 0) {
+      const f = d1Freq * Math.pow(2, (bassNote + rootSemi) / 12);
       const o = this.ac.createOscillator();
-      o.type = hot ? 'sawtooth' : 'triangle';
+      o.type = 'sawtooth';
       o.frequency.value = f;
       const bq = this.ac.createBiquadFilter();
       bq.type = 'lowpass';
-      bq.frequency.setValueAtTime(hot ? 2400 : 1200, t);
-      bq.frequency.exponentialRampToValueAtTime(hot ? 700 : 420, t + 0.16);
+      bq.frequency.setValueAtTime(hot ? 680 : 320, t);
+      bq.frequency.exponentialRampToValueAtTime(hot ? 160 : 95, t + 0.14);
+      bq.Q.value = 3.2;
       const g = this.ac.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(hot ? 0.14 : 0.08, t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+      g.gain.linearRampToValueAtTime(hot ? 0.28 : 0.2, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (hot ? 0.13 : 0.34));
       o.connect(bq);
       bq.connect(g);
       g.connect(this.musBus);
@@ -677,85 +768,81 @@ export class SoundEngine {
         }
       };
       o.start(t);
-      o.stop(t + 0.2);
+      o.stop(t + (hot ? 0.16 : 0.38));
     }
 
-    // Punchy four-on-the-floor kick drum
-    if (i % 4 === 0) {
+    // 5. Cinematic low brass / horn war stabs on downbeats (bars 0 & 2)
+    if (i === 0 && (bar === 0 || bar === 2)) {
+      const chordRoot = d1Freq * 2 * Math.pow(2, rootSemi / 12);
+      const ratios = [1, 1.498]; // Dark power fifth (D2 + A2 / Eb2 + Bb2)
+      for (const ratio of ratios) {
+        const o1 = this.ac.createOscillator();
+        const o2 = this.ac.createOscillator();
+        o1.type = 'sawtooth';
+        o2.type = 'sawtooth';
+        o1.frequency.value = chordRoot * ratio;
+        o2.frequency.value = chordRoot * ratio * 1.007; // Subtle brass chorus detune
+        const bq = this.ac.createBiquadFilter();
+        bq.type = 'lowpass';
+        bq.frequency.setValueAtTime(hot ? 980 : 520, t);
+        bq.frequency.exponentialRampToValueAtTime(hot ? 290 : 180, t + 0.78);
+        bq.Q.value = 1.8;
+        const g = this.ac.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(hot ? 0.095 : 0.06, t + 0.055);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.88);
+        o1.connect(bq);
+        o2.connect(bq);
+        bq.connect(g);
+        g.connect(this.musBus);
+        o1.onended = () => {
+          try {
+            o1.disconnect();
+            o2.disconnect();
+            bq.disconnect();
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+        o1.start(t);
+        o2.start(t);
+        o1.stop(t + 0.92);
+        o2.stop(t + 0.92);
+      }
+    }
+
+    // 6. Tense combat string/synth ostinato during active firefights
+    if (hot && (i % 2 === 0 || (bar === 2 && i === 15))) {
+      const ostinato = [0, 0, 7, 8, 7, 0, 1, 0, 0, 0, 10, 8, 7, 3, 1, 0];
+      const semi = (ostinato[i] ?? 0) + rootSemi;
+      const f = 146.83 * Math.pow(2, semi / 12); // D3 tactical ostinato
       const o = this.ac.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(hot ? 172 : 145, t);
-      o.frequency.exponentialRampToValueAtTime(38, t + 0.11);
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      const bq = this.ac.createBiquadFilter();
+      bq.type = 'bandpass';
+      bq.frequency.setValueAtTime(1150, t);
+      bq.frequency.exponentialRampToValueAtTime(520, t + 0.085);
+      bq.Q.value = 2.0;
       const g = this.ac.createGain();
-      g.gain.setValueAtTime(hot ? 0.58 : 0.42, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-      o.connect(g);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+      o.connect(bq);
+      bq.connect(g);
       g.connect(this.musBus);
       o.onended = () => {
         try {
           o.disconnect();
+          bq.disconnect();
           g.disconnect();
         } catch {
           // ignore
         }
       };
       o.start(t);
-      o.stop(t + 0.2);
-    }
-
-    // Crisp off-beat hi-hat
-    if (i % 2 === 1 && this.noise) {
-      const s = this.ac.createBufferSource();
-      s.buffer = this.noise;
-      s.loop = true;
-      const bq = this.ac.createBiquadFilter();
-      bq.type = 'highpass';
-      bq.frequency.value = 6400;
-      const g = this.ac.createGain();
-      g.gain.setValueAtTime(hot ? 0.16 : 0.08, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-      s.connect(bq);
-      bq.connect(g);
-      g.connect(this.musBus);
-      s.onended = () => {
-        try {
-          s.disconnect();
-          bq.disconnect();
-          g.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-      s.start(t, Math.random() * 0.5);
-      s.stop(t + 0.06);
-    }
-
-    // Tight snare clap on beats 2 and 4
-    if ((i === 4 || i === 12) && this.noise) {
-      const s = this.ac.createBufferSource();
-      s.buffer = this.noise;
-      s.loop = true;
-      const bq = this.ac.createBiquadFilter();
-      bq.type = 'bandpass';
-      bq.frequency.value = 1850;
-      bq.Q.value = 0.85;
-      const g = this.ac.createGain();
-      g.gain.setValueAtTime(hot ? 0.28 : 0.14, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-      s.connect(bq);
-      bq.connect(g);
-      g.connect(this.musBus);
-      s.onended = () => {
-        try {
-          s.disconnect();
-          bq.disconnect();
-          g.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-      s.start(t, Math.random() * 0.5);
-      s.stop(t + 0.16);
+      o.stop(t + 0.11);
     }
   }
 

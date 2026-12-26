@@ -72,10 +72,10 @@ export function FighterAvatarButton({ nick, colorIndex, onClick }: FighterAvatar
     <button
       type="button"
       onClick={onClick}
-      className="group flex min-h-[44px] max-w-[200px] cursor-pointer items-center gap-2.5 rounded-full border border-white/15 bg-[#0a0f18]/78 py-1 pl-1 pr-3.5 text-left backdrop-blur-md transition-all hover:border-white/35 hover:bg-[#101827]/90 active:scale-[0.98]"
+      className="group flex min-h-[38px] max-w-[128px] cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-[#0a0f18]/78 py-0.5 pl-0.5 pr-2.5 text-left backdrop-blur-md transition-all hover:border-white/35 hover:bg-[#101827]/90 active:scale-[0.98] sm:min-h-[44px] sm:max-w-[210px] sm:gap-2.5 sm:py-1 sm:pl-1 sm:pr-3.5"
     >
-      <FighterAvatarCircle color={color} sizeClass="h-9 w-9 sm:h-10 sm:w-10" />
-      <span className="truncate font-display text-sm font-bold tracking-wide text-white group-hover:text-[var(--amber)] sm:text-base">
+      <FighterAvatarCircle color={color} sizeClass="h-8 w-8 sm:h-10 sm:w-10" />
+      <span className="truncate font-display text-xs font-bold tracking-wide text-white group-hover:text-[var(--amber)] sm:text-base">
         {nick || 'Oyuncu'}
       </span>
     </button>

@@ -14,6 +14,8 @@ export interface PlayerAiState {
   lastX: number;
   lastY: number;
   patrolX: number;
+  swapCd: number;
+  lastDroppedPickupId: number;
 }
 
 export interface PlayerState {

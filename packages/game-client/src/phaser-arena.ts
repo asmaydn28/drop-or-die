@@ -1714,19 +1714,28 @@ export class PhaserArenaController {
     let needH = isLargeMap ? 880 : 660;
 
     if (me && me.alive) {
-      let nearest: PlayerState | null = null;
-      let bestD = Infinity;
-      for (const p of alive) {
-        if (p === me) continue;
-        const d = Math.hypot(p.x - me.x, p.y - me.y);
-        if (d < bestD) {
-          bestD = d;
-          nearest = p;
-        }
-      }
       const rx = me.x + this.predictor.corrX;
       const ry = me.y + this.predictor.corrY;
-      // Subtle mouse look-ahead gives better tactical sightlines!
+      // Compute bounding spread of all alive players so both mobile and PC dynamically
+      // zoom out when battles stretch across the arena and zoom in when fighters cluster close.
+      let x1 = rx;
+      let x2 = rx;
+      let y1 = ry;
+      let y2 = ry;
+      for (const p of alive) {
+        if (p === me) continue;
+        x1 = Math.min(x1, p.x);
+        x2 = Math.max(x2, p.x);
+        y1 = Math.min(y1, p.y);
+        y2 = Math.max(y2, p.y);
+      }
+
+      const spreadW = x2 - x1;
+      const spreadH = y2 - y1;
+      const groupMidX = (x1 + x2) / 2;
+      const groupMidY = (y1 + y2) / 2;
+
+      // Subtle mouse look-ahead gives better tactical sightlines on desktop
       let lookX = 0;
       let lookY = 0;
       if (this.mouseActive) {
@@ -1734,10 +1743,20 @@ export class PhaserArenaController {
         lookX = clamp((pt.x - rx) * 0.14, -120, 120);
         lookY = clamp((pt.y - (ry - AIM_Y)) * 0.11, -75, 75);
       }
-      tx = rx + (nearest ? clamp((nearest.x - rx) * 0.24, isLargeMap ? -320 : -165, isLargeMap ? 320 : 165) : 0) + lookX;
-      ty = ry - 48 + (nearest ? clamp((nearest.y - ry) * 0.18, isLargeMap ? -170 : -100, isLargeMap ? 170 : 100) : 0) + lookY;
-      needW = clamp((nearest ? bestD : isLargeMap ? 920 : 440) + (isLargeMap ? 820 : 660), isLargeMap ? 1320 : 860, isLargeMap ? 2360 : 1540);
-      needH = clamp((nearest ? Math.abs(nearest.y - ry) : 0) + (isLargeMap ? 680 : 530), isLargeMap ? 680 : 490, isLargeMap ? 1120 : 900);
+
+      // Blend smoothly between player center and combat group center so you always track your fighter AND the fight
+      tx = lerp(rx, groupMidX, alive.length > 1 ? 0.55 : 0) + lookX;
+      ty = lerp(ry, groupMidY, alive.length > 1 ? 0.45 : 0) - 44 + lookY;
+      needW = clamp(
+        spreadW + (isLargeMap ? 680 : 540),
+        isLargeMap ? 1180 : 820,
+        Math.max(isLargeMap ? 2480 : 1680, mapW + 80),
+      );
+      needH = clamp(
+        spreadH + (isLargeMap ? 560 : 460),
+        isLargeMap ? 640 : 470,
+        Math.max(isLargeMap ? 1140 : 940, mapH + 80),
+      );
     } else if (alive.length > 0) {
       let x1 = Infinity;
       let x2 = -Infinity;
@@ -1751,19 +1770,15 @@ export class PhaserArenaController {
       }
       tx = (x1 + x2) / 2;
       ty = (y1 + y2) / 2 - 42;
-      needW = clamp(x2 - x1 + 680, isLargeMap ? 1280 : 900, Math.max(1620, mapW + 80));
-      needH = clamp(y2 - y1 + 520, isLargeMap ? 680 : 520, Math.max(940, mapH + 80));
+      needW = clamp(x2 - x1 + 640, isLargeMap ? 1200 : 860, Math.max(1680, mapW + 80));
+      needH = clamp(y2 - y1 + 500, isLargeMap ? 660 : 500, Math.max(940, mapH + 80));
     }
 
-    const isMobileView = Boolean(
-      this.controlSettings.touchMode === 'on' ||
-        (this.controlSettings.touchMode === 'auto' && this.viewW <= 980),
-    );
-    const fovMult = isMobileView ? 0.78 : 1.0;
-    const maxZoom = isMobileView ? (isLargeMap ? 1.18 : 1.65) : isLargeMap ? 1.12 : 1.48;
-    const minZoom = isLargeMap ? 0.28 : 0.36;
+    // Unified dynamic zoom on both mobile and PC (no mobile FOV handicap)
+    const maxZoom = isLargeMap ? 1.12 : 1.48;
+    const minZoom = isLargeMap ? 0.28 : 0.34;
     const scale = clamp(
-      Math.min(this.viewW / (needW * fovMult), this.viewH / (needH * fovMult)),
+      Math.min(this.viewW / needW, this.viewH / needH),
       minZoom,
       maxZoom,
     );
