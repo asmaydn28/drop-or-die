@@ -417,6 +417,9 @@ export function OfflineArena() {
           initialSnapshot: msg.snapshot,
         });
         setMode('online');
+        if (showTouch && !viewport.isIos && !viewport.isPortrait) {
+          void viewport.requestLandscapeFullscreen();
+        }
       }
     });
     tr.connect();
@@ -492,6 +495,13 @@ export function OfflineArena() {
     transportRef.current?.setActiveRoom(null);
     setRoomState(null);
     setOnlineSession(null);
+    setMode('lobby');
+  };
+
+  const handleReturnToLobby = () => {
+    setOnlineSession(null);
+    setHud(null);
+    recordedMatchRef.current = false;
     setMode('lobby');
   };
 
@@ -1152,17 +1162,17 @@ export function OfflineArena() {
         />
       )}
 
-      {/* Üst HUD (güvenli alan uyumlu, parmak alanlarını açık bırakır) */}
-      <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2">
-        {/* Sol: Can + Silah Silüeti + Mermi + Harita */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+      {/* Üst HUD (güvenli alan uyumlu, mobilde kompakt görünüm) */}
+      <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2">
+        {/* Sol: Can + Silah + Tur/Harita */}
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
           {hud?.me && (
-            <div className="flex items-center gap-2.5 rounded-xl border border-white/18 bg-[#06090f]/88 px-3 py-1.5 backdrop-blur-sm">
+            <div className="flex items-center gap-1.5 rounded-lg border border-white/18 bg-[#06090f]/88 px-2 py-1 backdrop-blur-sm sm:gap-2.5 sm:rounded-xl sm:px-3 sm:py-1.5">
               <div className="flex flex-col">
-                <span className="font-display text-base font-bold leading-none tabular-nums text-white">
+                <span className="font-display text-xs font-bold leading-none tabular-nums text-white sm:text-base">
                   {hud.me.hp}
                 </span>
-                <div className="mt-1 h-2 w-14 overflow-hidden rounded-full bg-white/15 sm:w-20">
+                <div className="mt-0.5 h-1.5 w-10 overflow-hidden rounded-full bg-white/15 sm:mt-1 sm:h-2 sm:w-20">
                   <div
                     className="h-full transition-all"
                     style={{
@@ -1173,17 +1183,17 @@ export function OfflineArena() {
                   />
                 </div>
               </div>
-              <div className="flex items-center gap-2 border-l border-white/15 pl-2.5">
+              <div className="flex items-center gap-1.5 border-l border-white/15 pl-1.5 sm:gap-2 sm:pl-2.5">
                 <WeaponSilhouette
                   weapon={hud.me.weapon}
                   color={hud.me.weapon ? WEAPONS[hud.me.weapon].c : '#f4ece1'}
                   className="hidden h-4 w-9 sm:block"
                 />
                 <div>
-                  <div className="font-display text-[11px] font-bold leading-tight tracking-wide text-white/95 sm:text-xs">
+                  <div className="font-display text-[9px] font-bold leading-tight tracking-wide text-white/95 sm:text-xs">
                     {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
                   </div>
-                  <div className="font-display text-xs font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
+                  <div className="font-display text-[10px] font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
                     {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
                   </div>
                 </div>
@@ -1191,24 +1201,30 @@ export function OfflineArena() {
             </div>
           )}
 
-          <div className="hidden rounded-xl border border-white/10 bg-[#080b11]/68 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm md:block">
+          <div className="rounded-lg border border-white/10 bg-[#080b11]/68 px-1.5 py-1 font-display text-[9px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-[11px]">
             {hud?.online && hud.roomCode ? (
-              <span className="text-[var(--cyan)]">
+              <span className="hidden text-[var(--cyan)] md:inline">
                 {hud.roomCode} · {hud.pingMs ?? pingMs}ms ·{' '}
               </span>
             ) : null}
             <span>
               {t.round} {hud?.round ?? 1}/{hud?.wins ?? 3}
             </span>
-            <span className="mx-1.5 opacity-35">·</span>
-            <span className="text-[var(--amber)]">{hud?.mapName ?? MAPS[mapIdx]?.name}</span>
+            <span className="mx-1 opacity-35 sm:mx-1.5">·</span>
+            <span className="text-[var(--amber)]">
+              {hud?.players.filter((p) => p.alive).length ?? 0}/{hud?.players.length ?? 0}
+            </span>
+            <span className="hidden md:inline">
+              <span className="mx-1.5 opacity-35">·</span>
+              <span className="text-[var(--amber)]">{hud?.mapName ?? MAPS[mapIdx]?.name}</span>
+            </span>
           </div>
         </div>
 
         {/* Orta: Sayaç */}
         {isMatchLike && (
           <div
-            className={`rounded-xl border px-3.5 py-1.5 font-display text-base font-bold tabular-nums backdrop-blur-sm sm:px-5 sm:text-lg ${
+            className={`rounded-lg border px-2 py-0.5 font-display text-xs font-bold tabular-nums backdrop-blur-sm sm:rounded-xl sm:px-5 sm:py-1.5 sm:text-lg ${
               hud?.sudden
                 ? 'border-[var(--flame)] bg-[var(--flame)]/22 text-[var(--flame)]'
                 : 'border-white/12 bg-[#080b11]/78 text-white'
@@ -1472,7 +1488,7 @@ export function OfflineArena() {
                       {t.waitingHostRematch}
                     </div>
                   )}
-                  <Button variant="secondary" size="lg" onClick={handleLeaveRoom}>
+                  <Button variant="secondary" size="lg" onClick={handleReturnToLobby}>
                     <ArrowLeft className="h-4 w-4" />
                     {t.backLobby}
                   </Button>

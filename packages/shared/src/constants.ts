@@ -1,4 +1,3 @@
-export const PROTO_VERSION = 1;
 export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
 export interface PlayerColorOption {
@@ -39,32 +38,6 @@ export const BOTNAMES: readonly string[] = [
   'Nişancı',
   'Demir',
   'Şimşek',
-];
-
-export const NAMES_A: readonly string[] = [
-  'Çılgın',
-  'Sessiz',
-  'Kara',
-  'Hızlı',
-  'Ateşli',
-  'Soğuk',
-  'Yorgun',
-  'Vahşi',
-  'Gizli',
-  'Kızgın',
-];
-
-export const NAMES_B: readonly string[] = [
-  'Tetikçi',
-  'Yumruk',
-  'Kurt',
-  'Şahin',
-  'Panter',
-  'Hayalet',
-  'Bomba',
-  'Kaptan',
-  'Ninja',
-  'Cellat',
 ];
 
 export const DEFAULT_PLAYER_COLOR = '#ffb020';

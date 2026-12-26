@@ -184,6 +184,7 @@ export function SettingsDrawer({
                 [
                   ['leftHanded', t.leftHanded],
                   ['autoFire', t.autoFire],
+                  ['aimAssist', t.aimAssist],
                   ['haptics', t.haptics],
                 ] as const
               ).map(([key, label]) => (

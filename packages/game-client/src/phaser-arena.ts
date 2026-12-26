@@ -1197,7 +1197,35 @@ export class PhaserArenaController {
         if (ti.pick) inp.pick = true;
         if (ti.roll) inp.roll = true;
         if (ti.aimMode === 'stick') {
-          inp.aim = ti.aim;
+          let aimAngle = ti.aim;
+          if (this.controlSettings.aimAssist && me) {
+            const maxCone = 0.24; // ~14° gentle cone
+            const maxDist = me.weapon ? WEAPONS[me.weapon].range * 1.15 : 320;
+            let bestDiff = maxCone;
+            let bestAngle: number | null = null;
+            for (const o of this.match.players) {
+              if (o === me || !o.alive || this.match.areTeammates(me, o)) continue;
+              const dx = o.x - me.x;
+              const dy = o.y - AIM_Y - (me.y - AIM_Y);
+              const dist = Math.hypot(dx, dy);
+              if (dist > maxDist) continue;
+              const targetAngle = Math.atan2(dy, dx);
+              let diff = targetAngle - aimAngle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (
+                Math.abs(diff) < Math.abs(bestDiff) &&
+                this.match.los(me.x, me.y - AIM_Y, o.x, o.y - AIM_Y)
+              ) {
+                bestDiff = diff;
+                bestAngle = targetAngle;
+              }
+            }
+            if (bestAngle !== null) {
+              aimAngle = aimAngle + bestDiff * 0.55;
+            }
+          }
+          inp.aim = aimAngle;
           inp.aimMode = 'stick';
           if (ti.fire) inp.fire = true;
           this.mouseActive = false;
@@ -1703,7 +1731,17 @@ export class PhaserArenaController {
       needH = clamp(y2 - y1 + 480, 520, 940);
     }
 
-    const scale = clamp(Math.min(this.viewW / needW, this.viewH / needH), 0.36, 1.48);
+    const isMobileView = Boolean(
+      this.controlSettings.touchMode === 'on' ||
+        (this.controlSettings.touchMode === 'auto' && this.viewW <= 980),
+    );
+    const fovMult = isMobileView ? 0.78 : 1.0;
+    const maxZoom = isMobileView ? 1.65 : 1.48;
+    const scale = clamp(
+      Math.min(this.viewW / (needW * fovMult), this.viewH / (needH * fovMult)),
+      0.36,
+      maxZoom,
+    );
     const halfW = this.viewW / (2 * scale);
     const halfH = this.viewH / (2 * scale);
     const maxY = WH + (this.match.map.pit ? 150 : 40);

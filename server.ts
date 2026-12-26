@@ -114,7 +114,10 @@ async function start(): Promise<void> {
       });
   });
 
+  const socketAlive = new WeakMap<WebSocket, boolean>();
+
   wss.on('connection', (ws: WebSocket) => {
+    socketAlive.set(ws, true);
     const send = (msg: ServerMessage): void => {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(msg));
@@ -122,8 +125,14 @@ async function start(): Promise<void> {
     };
     const client: ClientConnection = rooms.registerClient(send);
 
+    ws.on('pong', () => {
+      socketAlive.set(ws, true);
+      client.lastSeenAt = Date.now();
+    });
+
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
+      socketAlive.set(ws, true);
       const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
       if (buf.byteLength > MAX_WS_PAYLOAD_BYTES) {
         ws.close(1009, 'Message too large');
@@ -141,6 +150,22 @@ async function start(): Promise<void> {
     });
   });
 
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (socketAlive.get(ws) === false) {
+        ws.terminate();
+        continue;
+      }
+      socketAlive.set(ws, false);
+      try {
+        ws.ping();
+      } catch {
+        ws.terminate();
+      }
+    }
+  }, 12_000);
+  heartbeat.unref();
+
   // Authoritative 60 Hz simulation & 20 Hz delta snapshot tick
   let lastTick = performance.now();
   const loop = setInterval(() => {
@@ -152,6 +177,7 @@ async function start(): Promise<void> {
 
   const shutdown = (): void => {
     clearInterval(loop);
+    clearInterval(heartbeat);
     wss.close();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();

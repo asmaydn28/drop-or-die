@@ -38,7 +38,7 @@ export const tr = {
   controlsSummary:
     'PC: A/D hareket · W/Space zıpla · S+Space platformdan in · Shift takla · F yumruk · E al · Sol tık ateş · F3 perf · ESC duraklat',
   mobileControlsHint:
-    'Mobil: Sol analog hareket (aşağı + ZIPLA: platformdan in) · Sağ analog nişan + ateş · Yuvarlak tuşlar: AL, YUVARLAN, ZIPLA',
+    'Mobil: Sol analog hareket (aşağı + ZIPLA: platformdan in) · Sağ analog nişan + ateş · Yuvarlak tuşlar: AL, YUVARLAN, ZIPLA, YUMRUK',
   easy: 'Kolay',
   normal: 'Normal',
   hard: 'Zor',
@@ -81,6 +81,7 @@ export const tr = {
   aimSensitivity: 'Nişan Hassasiyeti',
   deadzone: 'Ölü Bölge',
   autoFire: 'Otomatik Ateş',
+  aimAssist: 'Nişan Desteği',
   haptics: 'Titreşim (Haptic)',
   scoreboardPlayer: 'OYUNCU',
   scoreboardScore: 'SKOR',
@@ -127,7 +128,6 @@ export const tr = {
   reloadApp: 'Yenile',
   killPit: 'uçurum',
   killSudden: 'ani ölüm',
-  arsenalTitle: 'SİLAH CEPHANELİĞİ',
   pitBadge: 'Uçurumlu',
   gameModeLabel: 'OYUN MODU',
   modeFfa: 'Herkes Tek',
@@ -150,7 +150,7 @@ export const tr = {
   howControlsPcTitle: 'PC Kontrolleri',
   howControlsPcDesc: 'A/D hareket · W/Space zıpla · S+Space platformdan in · Shift yuvarlan · F yumruk · E al/bırak · Sol tık ateş · ESC duraklat',
   howControlsMobileTitle: 'Mobil Kontroller',
-  howControlsMobileDesc: 'Sol analogla hareket et (aşağı + ZIPLA: platformdan in). Sağ analogla nişan alıp ateş et. Sağdaki büyük tuşlarla AL, YUVARLAN, ZIPLA.',
+  howControlsMobileDesc: 'Sol analogla hareket et (aşağı + ZIPLA: platformdan in). Sağ analogla nişan alıp ateş et. Sağdaki büyük tuşlarla AL, YUVARLAN, ZIPLA ve YUMRUK.',
 } as const;
 
 export type TranslationDict = { [K in keyof typeof tr]: string };

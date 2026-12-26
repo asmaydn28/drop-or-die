@@ -102,6 +102,10 @@ const RECONNECT_GRACE_MS = 45_000;
 const QUICK_MATCH_MIN_PLAYERS = 2;
 const QUICK_MATCH_MAX_PLAYERS = 6;
 const QUICK_MATCH_WAIT_MS = 10_000;
+const QUICK_MATCH_SOLO_BOT_WAIT_MS = 15_000;
+const QUICK_MATCH_SOLO_COUNTDOWN_MS = 5_000;
+const QUICK_MATCH_SOLO_BOT_COUNT = 3;
+const STEP_SAMPLE_WINDOW = 120;
 
 function normalizeQuickMatchWins(rawWins: number | undefined): number {
   if (typeof rawWins === 'number' && (ALLOWED_WINS as readonly number[]).includes(rawWins)) {
@@ -132,6 +136,9 @@ export class RoomManager {
   private readonly matchQueues = new Map<number, QueueBucket>();
   private readonly now: () => number;
   private readonly rand: () => number;
+  private readonly stepSamplesMs: number[] = [];
+  private stepMaxMs = 0;
+  private totalTicks = 0;
   private idCounter = 1;
 
   constructor(options?: RoomManagerOptions) {
@@ -139,15 +146,45 @@ export class RoomManager {
     this.rand = options?.rand ?? Math.random;
   }
 
-  get stats(): { rooms: number; clients: number; activeMatches: number } {
+  private recordTickMs(ms: number): void {
+    this.totalTicks += 1;
+    if (ms > this.stepMaxMs) this.stepMaxMs = ms;
+    this.stepSamplesMs.push(ms);
+    if (this.stepSamplesMs.length > STEP_SAMPLE_WINDOW) {
+      this.stepSamplesMs.shift();
+    }
+  }
+
+  get stats(): {
+    rooms: number;
+    clients: number;
+    activeMatches: number;
+    ticks: number;
+    stepAvgMs: number;
+    stepP95Ms: number;
+    stepMaxMs: number;
+  } {
     let activeMatches = 0;
     for (const r of this.rooms.values()) {
       if (r.status === 'playing') activeMatches += 1;
+    }
+    let stepAvgMs = 0;
+    let stepP95Ms = 0;
+    if (this.stepSamplesMs.length > 0) {
+      const sum = this.stepSamplesMs.reduce((a, b) => a + b, 0);
+      stepAvgMs = sum / this.stepSamplesMs.length;
+      const sorted = [...this.stepSamplesMs].sort((a, b) => a - b);
+      const p95Idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+      stepP95Ms = sorted[p95Idx] ?? 0;
     }
     return {
       rooms: this.rooms.size,
       clients: this.clients.size,
       activeMatches,
+      ticks: this.totalTicks,
+      stepAvgMs: Number(stepAvgMs.toFixed(3)),
+      stepP95Ms: Number(stepP95Ms.toFixed(3)),
+      stepMaxMs: Number(this.stepMaxMs.toFixed(3)),
     };
   }
 
@@ -322,6 +359,7 @@ export class RoomManager {
 
   tick(dtSec: number): void {
     if (!Number.isFinite(dtSec) || dtSec <= 0) return;
+    const tickStart = performance.now();
     const clampedDt = Math.min(dtSec, 0.1);
     const now = this.now();
 
@@ -407,8 +445,17 @@ export class RoomManager {
         const events = room.pendingEvents;
         room.pendingEvents = [];
         this.broadcastSnapshot(room, events, false);
+        if (room.match.phase === 'matchend') {
+          room.status = 'lobby';
+          for (const m of room.members.values()) {
+            if (m.id !== room.hostId) m.ready = false;
+          }
+          this.broadcastRoomState(room);
+        }
       }
     }
+
+    this.recordTickMs(performance.now() - tickStart);
   }
 
   private handleCreateRoom(
@@ -423,8 +470,10 @@ export class RoomManager {
     }
 
     let code = generateRoomCode(this.rand);
+    let attempts = 0;
     while (this.rooms.has(code)) {
-      code = generateRoomCode(this.rand);
+      attempts += 1;
+      code = generateRoomCode(attempts < 12 ? this.rand : Math.random);
     }
 
     const settings = safeSettings({
@@ -604,7 +653,20 @@ export class RoomManager {
         continue;
       }
       if (bucket.entries.length < QUICK_MATCH_MIN_PLAYERS) {
-        if (bucket.countdownEndsAt !== null || pruned) {
+        const soloEntry = bucket.entries[0]!;
+        const soloTarget = soloEntry.joinedAt + QUICK_MATCH_SOLO_BOT_WAIT_MS;
+        if (now >= soloTarget) {
+          this.launchQuickMatch(wins, bucket, true);
+          continue;
+        }
+        const remainingMs = soloTarget - now;
+        if (remainingMs <= QUICK_MATCH_SOLO_COUNTDOWN_MS) {
+          const sec = Math.max(1, Math.ceil(remainingMs / 1000));
+          bucket.countdownEndsAt = soloTarget;
+          if (pruned || sec !== bucket.lastBroadcastSec) {
+            this.broadcastQueueStatus(wins, bucket);
+          }
+        } else if (bucket.countdownEndsAt !== null || pruned) {
           bucket.countdownEndsAt = null;
           bucket.lastBroadcastSec = null;
           this.broadcastQueueStatus(wins, bucket);
@@ -612,7 +674,7 @@ export class RoomManager {
         continue;
       }
       if (bucket.entries.length >= QUICK_MATCH_MAX_PLAYERS) {
-        this.launchQuickMatch(wins, bucket);
+        this.launchQuickMatch(wins, bucket, false);
         continue;
       }
       if (bucket.countdownEndsAt === null) {
@@ -622,7 +684,7 @@ export class RoomManager {
         continue;
       }
       if (now >= bucket.countdownEndsAt) {
-        this.launchQuickMatch(wins, bucket);
+        this.launchQuickMatch(wins, bucket, false);
         continue;
       }
       const sec = Math.max(1, Math.ceil((bucket.countdownEndsAt - now) / 1000));
@@ -632,7 +694,7 @@ export class RoomManager {
     }
   }
 
-  private launchQuickMatch(wins: number, bucket: QueueBucket): void {
+  private launchQuickMatch(wins: number, bucket: QueueBucket, allowSoloBots = false): void {
     this.pruneBucket(bucket);
     const batch: Array<{ entry: QueueEntry; client: ClientConnection }> = [];
     while (bucket.entries.length > 0 && batch.length < QUICK_MATCH_MAX_PLAYERS) {
@@ -643,7 +705,8 @@ export class RoomManager {
       }
     }
 
-    if (batch.length < QUICK_MATCH_MIN_PLAYERS) {
+    const minNeeded = allowSoloBots ? 1 : QUICK_MATCH_MIN_PLAYERS;
+    if (batch.length < minNeeded) {
       for (let i = batch.length - 1; i >= 0; i--) {
         bucket.entries.unshift(batch[i]!.entry);
       }
@@ -687,16 +750,19 @@ export class RoomManager {
     });
 
     let code = generateRoomCode(this.rand);
+    let attempts = 0;
     while (this.rooms.has(code)) {
-      code = generateRoomCode(this.rand);
+      attempts += 1;
+      code = generateRoomCode(attempts < 12 ? this.rand : Math.random);
     }
 
     const mapIdx = Math.floor(this.rand() * 4) % 4;
+    const fillBots = allowSoloBots && batch.length === 1 ? QUICK_MATCH_SOLO_BOT_COUNT : 0;
     const settings = safeSettings({
       wins,
       roundTime: 90,
       maxPlayers: QUICK_MATCH_MAX_PLAYERS,
-      botCount: 0,
+      botCount: fillBots,
       botLevel: 'normal',
       rate: 'normal',
       barrels: true,
@@ -764,7 +830,7 @@ export class RoomManager {
       return;
     }
     const countdownSec =
-      bucket.countdownEndsAt !== null && waiting >= QUICK_MATCH_MIN_PLAYERS
+      bucket.countdownEndsAt !== null
         ? Math.max(1, Math.ceil((bucket.countdownEndsAt - this.now()) / 1000))
         : null;
     bucket.lastBroadcastSec = countdownSec;
@@ -855,6 +921,9 @@ export class RoomManager {
 
     if (removeMember) {
       room.members.delete(client.id);
+      if (room.status === 'playing' && room.match) {
+        room.match.removePlayer(client.id);
+      }
     }
     if (room.members.size === 0) {
       this.rooms.delete(room.code);
@@ -911,10 +980,26 @@ export class RoomManager {
     }
     if (!isRematch && room.status === 'playing') return;
 
+    if (!isRematch) {
+      const unready = [...room.members.values()].some((m) => m.id !== room.hostId && !m.ready);
+      if (unready) {
+        this.sendError(client, 'NOT_ENOUGH_PLAYERS', 'Maçı başlatmak için tüm oyuncular hazır olmalı.');
+        return;
+      }
+    }
+
     const roster = this.buildRoster(room);
     if (roster.length < 2) {
       this.sendError(client, 'NOT_ENOUGH_PLAYERS', 'Maç için en az 2 oyuncu veya 1 bot gerekir.');
       return;
+    }
+    if (room.settings.teamMode) {
+      const hasBlue = roster.some((r) => r.team === 0);
+      const hasRed = roster.some((r) => r.team === 1);
+      if (!hasBlue || !hasRed) {
+        this.sendError(client, 'NOT_ENOUGH_PLAYERS', 'Takımlı modda her iki takımda en az 1 oyuncu olmalı.');
+        return;
+      }
     }
 
     for (const m of room.members.values()) {

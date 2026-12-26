@@ -89,7 +89,7 @@ export const MAPS: readonly MapDef[] = [
     barrels: [
       [652, 820],
       [948, 820],
-      [1230, 680],
+      [1180, 680],
     ],
   },
   {
@@ -136,7 +136,7 @@ export const MAPS: readonly MapDef[] = [
     barrels: [
       [305, 660],
       [1375, 700],
-      [880, 620],
+      [840, 620],
     ],
   },
   {
@@ -227,7 +227,7 @@ export const MAPS: readonly MapDef[] = [
     barrels: [
       [430, 770],
       [1170, 770],
-      [800, 500],
+      [675, 500],
     ],
   },
 ];

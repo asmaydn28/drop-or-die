@@ -25,6 +25,7 @@ describe('sanitizeControlSettings', () => {
       deadzone: 0.9,
       leftHanded: true,
       autoFire: false,
+      aimAssist: false,
       haptics: false,
     });
     expect(clean.touchMode).toBe('auto');
@@ -34,6 +35,7 @@ describe('sanitizeControlSettings', () => {
     expect(clean.deadzone).toBe(0.32);
     expect(clean.leftHanded).toBe(true);
     expect(clean.autoFire).toBe(false);
+    expect(clean.aimAssist).toBe(false);
     expect(clean.haptics).toBe(false);
   });
 });
@@ -75,16 +77,25 @@ describe('computeTouchInput & updateMoveStickState', () => {
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).jump).toBe(false);
   });
 
-  it('supports right stick directional aim, deadzone auto-aim, and autoFire toggle', () => {
+  it('enforces deadzone silence and 35% aim-stick threshold before auto-firing', () => {
     const src = createTouchInputSource();
     src.aimActive = true;
     src.aimX = 0.05;
     src.aimY = 0.02;
 
-    const autoAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
-    expect(autoAim.aimMode).toBe('auto');
-    expect(autoAim.fire).toBe(true);
+    const deadzoneAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
+    expect(deadzoneAim.aimMode).toBe('none');
+    expect(deadzoneAim.fire).toBe(false);
 
+    // Above deadzone (0.15) but below fire threshold (0.35): aims smoothly without firing yet
+    src.aimX = 0.25;
+    src.aimY = 0;
+    const softAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
+    expect(softAim.aimMode).toBe('stick');
+    expect(softAim.aim).toBeCloseTo(0);
+    expect(softAim.fire).toBe(false);
+
+    // Past 35% threshold: aims and auto-fires
     src.aimX = 0.8;
     src.aimY = 0;
     const stickAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);

@@ -319,6 +319,8 @@ export class Match {
       regrabT: 0,
       boomAt: 0,
       boomSum: 0,
+      lastHitBy: null,
+      lastHitAt: 0,
       kills: 0,
       deaths: 0,
       dmg: 0,
@@ -330,6 +332,48 @@ export class Match {
     };
     this.players.push(p);
     return p;
+  }
+
+  removePlayer(id: string): boolean {
+    const idx = this.players.findIndex((p) => p.id === id);
+    if (idx < 0) return false;
+    const p = this.players[idx]!;
+    if (p.weapon) {
+      this.dropWeapon(p, 0, -180);
+    }
+    this.players.splice(idx, 1);
+    for (const o of this.players) {
+      if (o.ai.target === p) o.ai.target = null;
+      if (o.ai.goal === p) o.ai.goal = null;
+      if (o.lastHitBy === id) o.lastHitBy = null;
+    }
+    if (this.phase === 'playing') {
+      this.checkRoundEnd();
+    }
+    return true;
+  }
+
+  private checkRoundEnd(): void {
+    const alive = this.players.filter((p) => p.alive && !p.pending);
+    if (this.players.length <= 1) {
+      if (this.players.length === 1 && !this.isAttract) {
+        this.endRound(alive[0] ?? null);
+      }
+      return;
+    }
+    if (this.settings.teamMode) {
+      const aliveTeams = new Set<number>();
+      let unteamedAlive = 0;
+      for (const p of alive) {
+        if (p.team === 0 || p.team === 1) aliveTeams.add(p.team);
+        else unteamedAlive += 1;
+      }
+      if (aliveTeams.size + unteamedAlive <= 1) {
+        this.endRound(alive[0] ?? null);
+      }
+    } else if (alive.length <= 1) {
+      this.endRound(alive[0] ?? null);
+    }
   }
 
   byId(id: string | null | undefined): PlayerState | undefined {
@@ -384,6 +428,8 @@ export class Match {
       p.regrabT = 0;
       p.boomSum = 0;
       p.boomAt = 0;
+      p.lastHitBy = null;
+      p.lastHitAt = 0;
       p.facing = p.x < WW / 2 ? 1 : -1;
       p.aim = p.facing > 0 ? 0 : Math.PI;
       if (p.bot) {
@@ -652,7 +698,9 @@ export class Match {
         if (p.hp <= 0) this.kill(p, null, 'sudden');
       }
       if (this.map.pit && p.y > WH + PHYSICS.pitKillOffsetY) {
-        this.kill(p, null, 'pit');
+        const attacker =
+          p.lastHitBy && now - p.lastHitAt <= 4000 ? (this.byId(p.lastHitBy) ?? null) : null;
+        this.kill(p, attacker, 'pit');
       }
     }
 
@@ -660,23 +708,8 @@ export class Match {
     this.stepPickups(dt);
     this.stepBarrels(dt);
 
-    if (active && this.phase === 'playing') {
-      const alive = this.players.filter((p) => p.alive && !p.pending);
-      if (this.players.length > 1) {
-        if (this.settings.teamMode) {
-          const aliveTeams = new Set<number>();
-          let unteamedAlive = 0;
-          for (const p of alive) {
-            if (p.team === 0 || p.team === 1) aliveTeams.add(p.team);
-            else unteamedAlive += 1;
-          }
-          if (aliveTeams.size + unteamedAlive <= 1) {
-            this.endRound(alive[0] ?? null);
-          }
-        } else if (alive.length <= 1) {
-          this.endRound(alive[0] ?? null);
-        }
-      }
+    if (active && this.phase === 'playing' && this.players.length > 1) {
+      this.checkRoundEnd();
     }
   }
 
@@ -948,7 +981,10 @@ export class Match {
           gravity: w.gravity,
           blastRadius: w.blastRadius,
           blastDamage: w.blastDamage,
-          bounce: w.bounce,
+          startX: ox,
+          startY: oy,
+          falloffStart: w.falloffStart,
+          minDmgMult: w.minDmgMult,
         });
       }
     }
@@ -1027,6 +1063,7 @@ export class Match {
 
     for (const k of this.pickups) {
       if (k.kind === 'weapon' && k.ammo <= 0) continue;
+      if (k.kind === 'health' && p.hp >= PLAYER_MAX_HP) continue;
       const d = Math.hypot(k.x - p.x, k.y - (p.y - 26));
       if (d < bd) {
         bd = d;
@@ -1074,6 +1111,8 @@ export class Match {
     o.hurtT = 0.18;
     if (src && src !== o) {
       src.dmg += Math.min(dmg, o.hp + dmg);
+      o.lastHitBy = src.id;
+      o.lastHitAt = now;
     }
     this.events.push({ t: 'hit', x: o.x, y: o.y - 28, d: Math.round(dmg), c: o.color, dir, kind });
     if (o.hp <= 0) {
@@ -1128,21 +1167,30 @@ export class Match {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     this.events.push({ t: 'boom', x, y, r: radius, c: col ?? '#ff7a18' });
 
+    const now = this.clock.now();
     for (const o of this.players) {
-      if (!o.alive || this.areTeammates(src, o)) continue;
+      if (!o.alive || o.invT > 0 || this.areTeammates(src, o)) continue;
       const d = Math.hypot(o.x - x, o.y - 26 - y);
-      if (d < radius) {
+      if (d < radius && this.los(x, y, o.x, o.y - 26)) {
         const fall = 1 - d / radius;
         const f = fall * 0.8 + 0.2;
         const a = ang(x, y, o.x, o.y - 26);
         this.damage(o, dmg * f, src, a, 'boom');
+        if (src && src !== o) {
+          o.lastHitBy = src.id;
+          o.lastHitAt = now;
+        }
         o.vx += Math.cos(a) * 430 * f;
         o.vy += Math.sin(a) * 380 * f - 160 * f;
       }
     }
 
     for (const b of this.barrels) {
-      if (b.alive && Math.hypot(b.x - x, b.y - 22 - y) < radius * BARREL_CHAIN_RADIUS_MULT) {
+      if (
+        b.alive &&
+        Math.hypot(b.x - x, b.y - 22 - y) < radius * BARREL_CHAIN_RADIUS_MULT &&
+        this.los(x, y, b.x, b.y - 22)
+      ) {
         this.hitBarrel(b, BARREL_CHAIN_DAMAGE, src);
       }
     }
@@ -1154,7 +1202,7 @@ export class Match {
       if (!b) continue;
       b.life -= dt;
       if (b.life <= 0 || !Number.isFinite(b.x) || !Number.isFinite(b.y)) {
-        if (b.type === 'rocket' && b.bounce) {
+        if (b.type === 'rocket' && Number.isFinite(b.x) && Number.isFinite(b.y)) {
           this.explode(
             b.x,
             b.y,
@@ -1194,21 +1242,8 @@ export class Match {
 
         for (const t of this.solids) {
           if (b.x > t.x && b.x < t.x + t.w && b.y > t.y && b.y < t.y + t.h) {
-            if (b.bounce) {
-              // El bombası duvar/zeminden seker, fitil dolunca patlar
-              if (prevY <= t.y || prevY >= t.y + t.h) {
-                b.y = prevY;
-                b.vy = -b.vy * 0.56;
-                b.vx *= 0.8;
-              } else {
-                b.x = prevX;
-                b.vx = -b.vx * 0.6;
-              }
-              this.events.push({ t: 'spark', x: b.x, y: b.y, c: b.c });
-            } else {
-              dead = true;
-              this.events.push({ t: 'spark', x: b.x, y: b.y, c: b.c });
-            }
+            dead = true;
+            this.events.push({ t: 'spark', x: b.x, y: b.y, c: b.c });
             break;
           }
         }
@@ -1245,7 +1280,20 @@ export class Match {
               );
               exploded = true;
             } else {
-              this.damage(p, b.dmg, owner, ang(b.x - b.vx, b.y - b.vy, b.x, b.y), 'gun');
+              let dmg = b.dmg;
+              if (
+                b.falloffStart !== undefined &&
+                b.minDmgMult !== undefined &&
+                b.startX !== undefined &&
+                b.startY !== undefined
+              ) {
+                const traveled = Math.hypot(b.x - b.startX, b.y - b.startY);
+                if (traveled > b.falloffStart) {
+                  const t = clamp((traveled - b.falloffStart) / Math.max(120, b.falloffStart * 0.75), 0, 1);
+                  dmg = b.dmg * (1 - t * (1 - b.minDmgMult));
+                }
+              }
+              this.damage(p, dmg, owner, ang(b.x - b.vx, b.y - b.vy, b.x, b.y), 'gun');
               p.vx += Math.sign(b.vx) * 72;
             }
             dead = true;
@@ -1440,14 +1488,29 @@ export class Match {
         }
       }
 
-      if (p.hp < 40 && pk && pk.kind === 'health' && pd < 300) {
+      if (p.hp < 40 && pk && pk.kind === 'health' && pd < 320) {
         p.ai.goal = pk;
       } else if (needsGun) {
-        // Silahsızken yakında rakip varsa ya da yerdeki silah daha uzaktaysa gidip yumruk at
-        if (en && (!pk || ed < 240 || ed < pd * 0.85)) {
-          p.ai.goal = en;
+        // Silahsızken yakında silah varsa öncelikle silah al; rakip çok yakındaysa yumruk at
+        const hasWeaponPick = this.pickups.some((k) => k.kind === 'weapon' && k.ammo > 0);
+        if (hasWeaponPick) {
+          let wpk: PickupState | null = null;
+          let wpd = 1e9;
+          for (const k of this.pickups) {
+            if (k.kind !== 'weapon' || k.ammo <= 0) continue;
+            const d = Math.hypot(k.x - p.x, k.y - p.y);
+            if (d < wpd) {
+              wpd = d;
+              wpk = k;
+            }
+          }
+          if (wpk && (!en || ed > 110 || wpd < 560)) {
+            p.ai.goal = wpk;
+          } else {
+            p.ai.goal = en ?? wpk;
+          }
         } else {
-          p.ai.goal = pk ?? en;
+          p.ai.goal = en ?? pk;
         }
       } else {
         p.ai.goal = en ?? pk;
@@ -1493,23 +1556,53 @@ export class Match {
 
     if (p.ai.turnT > 0) mx = p.ai.strafe;
 
-    if (this.map.pit && mx !== 0 && p.onGround) {
-      const gx = p.x + mx * 62;
-      let ground = false;
-      for (const t of this.tiles) {
-        if (gx > t.x && gx < t.x + t.w && t.y >= p.y - 120 && t.y < p.y + 210) {
-          ground = true;
-          break;
+    if (this.map.pit) {
+      if (p.onGround && mx !== 0) {
+        const gx = p.x + mx * 76;
+        let ground = false;
+        for (const t of this.tiles) {
+          if (gx > t.x + 8 && gx < t.x + t.w - 8 && t.y >= p.y - 120 && t.y < p.y + 240) {
+            ground = true;
+            break;
+          }
         }
-      }
-      if (!ground) {
-        if (p.ai.jumpT <= 0 && dx * mx > 0) {
-          inp.jump = true;
-          p.ai.jumpT = 0.55;
-        } else if (p.ai.turnT <= 0) {
-          mx = -mx;
-          p.ai.strafe = mx >= 0 ? 1 : -1;
-          p.ai.turnT = 0.45;
+        if (!ground) {
+          // Karşıda zıplanabilir platform var mı kontrol et; yoksa asla boşluğa atlama
+          let landingAhead = false;
+          for (const t of this.tiles) {
+            if (t.y < p.y - 185 || t.y > p.y + 260) continue;
+            const nearEdge = mx > 0 ? t.x : t.x + t.w;
+            const farEdge = mx > 0 ? t.x + t.w : t.x;
+            const distNear = (nearEdge - p.x) * mx;
+            const distFar = (farEdge - p.x) * mx;
+            if (distFar > 80 && distNear < 290) {
+              landingAhead = true;
+              break;
+            }
+          }
+          if (landingAhead && p.ai.jumpT <= 0 && dx * mx > 0) {
+            inp.jump = true;
+            p.ai.jumpT = 0.6;
+          } else {
+            mx = -mx;
+            p.ai.strafe = mx >= 0 ? 1 : -1;
+            p.ai.turnT = 0.48;
+            if (Math.abs(p.vx) > 100 && Math.sign(p.vx) !== Math.sign(mx)) {
+              p.vx *= 0.65;
+            }
+          }
+        }
+      } else if (!p.onGround) {
+        // Havadayken altında platform yoksa en yakın güvenli noktaya doğru yönel
+        let under = false;
+        for (const t of this.tiles) {
+          if (p.x > t.x - 10 && p.x < t.x + t.w + 10 && t.y >= p.y - 10 && t.y < WH + 40) {
+            under = true;
+            break;
+          }
+        }
+        if (!under) {
+          mx = Math.abs(p.safeX - p.x) > 8 ? Math.sign(p.safeX - p.x) : 0;
         }
       }
     }

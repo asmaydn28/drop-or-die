@@ -11,6 +11,7 @@ export interface ControlSettings {
   aimSensitivity: number;
   deadzone: number;
   autoFire: boolean;
+  aimAssist: boolean;
   haptics: boolean;
 }
 
@@ -22,6 +23,7 @@ export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
   aimSensitivity: 1.0,
   deadzone: 0.15,
   autoFire: true,
+  aimAssist: true,
   haptics: true,
 };
 
@@ -55,6 +57,7 @@ export function sanitizeControlSettings(raw: Partial<ControlSettings> | null | u
     aimSensitivity,
     deadzone,
     autoFire: typeof raw.autoFire === 'boolean' ? raw.autoFire : DEFAULT_CONTROL_SETTINGS.autoFire,
+    aimAssist: typeof raw.aimAssist === 'boolean' ? raw.aimAssist : DEFAULT_CONTROL_SETTINGS.aimAssist,
     haptics: typeof raw.haptics === 'boolean' ? raw.haptics : DEFAULT_CONTROL_SETTINGS.haptics,
   };
 }
@@ -128,6 +131,7 @@ export const JUMP_UP_THRESHOLD = -0.68;
 export const JUMP_REARM_THRESHOLD = -0.44;
 export const DROP_DOWN_THRESHOLD = 0.8;
 export const DROP_MAX_X = 0.42;
+export const AIM_FIRE_THRESHOLD = 0.35;
 export const FLICK_ROLL_SPEED = 4.6; // normalized stick units/sec
 export const DOUBLE_TAP_ROLL_MS = 280;
 
@@ -174,10 +178,9 @@ export function computeTouchInput(
     if (scaledMag > dz) {
       aimMode = 'stick';
       aim = Math.atan2(src.aimY, src.aimX);
-      if (settings.autoFire) fire = true;
+      if (settings.autoFire && scaledMag >= AIM_FIRE_THRESHOLD) fire = true;
     } else {
-      aimMode = 'auto';
-      if (settings.autoFire) fire = true;
+      aimMode = 'none';
     }
   }
 

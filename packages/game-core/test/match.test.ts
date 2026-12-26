@@ -596,5 +596,129 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
     expect(r1.score).toBe(0);
     expect(r2.score).toBe(0);
   });
+
+  it('removes a leaving player mid-match and resolves the round without a ghost', () => {
+    const { match } = makePlayingMatch(0, 61);
+    const p1 = placePlayer(match, 'p1', 300, 820);
+    placePlayer(match, 'p2', 900, 820);
+    p1.weapon = 'pistol';
+    p1.ammo = 5;
+
+    match.removePlayer('p1');
+    expect(match.players).toHaveLength(1);
+    expect(match.byId('p1')).toBeUndefined();
+    expect(match.pickups.some((k) => k.kind === 'weapon' && k.w === 'pistol')).toBe(true);
+    expect(match.phase).toBe('roundend');
+  });
+
+  it('explodes rockets when their lifetime expires', () => {
+    const { match } = makePlayingMatch(0, 62, { barrels: false });
+    placePlayer(match, 'p1', 300, 820);
+    placePlayer(match, 'p2', 1400, 820);
+    match.events = [];
+    match.bullets.push({
+      x: 700,
+      y: 600,
+      vx: 300,
+      vy: 0,
+      dmg: 38,
+      own: 'p1',
+      life: 0.01,
+      type: 'rocket',
+      c: '#ff5a3c',
+      ci: 0,
+      blastRadius: 120,
+      blastDamage: 40,
+    });
+
+    match.stepBullets(FIXED_STEP);
+    expect(match.bullets).toHaveLength(0);
+    expect(match.events.some((ev) => ev.t === 'boom')).toBe(true);
+  });
+
+  it('blocks explosion damage and knockback behind solid walls and during invulnerability', () => {
+    const { match } = makePlayingMatch(0, 63, { barrels: false });
+    const shooter = placePlayer(match, 'p1', 200, 820);
+    // Solid pillar in FABRİKA sits at x=520..610, y=740..820
+    const behindWall = placePlayer(match, 'p2', 640, 800);
+    behindWall.invT = 0;
+
+    match.explode(490, 790, 220, 40, shooter);
+    expect(behindWall.hp).toBe(100);
+    expect(behindWall.vx).toBe(0);
+
+    // Invulnerable player takes neither damage nor knockback
+    behindWall.x = 450;
+    behindWall.invT = 0.2;
+    match.explode(490, 790, 220, 40, shooter);
+    expect(behindWall.hp).toBe(100);
+    expect(behindWall.vx).toBe(0);
+  });
+
+  it('ignores health packs at full HP so players can still throw their weapon', () => {
+    const { match } = makePlayingMatch(0, 64, { barrels: false });
+    const p1 = placePlayer(match, 'p1', 500, 820);
+    placePlayer(match, 'p2', 1200, 820);
+    p1.hp = 100;
+    p1.weapon = 'pistol';
+    p1.ammo = 8;
+    match.pickups = [
+      { id: 99, x: 505, y: 810, vx: 0, vy: 0, kind: 'health', w: 'pistol', ammo: 0, life: 20, bob: 0 },
+    ];
+    match.events = [];
+
+    match.pickAction(p1);
+    expect(match.pickups.some((k) => k.id === 99 && k.kind === 'health')).toBe(true);
+    expect(p1.weapon).toBeNull();
+    expect(match.events.some((ev) => ev.t === 'throw')).toBe(true);
+    expect(match.events.some((ev) => ev.t === 'heal')).toBe(false);
+  });
+
+  it('attributes pit fall kills to the last attacker within 4 seconds', () => {
+    const { match, clock } = makePlayingMatch(1, 65, { barrels: false }); // ÇATILAR (pit: true)
+    const attacker = placePlayer(match, 'p1', 200, 660);
+    const victim = placePlayer(match, 'p2', 395, 660);
+    victim.invT = 0;
+
+    match.damage(victim, 10, attacker, 0, 'punch');
+    clock.advance(2500);
+    victim.y = 1200; // below WH + pitKillOffsetY
+    match.events = [];
+
+    match.step(FIXED_STEP);
+    const killEv = match.events.find((ev) => ev.t === 'kill');
+    expect(killEv?.t === 'kill' && killEv.kind).toBe('pit');
+    expect(killEv?.t === 'kill' && killEv.k).toBe(attacker.id);
+    expect(attacker.kills).toBe(1);
+  });
+
+  it('reduces damage with distance falloff on close-range weapons', () => {
+    const { match } = makePlayingMatch(0, 66, { barrels: false });
+    placePlayer(match, 'p1', 100, 820);
+    const farTarget = placePlayer(match, 'p2', 1100, 820);
+    farTarget.invT = 0;
+
+    match.bullets.push({
+      x: 1085,
+      y: 792,
+      vx: 980,
+      vy: 0,
+      dmg: WEAPONS.uzi.dmg,
+      own: 'p1',
+      life: 1,
+      type: 'bullet',
+      c: WEAPONS.uzi.c,
+      ci: 0,
+      startX: 100,
+      startY: 792,
+      falloffStart: WEAPONS.uzi.falloffStart,
+      minDmgMult: WEAPONS.uzi.minDmgMult,
+    });
+
+    match.stepBullets(FIXED_STEP);
+    const dmgTaken = 100 - farTarget.hp;
+    expect(dmgTaken).toBeLessThan(WEAPONS.uzi.dmg);
+    expect(dmgTaken).toBeCloseTo(WEAPONS.uzi.dmg * (WEAPONS.uzi.minDmgMult ?? 1), 1);
+  });
 });
 

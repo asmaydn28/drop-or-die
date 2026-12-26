@@ -93,6 +93,7 @@ describe('authoritative RoomManager', () => {
       code,
       profile: { name: 'B', colorIndex: 1 },
     });
+    mgr.handleMessage(guest.conn, { t: 'room:ready', ready: true });
     mgr.handleMessage(host.conn, { t: 'room:start' });
 
     const hostToken = host.conn.token;
@@ -293,10 +294,24 @@ describe('authoritative RoomManager', () => {
       countdownSec: null,
     });
 
-    // Advancing time does NOT start a solo match
-    nowMs += 15_000;
+    // At 14s a solo player is still waiting (countdown shown in last 5s)
+    nowMs += 14_000;
     mgr.tick(1 / 60);
     expect(p1.inbox.some((m) => m.t === 'match:start')).toBe(false);
+    expect(p1.inbox.filter((m) => m.t === 'queue:status').pop()).toMatchObject({
+      waiting: 1,
+      countdownSec: 1,
+    });
+
+    // At 15s a solo match launches with 3 bots
+    nowMs += 1_000;
+    mgr.tick(1 / 60);
+    const soloStart = p1.inbox.find((m) => m.t === 'match:start');
+    expect(soloStart?.t).toBe('match:start');
+    if (soloStart?.t === 'match:start') {
+      expect(soloStart.settings.botCount).toBe(3);
+      expect(soloStart.roster).toHaveLength(4);
+    }
 
     // Disconnect removes p1 so p3 waits alone
     mgr.disconnectClient(p1.conn);
@@ -347,6 +362,7 @@ describe('authoritative RoomManager', () => {
       expect(latestState.room.players.every((p) => p.team === 0)).toBe(true);
     }
 
+    mgr.handleMessage(friend.conn, { t: 'room:ready', ready: true });
     mgr.handleMessage(host.conn, { t: 'room:start' });
     const startMsg = host.inbox.find((m) => m.t === 'match:start');
     expect(startMsg?.t).toBe('match:start');
@@ -400,6 +416,109 @@ describe('authoritative RoomManager', () => {
 
     expect(shotEvents.length).toBeGreaterThanOrEqual(3);
     expect(urgentSnapCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('guards start on unready guests and unbalanced teams, and clears leaving ghosts mid-match', () => {
+    const nowMs = 80_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.1 });
+    const host = createTestClient(mgr);
+    const guest = createTestClient(mgr);
+
+    mgr.handleMessage(host.conn, {
+      t: 'room:create',
+      profile: { name: 'Host', colorIndex: 0, team: 0 },
+      settings: { teamMode: true, botCount: 0, wins: 1 },
+    });
+    const code = (host.inbox.find((m) => m.t === 'room:state') as Extract<ServerMessage, { t: 'room:state' }>).room.code;
+
+    mgr.handleMessage(guest.conn, {
+      t: 'room:join',
+      code,
+      profile: { name: 'Guest', colorIndex: 1, team: 0 },
+    });
+
+    // Unready guest blocks start
+    host.inbox.length = 0;
+    mgr.handleMessage(host.conn, { t: 'room:start' });
+    expect(host.inbox.some((m) => m.t === 'room:error' && m.code === 'NOT_ENOUGH_PLAYERS')).toBe(true);
+
+    // Ready guest on same team with 0 bots still blocks unbalanced team start
+    mgr.handleMessage(guest.conn, { t: 'room:ready', ready: true });
+    host.inbox.length = 0;
+    mgr.handleMessage(host.conn, { t: 'room:start' });
+    expect(host.inbox.some((m) => m.t === 'room:error' && m.code === 'NOT_ENOUGH_PLAYERS')).toBe(true);
+
+    // Move guest to Red -> match starts cleanly
+    mgr.handleMessage(guest.conn, { t: 'room:team', team: 1 });
+    mgr.handleMessage(host.conn, { t: 'room:start' });
+    expect(host.inbox.some((m) => m.t === 'match:start')).toBe(true);
+
+    // Guest leaves mid-match -> ghost removed, room still alive for host
+    mgr.handleMessage(guest.conn, { t: 'room:leave' });
+    expect(mgr.stats.rooms).toBe(1);
+    const roomStateAfterLeave = host.inbox.filter((m) => m.t === 'room:state').pop();
+    expect(roomStateAfterLeave?.t === 'room:state' && roomStateAfterLeave.room.players).toHaveLength(1);
+  });
+
+  it('returns room to lobby after matchend and stays well under 16ms tick budget with 4 active rooms', () => {
+    let nowMs = 90_000;
+    let seed = 0.17;
+    const rand = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+    const mgr = new RoomManager({ now: () => nowMs, rand });
+
+    // 1. Deterministic matchend -> lobby return via 1v1 host/guest match
+    const soloHost = createTestClient(mgr);
+    const soloGuest = createTestClient(mgr);
+    mgr.handleMessage(soloHost.conn, {
+      t: 'room:create',
+      profile: { name: 'H', colorIndex: 0 },
+      settings: { map: 0, botCount: 0, wins: 1 },
+    });
+    const code = (soloHost.inbox.find((m) => m.t === 'room:state') as Extract<ServerMessage, { t: 'room:state' }>).room.code;
+    mgr.handleMessage(soloGuest.conn, {
+      t: 'room:join',
+      code,
+      profile: { name: 'G', colorIndex: 1 },
+    });
+    mgr.handleMessage(soloGuest.conn, { t: 'room:ready', ready: true });
+    mgr.handleMessage(soloHost.conn, { t: 'room:start' });
+
+    // Advance past 2.0s countdown into playing phase
+    for (let i = 0; i < 140; i++) {
+      nowMs += 17;
+      mgr.tick(1 / 60);
+    }
+    // Guest leaves mid-match -> round ends for host -> advance past 2.5s roundend delay -> matchend -> lobby
+    mgr.handleMessage(soloGuest.conn, { t: 'room:leave' });
+    for (let i = 0; i < 180; i++) {
+      nowMs += 17;
+      mgr.tick(1 / 60);
+    }
+    const finalState = soloHost.inbox.filter((m) => m.t === 'room:state').pop();
+    expect(finalState?.t === 'room:state' && finalState.room.status).toBe('lobby');
+
+    // 2. Measure 4 concurrent active rooms across 240 ticks (4s simulated time)
+    for (let i = 0; i < 4; i++) {
+      const c = createTestClient(mgr);
+      mgr.handleMessage(c.conn, {
+        t: 'room:create',
+        profile: { name: `Load${i}`, colorIndex: i % 6 },
+        settings: { map: i % 4, botCount: 3, botLevel: 'normal', wins: 3 },
+      });
+      mgr.handleMessage(c.conn, { t: 'room:start' });
+    }
+    for (let i = 0; i < 240; i++) {
+      nowMs += 17;
+      mgr.tick(1 / 60);
+    }
+
+    expect(mgr.stats.activeMatches).toBe(4);
+    expect(mgr.stats.ticks).toBeGreaterThan(200);
+    expect(mgr.stats.stepAvgMs).toBeLessThan(16);
+    expect(mgr.stats.stepP95Ms).toBeLessThan(16);
   });
 });
 

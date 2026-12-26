@@ -49,6 +49,8 @@ export interface PlayerState {
   regrabT: number;
   boomAt: number;
   boomSum: number;
+  lastHitBy: string | null;
+  lastHitAt: number;
   kills: number;
   deaths: number;
   dmg: number;
@@ -73,7 +75,10 @@ export interface BulletState {
   gravity?: number;
   blastRadius?: number;
   blastDamage?: number;
-  bounce?: boolean;
+  startX?: number;
+  startY?: number;
+  falloffStart?: number;
+  minDmgMult?: number;
 }
 
 export interface PickupState {

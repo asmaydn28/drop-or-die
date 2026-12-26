@@ -40,7 +40,7 @@ export const en: TranslationDict = {
   controlsSummary:
     'PC: A/D move · W/Space jump · S+Space drop platform · Shift roll · F punch · E pick · Left click shoot · F3 perf · ESC pause',
   mobileControlsHint:
-    'Mobile: Left stick move (down + JUMP: drop platform) · Right stick aim + fire · Round buttons: PICK, ROLL, JUMP',
+    'Mobile: Left stick move (down + JUMP: drop platform) · Right stick aim + fire · Round buttons: PICK, ROLL, JUMP, PUNCH',
   easy: 'Easy',
   normal: 'Normal',
   hard: 'Hard',
@@ -83,6 +83,7 @@ export const en: TranslationDict = {
   aimSensitivity: 'Aim Sensitivity',
   deadzone: 'Deadzone',
   autoFire: 'Auto-Fire',
+  aimAssist: 'Aim Assist',
   haptics: 'Haptics',
   scoreboardPlayer: 'PLAYER',
   scoreboardScore: 'SCORE',
@@ -129,7 +130,6 @@ export const en: TranslationDict = {
   reloadApp: 'Reload',
   killPit: 'pit fall',
   killSudden: 'sudden death',
-  arsenalTitle: 'WEAPON ARSENAL',
   pitBadge: 'Pit Hazard',
   gameModeLabel: 'GAME MODE',
   modeFfa: 'Free-for-All',
@@ -152,5 +152,5 @@ export const en: TranslationDict = {
   howControlsPcTitle: 'PC Controls',
   howControlsPcDesc: 'A/D move · W/Space jump · S+Space drop platform · Shift roll · F punch · E pick/throw · Left click shoot · ESC pause',
   howControlsMobileTitle: 'Mobile Controls',
-  howControlsMobileDesc: 'Left stick moves (down + JUMP: drop platform). Right stick aims & fires. Use the large side buttons to PICK, ROLL, and JUMP.',
+  howControlsMobileDesc: 'Left stick moves (down + JUMP: drop platform). Right stick aims & fires. Use the large side buttons to PICK, ROLL, JUMP, and PUNCH.',
 };

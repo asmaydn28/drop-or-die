@@ -52,7 +52,7 @@ export function TouchControls({
 
   const [moveActiveUi, setMoveActiveUi] = useState(false);
   const [aimActiveUi, setAimActiveUi] = useState(false);
-  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | null>(null);
+  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | 'punch' | null>(null);
 
   useEffect(() => {
     onUserGestureRef.current = onUserGesture;
@@ -65,24 +65,25 @@ export function TouchControls({
   const knobSize = Math.round(stickRadius * 0.76);
   const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
 
-  // Ekran boyutuna göre sağ analoğun merkezine eş uzaklıkta yay üzerinde hizalanmış daha büyük ve asla çakışmayan tuşlar
+  // Sağ analoğa daha yakın, çakışma garantili yay geometrisi (0° ZIPLA, 45° YUVARLAN, 90° AL + yanında YUMRUK)
   const sizeScale = settings.controlSize === 'sm' ? 0.92 : settings.controlSize === 'lg' ? 1.08 : 1;
-  const guideSize = Math.round(clampVal(baseSize * 0.68, 66, 98));
-  const btnSize = Math.round(clampVal(safeH * 0.185 * sizeScale, 64, 82));
-  const btnGap = Math.round(clampVal(btnSize * 0.18, 11, 16));
-  const edgeOffsetPx = Math.round(clampVal(safeW * 0.018, 10, 20));
-  const stickBottomPx = Math.round(clampVal(safeH * 0.025, 9, 18));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.12, 6, 10));
+  const guideSize = Math.round(clampVal(baseSize * 0.68, 66, 94));
+  const btnSize = Math.round(clampVal(safeH * 0.162 * sizeScale, 56, 72));
+  const punchSize = Math.round(clampVal(btnSize * 0.86, 48, 62));
+  const btnGap = Math.round(clampVal(btnSize * 0.12, 6, 10));
+  const edgeOffsetPx = Math.round(clampVal(safeW * 0.014, 8, 16));
+  const stickBottomPx = Math.round(clampVal(safeH * 0.024, 8, 16));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.08, 4, 8));
 
   // Sağ analog rehber halkasının merkezi ve çakışma garantili yay yarıçapı (45° aralıkta kiriş >= btnSize + boşluk)
   const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
   const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const minArcChordGap = Math.round(clampVal(btnSize * 0.14, 9, 14));
+  const minArcChordGap = Math.round(clampVal(btnSize * 0.11, 6, 9));
   const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
   const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
   const diag = orbitRadius * Math.SQRT1_2; // 45°
 
-  // Çeyrek daire yay konumları (90° AL, 45° YUVARLAN, 0° ZIPLA — sol el modunda otomatik aynalanır)
+  // Çeyrek daire yay konumları (sol el modunda otomatik aynalanır)
   const alSidePx = Math.round(guideCenterSidePx - btnSize / 2);
   const alBottomPx = Math.round(guideCenterBottomPx + orbitRadius - btnSize / 2);
 
@@ -91,6 +92,10 @@ export function TouchControls({
 
   const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
   const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
+
+  const punchGap = Math.round(clampVal(btnSize * 0.14, 8, 12));
+  const punchSidePx = Math.round(jumpSidePx + btnSize + punchGap);
+  const punchBottomPx = Math.round(guideCenterBottomPx - punchSize / 2);
 
   const stateRef = useRef({
     movePid: null as number | null,
@@ -368,7 +373,7 @@ export function TouchControls({
     }
   };
 
-  const bindAction = (kind: 'jump' | 'roll' | 'pick') => ({
+  const bindAction = (kind: 'jump' | 'roll' | 'pick' | 'punch') => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       onUserGestureRef.current?.();
       e.stopPropagation();
@@ -378,6 +383,7 @@ export function TouchControls({
       setPressedBtn(kind);
       if (kind === 'jump') src.edgeJump = true;
       else if (kind === 'roll') src.edgeRoll = true;
+      else if (kind === 'punch') src.edgePunch = true;
       else src.edgePick = true;
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -397,12 +403,13 @@ export function TouchControls({
     sidePx: number,
     bottomPx: number,
     fontSize: number = labelFontPx,
+    size: number = btnSize,
   ): React.CSSProperties => {
     const bottomDelta = bottomPx - stickBottomPx;
     const sideDelta = sidePx - guideSideOffsetPx;
     return {
-      width: btnSize,
-      height: btnSize,
+      width: size,
+      height: size,
       fontSize,
       bottom: `calc(max(${stickBottomPx}px, env(safe-area-inset-bottom)) + ${bottomDelta}px)`,
       ...(leftIsMove
@@ -544,6 +551,19 @@ export function TouchControls({
         }`}
       >
         {t.touchJump}
+      </button>
+
+      <button
+        type="button"
+        {...bindAction('punch')}
+        style={placeArcButton(punchSidePx, punchBottomPx, rollFontPx, punchSize)}
+        className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-tight transition-transform touch-none ${
+          pressedBtn === 'punch'
+            ? 'scale-95 border-[var(--flame)] bg-[var(--flame)]/50 text-white'
+            : 'border-[var(--flame)]/75 bg-[#080b11]/74 text-[var(--flame)]'
+        }`}
+      >
+        {t.touchPunch}
       </button>
     </div>
   );

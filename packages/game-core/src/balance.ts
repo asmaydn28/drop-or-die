@@ -28,7 +28,8 @@ export interface WeaponDef {
   readonly gravity?: number;
   readonly blastRadius?: number;
   readonly blastDamage?: number;
-  readonly bounce?: boolean;
+  readonly falloffStart?: number;
+  readonly minDmgMult?: number;
 }
 
 export interface BotDifficultyParams {
@@ -82,10 +83,10 @@ export const INPUT_STALE_TIMEOUT_MS = 600;
 /** Yakın dövüş (yumruk) ve silah düşürme */
 export const PUNCH_COOLDOWN = 0.34;
 export const PUNCH_DURATION = 0.18;
-export const PUNCH_DAMAGE = 9;
+export const PUNCH_DAMAGE = 8;
 export const PUNCH_KNOCKBACK_X = 300;
 export const PUNCH_KNOCKBACK_Y = -220;
-export const DISARM_CHANCE = 0.6;
+export const DISARM_CHANCE = 0.35;
 export const REGRAB = 0.14;
 
 /** Patlama ve varil sabitleri */
@@ -117,8 +118,8 @@ export const SPAWN_RATES: Readonly<Record<SpawnRate, number>> = {
 };
 
 /** Tur ve ani ölüm sabitleri */
-export const ROUND_COUNTDOWN = 3.2;
-export const ROUND_END_DELAY = 4.0;
+export const ROUND_COUNTDOWN = 2.0;
+export const ROUND_END_DELAY = 2.5;
 export const SUDDEN_DEATH_DPS = 7;
 export const FREE_MODE_SUDDEN_AFTER = 120;
 
@@ -138,77 +139,85 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   pistol: {
     key: 'pistol',
     n: 'TABANCA',
-    dmg: 14,
-    rof: 0.44,
+    dmg: 16,
+    rof: 0.4,
     ammo: 12,
-    spd: 980,
-    spread: 0.02,
+    spd: 1020,
+    spread: 0.018,
     pel: 1,
-    rec: 62,
+    rec: 60,
     c: '#ffb020',
     snd: 'pistol',
-    range: 380,
-    life: 1.35,
+    range: 420,
+    life: 1.4,
+    falloffStart: 360,
+    minDmgMult: 0.72,
   },
   uzi: {
     key: 'uzi',
     n: 'M. TABANCA',
-    dmg: 5,
+    dmg: 7,
     rof: 0.095,
-    ammo: 32,
-    spd: 960,
-    spread: 0.075,
+    ammo: 28,
+    spd: 980,
+    spread: 0.085,
     pel: 1,
-    rec: 24,
+    rec: 22,
     c: '#22e0ff',
     snd: 'uzi',
-    range: 290,
-    life: 1.05,
+    range: 280,
+    life: 1.0,
+    falloffStart: 220,
+    minDmgMult: 0.45,
   },
   shotgun: {
     key: 'shotgun',
     n: 'POMPALI',
-    dmg: 6,
-    rof: 0.86,
+    dmg: 7,
+    rof: 0.82,
     ammo: 6,
-    spd: 880,
-    spread: 0.165,
+    spd: 900,
+    spread: 0.16,
     pel: 7,
-    rec: 215,
+    rec: 205,
     c: '#ff2e88',
     snd: 'shotgun',
-    range: 205,
+    range: 220,
     life: 0.56,
+    falloffStart: 170,
+    minDmgMult: 0.4,
   },
   rifle: {
     key: 'rifle',
     n: 'TÜFEK',
-    dmg: 12,
-    rof: 0.145,
-    ammo: 30,
-    spd: 1200,
-    spread: 0.024,
+    dmg: 11,
+    rof: 0.175,
+    ammo: 24,
+    spd: 1220,
+    spread: 0.026,
     pel: 1,
-    rec: 68,
+    rec: 62,
     c: '#9dff3c',
     snd: 'rifle',
-    range: 480,
+    range: 520,
     life: 1.65,
+    falloffStart: 420,
+    minDmgMult: 0.68,
   },
   rocket: {
     key: 'rocket',
     n: 'ROKETATAR',
     dmg: 38,
-    rof: 1.5,
+    rof: 1.45,
     ammo: 3,
-    spd: 660,
+    spd: 680,
     spread: 0.006,
     pel: 1,
-    rec: 240,
+    rec: 220,
     c: '#ff5a3c',
     snd: 'rocket',
-    range: 420,
-    life: 2.5,
+    range: 460,
+    life: 2.3,
     rocket: true,
     gravity: ROCKET_GRAVITY,
     blastRadius: ROCKET_BLAST_RADIUS,
@@ -217,17 +226,17 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
   sniper: {
     key: 'sniper',
     n: 'KESKİN',
-    dmg: 48,
-    rof: 1.38,
+    dmg: 58,
+    rof: 1.35,
     ammo: 5,
-    spd: 1520,
+    spd: 1580,
     spread: 0.002,
     pel: 1,
-    rec: 195,
+    rec: 190,
     c: '#a855f7',
     snd: 'sniper',
-    range: 680,
-    life: 1.95,
+    range: 740,
+    life: 2.0,
   },
 };
 
