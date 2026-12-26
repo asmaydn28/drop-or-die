@@ -147,13 +147,13 @@ describe('Match physics & movement', () => {
       expect(g1.y).toBeLessThanOrEqual(820);
     }
 
-    // METRO stacked solid deck (x=600..1000, y=700 üzerinde ground y=830)
+    // METRO stacked solid train deck (x=540..1060, y=695 üzerinde ground y=830)
     const { match: m3 } = makePlayingMatch(2, 5);
-    const mp = placePlayer(m3, 'p1', 800, 700, false);
+    const mp = placePlayer(m3, 'p1', 800, 695, false);
     placePlayer(m3, 'p2', 1500, 830);
     mp.y = 780; // deck içine zorla sıkıştır
     m3.resolveSolids(mp, false);
-    expect(mp.y).toBe(700);
+    expect(mp.y).toBe(695);
   });
 
   it('grants roll invulnerability, burst speed, and jump-cancel window', () => {
@@ -342,8 +342,10 @@ describe('Match combat, explosions, and round flow', () => {
     expect(free.sudden).toBe(true);
   });
 
-  it('kills players who fall into the pit on ÇATILAR (map 1)', () => {
+  it('kills players who fall below pit threshold when map pit flag is enabled', () => {
     const { match } = makePlayingMatch(1, 17);
+    (match as unknown as { map: typeof match.map }).map = { ...match.map, pit: true };
+    (match as unknown as { groundY: number | null }).groundY = null;
     const p1 = placePlayer(match, 'p1', 400, 660);
     placePlayer(match, 'p2', 1400, 700);
     p1.y = WH + PHYSICS.pitKillOffsetY + 20;
@@ -674,8 +676,10 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
     expect(match.events.some((ev) => ev.t === 'heal')).toBe(false);
   });
 
-  it('attributes pit fall kills to the last attacker within 4 seconds', () => {
-    const { match, clock } = makePlayingMatch(1, 65, { barrels: false }); // ÇATILAR (pit: true)
+  it('attributes pit fall kills to the last attacker within 4 seconds when pit flag is enabled', () => {
+    const { match, clock } = makePlayingMatch(1, 65, { barrels: false });
+    (match as unknown as { map: typeof match.map }).map = { ...match.map, pit: true };
+    (match as unknown as { groundY: number | null }).groundY = null;
     const attacker = placePlayer(match, 'p1', 200, 660);
     const victim = placePlayer(match, 'p2', 395, 660);
     victim.invT = 0;
@@ -694,13 +698,13 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
 
   it('reduces damage with distance falloff on close-range weapons', () => {
     const { match } = makePlayingMatch(0, 66, { barrels: false });
-    placePlayer(match, 'p1', 100, 820);
-    const farTarget = placePlayer(match, 'p2', 1100, 820);
+    placePlayer(match, 'p1', 100, 628);
+    const farTarget = placePlayer(match, 'p2', 1100, 628);
     farTarget.invT = 0;
 
     match.bullets.push({
       x: 1085,
-      y: 792,
+      y: 600,
       vx: 980,
       vy: 0,
       dmg: WEAPONS.uzi.dmg,
@@ -710,7 +714,7 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
       c: WEAPONS.uzi.c,
       ci: 0,
       startX: 100,
-      startY: 792,
+      startY: 600,
       falloffStart: WEAPONS.uzi.falloffStart,
       minDmgMult: WEAPONS.uzi.minDmgMult,
     });
@@ -719,6 +723,89 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
     const dmgTaken = 100 - farTarget.hp;
     expect(dmgTaken).toBeLessThan(WEAPONS.uzi.dmg);
     expect(dmgTaken).toBeCloseTo(WEAPONS.uzi.dmg * (WEAPONS.uzi.minDmgMult ?? 1), 1);
+  });
+
+  it('spawns barrels randomly across seeds, clears spawns, and includes coordinates in snapshot', () => {
+    const coordsFor = (seed: number) => {
+      const m = makePlayingMatch(3, seed).match; // KALE (5 random barrels)
+      return m.barrels.map((b) => [b.x, b.y] as [number, number]);
+    };
+    const seen = new Set<string>();
+    for (let s = 1; s <= 12; s++) {
+      const list = coordsFor(s * 97);
+      expect(list.length).toBe(5);
+      seen.add(JSON.stringify(list));
+    }
+    expect(seen.size).toBeGreaterThan(1);
+
+    const m = makePlayingMatch(0, 777).match;
+    const snap = m.snapshot(true);
+    expect(snap.r?.length).toBeGreaterThanOrEqual(1);
+    expect(snap.r?.[0]).toHaveLength(5); // [id, hp, alive, x, y]
+  });
+
+  it('keeps bots actively moving and fighting even when the human player stands completely idle', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(2025);
+    const roster: RosterEntry[] = [
+      { id: 'human', name: 'Idle', color: '#ffb020', ci: 0, bot: false },
+      { id: 'bot1', name: 'Bot1', color: '#22e0ff', ci: 1, bot: true },
+    ];
+    const match = new Match(0, safeSettings({ map: 0, barrels: false, botLevel: 'normal' }), roster, {
+      rng,
+      clock,
+    });
+    match.phase = 'playing';
+    const human = placePlayer(match, 'human', 300, 820);
+    const bot = placePlayer(match, 'bot1', 1200, 820);
+    const botStartX = bot.x;
+    let movedDist = 0;
+    let lastBotX = bot.x;
+
+    for (let i = 0; i < 180; i++) {
+      match.setInput('human', createDefaultInput());
+      match.step(FIXED_STEP);
+      movedDist += Math.abs(bot.x - lastBotX);
+      lastBotX = bot.x;
+    }
+
+    expect(movedDist).toBeGreaterThan(120);
+    expect(Math.abs(bot.x - botStartX) > 40 || human.hp < 100).toBe(true);
+  });
+
+  it('auto-aims at nearest enemy in range and lets unarmed players punch toward aim direction', () => {
+    const { match } = makePlayingMatch(0, 88, { barrels: false });
+    const p1 = placePlayer(match, 'p1', 600, 820);
+    const p2 = placePlayer(match, 'p2', 850, 820);
+    p1.weapon = 'pistol';
+    p1.ammo = 6;
+    p1.facing = -1; // facing away, auto-aim must snap toward enemy
+
+    const autoInp = createDefaultInput();
+    autoInp.aimMode = 'auto';
+    autoInp.fire = true;
+    match.setInput('p1', autoInp);
+    match.step(FIXED_STEP);
+    expect(match.bullets.length).toBe(1);
+    expect(match.bullets[0]!.vx).toBeGreaterThan(0);
+
+    // Unarmed directional punch: drag left toward enemy
+    const p3 = placePlayer(match, 'p1', 600, 820);
+    placePlayer(match, 'p2', 565, 820);
+    p3.weapon = null;
+    p3.ammo = 0;
+    p3.facing = 1; // originally facing right
+    p3.punchCd = 0;
+    p3.punchT = 0;
+    const prevP2Hp = p2.hp;
+    const punchLeft = createDefaultInput();
+    punchLeft.aimMode = 'stick';
+    punchLeft.aim = Math.PI;
+    punchLeft.fire = true;
+    match.setInput('p1', punchLeft);
+    match.step(FIXED_STEP);
+    expect(p3.facing).toBe(-1);
+    expect(p2.hp).toBeLessThan(prevP2Hp);
   });
 });
 

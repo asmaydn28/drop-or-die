@@ -112,14 +112,14 @@ export function OnlineLobby({
   };
 
   return (
-    <main className="min-h-dvh bg-[#080b11] text-[var(--foreground)] px-4 py-5 md:py-10">
-      <div className="mx-auto max-w-3xl space-y-4">
+    <main className="relative z-10 flex min-h-dvh w-full flex-col justify-center px-4 pb-6 pt-[calc(max(0.75rem,env(safe-area-inset-top))+4rem)]">
+      <div className="mx-auto w-full max-w-3xl space-y-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Button
               variant="secondary"
               size="sm"
-              className="min-h-[44px] min-w-[44px]"
+              className="min-h-[44px] min-w-[44px] bg-[#0a0f18]/80 backdrop-blur-md"
               onClick={() => {
                 if (room) onLeaveRoom();
                 onBackMenu();
@@ -129,22 +129,21 @@ export function OnlineLobby({
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-wider text-[var(--cyan)] sm:text-3xl">
+              <h1 className="font-display text-2xl font-bold tracking-wider text-[var(--cyan)] drop-shadow sm:text-3xl">
                 {t.onlineTitle}
               </h1>
-              <p className="text-xs text-[var(--muted-foreground)]">{t.brand}</p>
             </div>
           </div>
 
           <div
-            className={`flex items-center gap-1.5 rounded-lg border bg-[#0d131d] px-3 py-1.5 font-display text-xs font-bold ${statusColor}`}
+            className={`flex items-center gap-1.5 rounded-xl border bg-[#0a0f18]/80 px-3 py-1.5 font-display text-xs font-bold backdrop-blur-md ${statusColor}`}
           >
             {connStatus === 'connected' ? (
               <Wifi className="h-3.5 w-3.5" />
             ) : (
               <WifiOff className="h-3.5 w-3.5" />
             )}
-            <span>{statusText}</span>
+            <span className="whitespace-nowrap">{statusText}</span>
           </div>
         </header>
 
@@ -166,16 +165,16 @@ export function OnlineLobby({
 
         {!room ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Card className="p-5 flex flex-col justify-between gap-4">
+            <Card className="flex flex-col justify-between gap-4 border-white/15 bg-[#0a0f18]/80 p-5 backdrop-blur-md">
               <div className="space-y-1.5">
-                <h2 className="font-display text-lg font-bold text-[var(--amber)]">
+                <h2 className="font-display text-lg font-bold tracking-wide text-[var(--amber)]">
                   {t.createRoom}
                 </h2>
                 <p className="text-xs text-[var(--muted-foreground)]">{t.onlineRoomDesc}</p>
               </div>
               <Button
                 size="lg"
-                className="w-full min-h-[48px]"
+                className="min-h-[48px] w-full whitespace-nowrap"
                 disabled={connStatus !== 'connected'}
                 onClick={onCreateRoom}
               >
@@ -184,7 +183,7 @@ export function OnlineLobby({
               </Button>
             </Card>
 
-            <Card className="p-5 flex flex-col justify-between gap-4">
+            <Card className="flex flex-col justify-between gap-4 border-white/15 bg-[#0a0f18]/80 p-5 backdrop-blur-md">
               <div className="space-y-2">
                 <label className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.roomCodeLabel}
@@ -198,13 +197,13 @@ export function OnlineLobby({
                   spellCheck={false}
                   placeholder={t.roomCodePlaceholder}
                   onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
-                  className="w-full min-h-[48px] rounded-lg border border-white/15 bg-[#080b11] px-3 text-center font-display text-xl font-bold tracking-[0.25em] text-white uppercase outline-none focus:border-[var(--cyan)]"
+                  className="min-h-[48px] w-full rounded-xl border border-white/15 bg-[#070a10]/90 px-3 text-center font-display text-xl font-bold tracking-[0.25em] text-white uppercase outline-none focus:border-[var(--cyan)]"
                 />
               </div>
               <Button
                 variant="cyan"
                 size="lg"
-                className="w-full min-h-[48px]"
+                className="min-h-[48px] w-full whitespace-nowrap"
                 disabled={connStatus !== 'connected' || joinCode.length < 4}
                 onClick={() => onJoinRoom(joinCode)}
               >
@@ -216,7 +215,7 @@ export function OnlineLobby({
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {/* Left: Room code + Players */}
-            <Card className="p-5 space-y-4">
+            <Card className="space-y-4 border-white/15 bg-[#0a0f18]/80 p-5 backdrop-blur-md">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/40 bg-[#080b11] px-4 py-3">
                 <div>
                   <div className="text-[10px] font-semibold tracking-wider text-[var(--muted-foreground)]">
@@ -355,7 +354,7 @@ export function OnlineLobby({
             </Card>
 
             {/* Right: Settings (host editable, guest read-only) */}
-            <Card className="p-5 space-y-4">
+            <Card className="space-y-4 border-white/15 bg-[#0a0f18]/80 p-5 backdrop-blur-md">
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
                   {t.map}
@@ -369,24 +368,24 @@ export function OnlineLobby({
                       onClick={() => onUpdateSettings({ map: idx })}
                       className={`group overflow-hidden rounded-xl border text-left transition-colors ${
                         room.settings.map === idx
-                          ? 'border-[var(--amber)] bg-[var(--amber)]/10'
-                          : 'border-white/10 bg-[#080b11]'
+                          ? 'border-[var(--amber)] bg-[var(--amber)]/12'
+                          : 'border-white/10 bg-[#070a10]/90'
                       } ${isHost ? 'cursor-pointer hover:border-white/30' : 'opacity-80 cursor-default'}`}
                     >
                       <div className="relative h-14 w-full overflow-hidden border-b border-white/10">
                         <ArenaThumbnail mapIdx={idx} className="h-full w-full" />
                       </div>
-                      <div className="flex items-center justify-between px-2.5 py-1.5">
+                      <div className="flex items-center justify-between gap-1 px-2.5 py-1.5">
                         <span
-                          className={`font-display text-xs font-bold tracking-wider ${
-                            room.settings.map === idx ? 'text-[var(--amber)]' : 'text-white/85'
+                          className={`truncate font-display text-xs font-bold tracking-wider ${
+                            room.settings.map === idx ? 'text-[var(--amber)]' : 'text-white/90'
                           }`}
                         >
                           {m.name}
                         </span>
-                        {m.pit && (
-                          <span className="text-[10px] font-medium text-[var(--muted-foreground)]">
-                            {t.pitBadge}
+                        {m.w >= 2000 && (
+                          <span className="shrink-0 font-display text-[9px] font-bold tracking-wider text-[var(--cyan)]">
+                            {t.largeArenaHint}
                           </span>
                         )}
                       </div>

@@ -68,7 +68,7 @@ function sampleSnapshot(overrides?: Partial<MatchSnapshot>): MatchSnapshot {
     ],
     b: [],
     k: [{ i: 1, x: 500, y: 800, kd: 0, w: 2, am: 9 }],
-    r: [[0, 34, 1]],
+    r: [[0, 34, 1, 640, 820]],
     ...overrides,
   };
 }
@@ -93,10 +93,26 @@ describe('shared multiplayer protocol & delta snapshots', () => {
 
     const queueJoin = ClientMessageSchema.safeParse({
       t: 'queue:join',
-      profile: { name: 'Ali', colorIndex: 1 },
+      profile: { name: 'Ali', colorIndex: 1, team: 1 },
       wins: 10,
+      map: 2,
+      teamMode: true,
     });
     expect(queueJoin.success).toBe(true);
+    expect(
+      ClientMessageSchema.safeParse({
+        t: 'queue:join',
+        profile: { name: 'Ali', colorIndex: 1 },
+        map: -1,
+      }).success,
+    ).toBe(true);
+    expect(
+      ClientMessageSchema.safeParse({
+        t: 'queue:join',
+        profile: { name: 'Ali', colorIndex: 1 },
+        map: 9,
+      }).success,
+    ).toBe(false);
     expect(ClientMessageSchema.safeParse({ t: 'queue:leave' }).success).toBe(true);
 
     const badRoom = ClientMessageSchema.safeParse({

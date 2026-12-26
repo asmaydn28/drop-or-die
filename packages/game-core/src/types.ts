@@ -10,6 +10,10 @@ export interface PlayerAiState {
   strafe: 1 | -1;
   jumpT: number;
   turnT: number;
+  stuckT: number;
+  lastX: number;
+  lastY: number;
+  patrolX: number;
 }
 
 export interface PlayerState {

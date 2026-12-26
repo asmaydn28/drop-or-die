@@ -37,6 +37,19 @@ describe('sanitizeControlSettings', () => {
     expect(clean.autoFire).toBe(false);
     expect(clean.aimAssist).toBe(false);
     expect(clean.haptics).toBe(false);
+
+    const withOffsets = sanitizeControlSettings({
+      opacity: 0.25,
+      layoutOffsets: {
+        move: { x: 999, y: -999 },
+        jump: { x: -45, y: 12 },
+        aim: { x: 0, y: 0 },
+      },
+    });
+    expect(withOffsets.opacity).toBe(0.25);
+    expect(withOffsets.layoutOffsets?.move).toEqual({ x: 360, y: -320 });
+    expect(withOffsets.layoutOffsets?.jump).toEqual({ x: -45, y: 12 });
+    expect(withOffsets.layoutOffsets?.aim).toBeUndefined();
   });
 });
 
@@ -77,25 +90,25 @@ describe('computeTouchInput & updateMoveStickState', () => {
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).jump).toBe(false);
   });
 
-  it('enforces deadzone silence and 35% aim-stick threshold before auto-firing', () => {
+  it('restores instant auto-aim & fire inside deadzone and manual stick aim outside deadzone', () => {
     const src = createTouchInputSource();
     src.aimActive = true;
     src.aimX = 0.05;
     src.aimY = 0.02;
 
-    const deadzoneAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
-    expect(deadzoneAim.aimMode).toBe('none');
-    expect(deadzoneAim.fire).toBe(false);
+    // Inside deadzone: auto-aim & fire immediately when autoFire is enabled
+    const tapAuto = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
+    expect(tapAuto.aimMode).toBe('auto');
+    expect(tapAuto.fire).toBe(true);
 
-    // Above deadzone (0.15) but below fire threshold (0.35): aims smoothly without firing yet
+    // Above deadzone (0.15): manual stick aim & fire immediately (no 35% gate)
     src.aimX = 0.25;
     src.aimY = 0;
     const softAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
     expect(softAim.aimMode).toBe('stick');
     expect(softAim.aim).toBeCloseTo(0);
-    expect(softAim.fire).toBe(false);
+    expect(softAim.fire).toBe(true);
 
-    // Past 35% threshold: aims and auto-fires
     src.aimX = 0.8;
     src.aimY = 0;
     const stickAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);

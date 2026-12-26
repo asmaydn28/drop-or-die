@@ -139,6 +139,8 @@ function segmentHitsBox(
 export class Match {
   readonly mapIdx: number;
   readonly map: MapDef;
+  readonly mapW: number;
+  readonly mapH: number;
   readonly settings: MatchSettings;
   readonly isAttract: boolean;
   readonly tiles: readonly TileDef[];
@@ -187,11 +189,13 @@ export class Match {
 
     this.mapIdx = safeIdx;
     this.map = chosenMap;
+    this.mapW = chosenMap.w || WW;
+    this.mapH = chosenMap.h || WH;
     this.settings = settings;
     this.tiles = this.map.tiles;
     this.solids = this.tiles.filter((t) => t.solid);
 
-    const mainFloor = !this.map.pit ? this.solids.find((t) => t.w >= WW * 0.8) : undefined;
+    const mainFloor = !this.map.pit ? this.solids.find((t) => t.w >= this.mapW * 0.8) : undefined;
     this.groundY = mainFloor ? mainFloor.y : null;
 
     this.roundTime = settings.roundTime || 0;
@@ -222,7 +226,7 @@ export class Match {
     for (const vp of view.players) {
       const p = m.byId(vp.id);
       if (!p) continue;
-      p.x = clamp(num(vp.x), PW / 2, WW - PW / 2);
+      p.x = clamp(num(vp.x), PW / 2, m.mapW - PW / 2);
       p.y = num(vp.y);
       p.vx = num(vp.vx);
       p.vy = num(vp.vy);
@@ -240,7 +244,7 @@ export class Match {
 
       if (m.groundY !== null && p.y > m.groundY) {
         p.y = m.groundY;
-      } else if (!m.map.pit && p.y > WH - 4) {
+      } else if (!m.map.pit && p.y > m.mapH - 4) {
         p.y = m.floorAt(p.x);
       }
       if (p.y < PHYSICS.skyCapY) {
@@ -270,6 +274,8 @@ export class Match {
     for (const b of view.barrels ?? []) {
       const mb = m.barrels[b.id];
       if (!mb) continue;
+      if (typeof b.x === 'number' && Number.isFinite(b.x)) mb.x = b.x;
+      if (typeof b.y === 'number' && Number.isFinite(b.y)) mb.y = b.y;
       mb.hp = b.hp;
       mb.alive = Boolean(b.alive);
       if (!mb.alive) mb.fuse = -1;
@@ -327,7 +333,19 @@ export class Match {
       score: 0,
       inputAt: 0,
       input: createDefaultInput(),
-      ai: { t: 0, target: null, goal: null, fireT: 0, strafe: 1, jumpT: 0, turnT: 0 },
+      ai: {
+        t: 0,
+        target: null,
+        goal: null,
+        fireT: 0,
+        strafe: 1,
+        jumpT: 0,
+        turnT: 0,
+        stuckT: 0,
+        lastX: 100,
+        lastY: 700,
+        patrolX: this.mapW / 2,
+      },
       pending: false,
     };
     this.players.push(p);
@@ -399,8 +417,8 @@ export class Match {
     }
 
     this.players.forEach((p, i) => {
-      const s = sp[i % sp.length] ?? [WW / 2, 600];
-      p.x = clamp(s[0] + randRange(this.rng, -12, 12), PW / 2 + 4, WW - PW / 2 - 4);
+      const s = sp[i % sp.length] ?? [this.mapW / 2, this.mapH - 180];
+      p.x = clamp(s[0] + randRange(this.rng, -12, 12), PW / 2 + 4, this.mapW - PW / 2 - 4);
       p.y = s[1];
       p.safeX = p.x;
       p.safeY = p.y;
@@ -430,42 +448,90 @@ export class Match {
       p.boomAt = 0;
       p.lastHitBy = null;
       p.lastHitAt = 0;
-      p.facing = p.x < WW / 2 ? 1 : -1;
+      p.facing = p.x < this.mapW / 2 ? 1 : -1;
       p.aim = p.facing > 0 ? 0 : Math.PI;
       if (p.bot) {
-        p.ai.t = randRange(this.rng, 0.35, 0.85);
-        p.ai.fireT = randRange(this.rng, 0.8, 1.6);
-        p.ai.jumpT = randRange(this.rng, 0.4, 0.9);
+        p.ai.t = randRange(this.rng, 0.12, 0.35);
+        p.ai.fireT = randRange(this.rng, 0.35, 0.9);
+        p.ai.jumpT = randRange(this.rng, 0.25, 0.65);
+        p.ai.stuckT = 0;
+        p.ai.lastX = p.x;
+        p.ai.lastY = p.y;
+        p.ai.patrolX = randRange(this.rng, 140, this.mapW - 140);
       }
       this.resolveSolids(p, true);
     });
 
     this.bullets.length = 0;
     this.pickups.length = 0;
-    this.barrels = this.settings.barrels
-      ? this.map.barrels.map((b, i) => ({
-          id: i,
-          x: b[0],
-          y: b[1],
-          hp: BARREL_HP,
-          alive: true,
-          fuse: 0,
-          src: null,
-        }))
-      : [];
+    this.barrels = this.settings.barrels ? this.spawnRandomBarrels() : [];
     this.roundTime = this.settings.roundTime || 0;
     this.freeT = 0;
     this.sudden = false;
     this.spawnT = 1.2;
 
-    for (let i = 0; i < 3; i++) {
+    const initPickups = this.mapW >= 2000 ? 5 : 3;
+    for (let i = 0; i < initPickups; i++) {
       this.spawnPickup();
     }
 
     this.phase = 'countdown';
     this.phaseT = ROUND_COUNTDOWN;
     this.winner = null;
+    this.lastBarrelsSig = '';
+    this.lastPickupsSig = '';
     this.events.push({ t: 'round', n: this.round });
+  }
+
+  private spawnRandomBarrels(): BarrelState[] {
+    const desired = clamp(this.map.barrelCount || 3, 1, 8);
+    // Filter spots strictly clear of all player spawns (>= 95px)
+    const pool = this.map.barrels
+      .filter((spot) =>
+        this.map.spawns.every((sp) => Math.hypot(spot[0] - sp[0], spot[1] - sp[1]) >= 95),
+      )
+      .slice();
+
+    // Fisher-Yates shuffle with deterministic match rng
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = randInt(this.rng, 0, i);
+      const cur = pool[i];
+      const swap = pool[j];
+      if (cur && swap) {
+        pool[i] = swap;
+        pool[j] = cur;
+      }
+    }
+
+    const chosen: BarrelState[] = [];
+    for (const [bx, by] of pool) {
+      if (chosen.length >= desired) break;
+      const tooClose = chosen.some((other) => Math.hypot(other.x - bx, other.y - by) < 90);
+      if (tooClose) continue;
+      // Add slight horizontal jitter within flat surface bounds while keeping spawn clearance
+      const jitter = randRange(this.rng, -24, 24);
+      const jx = clamp(Math.round(bx + jitter), 48, this.mapW - 48);
+      const onSurface = this.tiles.some(
+        (t) => Math.abs(t.y - by) <= 4 && jx >= t.x + 22 && jx <= t.x + t.w - 22,
+      );
+      const clearOfSpawns = this.map.spawns.every(
+        (sp) => Math.hypot(jx - sp[0], by - sp[1]) >= 90,
+      );
+      const clearOfOthers = chosen.every(
+        (other) => Math.hypot(other.x - jx, other.y - by) >= 88,
+      );
+      const fx = onSurface && clearOfSpawns && clearOfOthers ? jx : bx;
+      chosen.push({
+        id: chosen.length,
+        x: fx,
+        y: by,
+        hp: BARREL_HP,
+        alive: true,
+        fuse: 0,
+        src: null,
+      });
+    }
+    return chosen;
   }
 
   floorAt(x: number): number {
@@ -476,8 +542,8 @@ export class Match {
       }
     }
     if (best !== null) return best;
-    const wide = this.solids.find((t) => t.w >= WW * 0.8);
-    return wide ? wide.y : 820;
+    const wide = this.solids.find((t) => t.w >= this.mapW * 0.8);
+    return wide ? wide.y : this.mapH - 80;
   }
 
   /**
@@ -498,7 +564,7 @@ export class Match {
         const minX = Math.min(penL, penR);
 
         if (
-          (t.w >= WW * 0.8 && p.y > t.y) ||
+          (t.w >= this.mapW * 0.8 && p.y > t.y) ||
           (t.w >= 240 && penTop <= Math.max(48, t.h * 0.6)) ||
           (preferUp && penTop <= minX + 20)
         ) {
@@ -697,7 +763,7 @@ export class Match {
         p.hp -= SUDDEN_DEATH_DPS * dt;
         if (p.hp <= 0) this.kill(p, null, 'sudden');
       }
-      if (this.map.pit && p.y > WH + PHYSICS.pitKillOffsetY) {
+      if (this.map.pit && p.y > this.mapH + PHYSICS.pitKillOffsetY) {
         const attacker =
           p.lastHitBy && now - p.lastHitAt <= 4000 ? (this.byId(p.lastHitBy) ?? null) : null;
         this.kill(p, attacker, 'pit');
@@ -786,6 +852,7 @@ export class Match {
       }
     }
 
+    let autoTargetInRange = false;
     if (
       inp.aimMode === 'mouse' &&
       Number.isFinite(inp.ax) &&
@@ -797,7 +864,7 @@ export class Match {
       p.aim = inp.aim;
     } else {
       let best: PlayerState | null = null;
-      let bd = 600;
+      let bd = p.weapon ? Math.max(WEAPONS[p.weapon].range * 1.32, 380) : 130;
       for (const o of this.players) {
         if (o === p || !o.alive || this.areTeammates(p, o)) continue;
         const d = Math.hypot(o.x - p.x, o.y - p.y);
@@ -806,11 +873,14 @@ export class Match {
           best = o;
         }
       }
-      if (!best && mx !== 0) {
+      if (best) {
+        autoTargetInRange = true;
+      } else if (mx !== 0) {
         p.facing = mx > 0 ? 1 : -1;
       }
       p.aim = best ? ang(p.x, p.y - AIM_Y, best.x, best.y - 28) : p.facing > 0 ? 0 : Math.PI;
     }
+    void autoTargetInRange;
 
     if (!Number.isFinite(p.aim)) {
       p.aim = p.facing > 0 ? 0 : Math.PI;
@@ -839,8 +909,8 @@ export class Match {
 
   physics(p: PlayerState, dt: number): void {
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.vx) || !Number.isFinite(p.vy)) {
-      p.x = Number.isFinite(p.safeX) ? p.safeX : WW / 2;
-      p.y = Number.isFinite(p.safeY) ? p.safeY : 600;
+      p.x = Number.isFinite(p.safeX) ? p.safeX : this.mapW / 2;
+      p.y = Number.isFinite(p.safeY) ? p.safeY : this.mapH - 180;
       p.vx = 0;
       p.vy = 0;
     }
@@ -875,7 +945,7 @@ export class Match {
         if (p.vx < 0) p.vx = 0;
       }
     }
-    p.x = clamp(p.x, PW / 2, WW - PW / 2);
+    p.x = clamp(p.x, PW / 2, this.mapW - PW / 2);
 
     // Dikey geçiş
     p.y += p.vy * dt;
@@ -909,7 +979,7 @@ export class Match {
     }
 
     this.resolveSolids(p, false);
-    p.x = clamp(p.x, PW / 2, WW - PW / 2);
+    p.x = clamp(p.x, PW / 2, this.mapW - PW / 2);
 
     if (p.y < PHYSICS.skyCapY) {
       p.y = PHYSICS.skyCapY;
@@ -922,7 +992,7 @@ export class Match {
       if (p.vy > 0) p.vy = 0;
       p.onGround = true;
       p.onOneWay = false;
-    } else if (!this.map.pit && p.y > WH - 4) {
+    } else if (!this.map.pit && p.y > this.mapH - 4) {
       p.y = this.floorAt(p.x);
       p.vy = 0;
       p.onGround = true;
@@ -1234,7 +1304,7 @@ export class Match {
         if (b.type === 'rocket') {
           b.vy += ((b.gravity ?? ROCKET_GRAVITY) * dt) / steps;
         }
-        if (b.x < -40 || b.x > WW + 40 || b.y > WH + 200 || b.y < -260) {
+        if (b.x < -60 || b.x > this.mapW + 60 || b.y > this.mapH + 220 || b.y < -300) {
           dead = true;
           exploded = true;
           break;
@@ -1358,7 +1428,7 @@ export class Match {
       k.x += k.vx * dt;
       k.y += k.vy * dt;
       k.vx *= Math.pow(0.96, dt * 60);
-      k.x = clamp(k.x, 14, WW - 14);
+      k.x = clamp(k.x, 14, this.mapW - 14);
 
       for (const t of this.solids) {
         if (k.x + 8 > t.x && k.x - 8 < t.x + t.w && k.y > t.y + 4 && k.y - 20 < t.y + t.h) {
@@ -1385,7 +1455,7 @@ export class Match {
         }
       }
 
-      if (k.y > WH + 200) {
+      if (k.y > this.mapH + 200) {
         this.pickups.splice(i, 1);
       }
     }
@@ -1443,6 +1513,8 @@ export class Match {
 
   botThink(p: PlayerState, dt: number, active: boolean): void {
     const D = BOTDIFF[this.settings.botLevel] ?? BOTDIFF.normal;
+    const isHard = this.settings.botLevel === 'hard';
+    const isEasy = this.settings.botLevel === 'easy';
     const inp = p.input;
     inp.jump = false;
     inp.punch = false;
@@ -1461,9 +1533,37 @@ export class Match {
     p.ai.jumpT -= dt;
     if (p.ai.turnT > 0) p.ai.turnT -= dt;
 
+    // Stuck detection so bots NEVER freeze against pillars, corners, or standing players
+    const movedSinceCheck = Math.hypot(p.x - p.ai.lastX, p.y - p.ai.lastY);
+    if (movedSinceCheck < 14) {
+      p.ai.stuckT += dt;
+    } else {
+      p.ai.stuckT = 0;
+      p.ai.lastX = p.x;
+      p.ai.lastY = p.y;
+    }
+    if (p.ai.stuckT > 0.62) {
+      p.ai.stuckT = 0;
+      p.ai.lastX = p.x;
+      p.ai.lastY = p.y;
+      p.ai.strafe = p.ai.strafe > 0 ? -1 : 1;
+      p.ai.turnT = 0.42;
+      p.ai.patrolX = randRange(this.rng, 140, this.mapW - 140);
+      if (p.onGround && p.ai.jumpT <= 0) {
+        if (p.onOneWay && this.rng.next() < 0.45) {
+          inp.down = true;
+          inp.jump = true;
+        } else {
+          inp.jump = true;
+        }
+        p.ai.jumpT = 0.52;
+      }
+    }
+
     const needsGun = !p.weapon || p.ammo <= 0;
     if (p.ai.t <= 0) {
-      p.ai.t = 0.28 + this.rng.next() * 0.24;
+      p.ai.t = isHard ? 0.16 + this.rng.next() * 0.14 : isEasy ? 0.34 + this.rng.next() * 0.24 : 0.22 + this.rng.next() * 0.2;
+
       let en: PlayerState | null = null;
       let ed = 1e9;
       for (const o of this.players) {
@@ -1476,60 +1576,70 @@ export class Match {
       }
       p.ai.target = en;
 
-      let pk: PickupState | null = null;
-      let pd = 1e9;
+      // Closest valid weapon and health pickups
+      let wpk: PickupState | null = null;
+      let wpd = 1e9;
+      let hpk: PickupState | null = null;
+      let hpd = 1e9;
       for (const k of this.pickups) {
-        if (k.kind === 'weapon' && k.ammo <= 0) continue;
-        if (k.kind === 'health' && p.hp > 62) continue;
         const d = Math.hypot(k.x - p.x, k.y - p.y);
-        if (d < pd) {
-          pd = d;
-          pk = k;
+        if (k.kind === 'weapon' && k.ammo > 0) {
+          if (d < wpd) {
+            wpd = d;
+            wpk = k;
+          }
+        } else if (k.kind === 'health' && p.hp <= (isHard ? 68 : 58)) {
+          if (d < hpd) {
+            hpd = d;
+            hpk = k;
+          }
         }
       }
 
-      if (p.hp < 40 && pk && pk.kind === 'health' && pd < 320) {
-        p.ai.goal = pk;
+      const fleeForHealth = hpk && p.hp < (isHard ? 52 : 38) && hpd < (isHard ? 620 : 380);
+      if (fleeForHealth) {
+        p.ai.goal = hpk;
       } else if (needsGun) {
-        // Silahsızken yakında silah varsa öncelikle silah al; rakip çok yakındaysa yumruk at
-        const hasWeaponPick = this.pickups.some((k) => k.kind === 'weapon' && k.ammo > 0);
-        if (hasWeaponPick) {
-          let wpk: PickupState | null = null;
-          let wpd = 1e9;
-          for (const k of this.pickups) {
-            if (k.kind !== 'weapon' || k.ammo <= 0) continue;
-            const d = Math.hypot(k.x - p.x, k.y - p.y);
-            if (d < wpd) {
-              wpd = d;
-              wpk = k;
-            }
-          }
-          if (wpk && (!en || ed > 110 || wpd < 560)) {
-            p.ai.goal = wpk;
-          } else {
-            p.ai.goal = en ?? wpk;
-          }
+        // Silahsızken rakibe koşmak yerine ÖNCE silah ara; sadece silah yoksa veya rakip burnunun dibindeyse yumruk at
+        const meleeEngageDist = isEasy ? 105 : isHard ? 88 : 96;
+        if (wpk && (!en || ed > meleeEngageDist)) {
+          p.ai.goal = wpk;
+        } else if (en && ed <= meleeEngageDist) {
+          p.ai.goal = en;
         } else {
-          p.ai.goal = en ?? pk;
+          // Haritada silah yoksa ya da alınamıyorsa yakın sağlık paketini veya devriye/rakip pozisyonunu seç
+          p.ai.goal = hpk ?? en;
+        }
+      } else if (en) {
+        // Silahlıyken yakında çok düşük mermimiz varsa yedek silaha yönel
+        if (p.ammo <= 2 && wpk && wpd < 340 && (!isEasy || this.rng.next() < 0.45)) {
+          p.ai.goal = wpk;
+        } else {
+          p.ai.goal = en;
         }
       } else {
-        p.ai.goal = en ?? pk;
+        p.ai.goal = wpk ?? hpk;
       }
 
-      if (this.rng.next() < 0.25) {
-        p.ai.strafe = this.rng.next() < 0.5 ? -1 : 1;
+      if (this.rng.next() < (isHard ? 0.36 : 0.28)) {
+        p.ai.strafe = p.ai.strafe > 0 ? -1 : 1;
+      }
+      if (Math.abs(p.x - p.ai.patrolX) < 60) {
+        p.ai.patrolX = randRange(this.rng, 120, this.mapW - 120);
       }
     }
 
     const goal = p.ai.goal;
     const en = p.ai.target;
     if (!goal) {
-      inp.mx = 0;
+      // No goal yet: actively patrol instead of standing frozen!
+      const pdx = p.ai.patrolX - p.x;
+      inp.mx = Math.abs(pdx) > 30 ? Math.sign(pdx) : p.ai.strafe;
       inp.fire = false;
+      inp.aimMode = 'auto';
       return;
     }
 
-    // Mermisi bitmiş silahı hemen bırak ki yumruk atabilsin
     if (p.weapon && p.ammo <= 0) {
       inp.pick = true;
     }
@@ -1539,19 +1649,52 @@ export class Match {
     const dist = Math.hypot(dx, dy);
     const isPick = isPickupGoal(goal);
     const w = p.weapon && p.ammo > 0 ? WEAPONS[p.weapon] : null;
-    const want = w ? w.range * 0.72 : 30;
+    const hasClearToEn = en ? this.los(p.x, p.y - AIM_Y, en.x, en.y - 28) : false;
 
     let mx = 0;
     if (isPick) {
-      mx = Math.abs(dx) > 12 ? Math.sign(dx) : 0;
+      mx = Math.abs(dx) > 10 ? Math.sign(dx) : 0;
     } else if (!w) {
-      // Silahsızken rakibe kararlı biçimde yaklaş ve yumruk mesafesine gir
-      mx = Math.abs(dx) > 22 ? Math.sign(dx) : 0;
+      // Unarmed combat: if weapon exists nearby don't stay passive; otherwise actively flank/engage enemy
+      if (en && Math.abs(dx) > 20) mx = Math.sign(dx);
+      else mx = p.ai.strafe;
     } else {
-      if (dist > want * 1.15) mx = Math.sign(dx);
-      else if (dist < want * 0.55) mx = -Math.sign(dx);
-      else mx = p.ai.strafe * (this.rng.next() < 0.65 ? 1 : 0);
-      if (Math.abs(dx) < 12) mx = 0;
+      const want = clamp(w.range * (isHard ? 0.68 : 0.64), 160, 480);
+      if (!hasClearToEn) {
+        // Obstacle or floor blocks LoS to idle player: ALWAYS push aggressively to flank!
+        mx = Math.abs(dx) > 28 ? Math.sign(dx) : p.ai.strafe;
+      } else if (dist > want * 1.12) {
+        mx = Math.sign(dx);
+      } else if (dist < want * 0.45 && en && en.weapon) {
+        // Back off gently to keep weapon range while strafing
+        mx = -Math.sign(dx || p.ai.strafe);
+      } else {
+        // NEVER stand still in sweet spot — weave & strafe realistically!
+        mx = p.ai.strafe;
+      }
+      // Keep bots from pinning themselves in map corners against a wall
+      if (p.x < 70 && mx < 0) {
+        mx = 1;
+        p.ai.strafe = 1;
+      } else if (p.x > this.mapW - 70 && mx > 0) {
+        mx = -1;
+        p.ai.strafe = -1;
+      }
+    }
+
+    // Normal & Hard bots step away from burning/low-HP barrels
+    if (!isEasy) {
+      for (const b of this.barrels) {
+        if (!b.alive && b.fuse > 0) {
+          const bd = Math.hypot(p.x - b.x, p.y - b.y);
+          if (bd < 160) {
+            mx = p.x >= b.x ? 1 : -1;
+            p.ai.strafe = mx >= 0 ? 1 : -1;
+            if (p.onGround && p.rollCd <= 0 && bd < 120) inp.roll = true;
+            break;
+          }
+        }
+      }
     }
 
     if (p.ai.turnT > 0) mx = p.ai.strafe;
@@ -1567,7 +1710,6 @@ export class Match {
           }
         }
         if (!ground) {
-          // Karşıda zıplanabilir platform var mı kontrol et; yoksa asla boşluğa atlama
           let landingAhead = false;
           for (const t of this.tiles) {
             if (t.y < p.y - 185 || t.y > p.y + 260) continue;
@@ -1593,10 +1735,9 @@ export class Match {
           }
         }
       } else if (!p.onGround) {
-        // Havadayken altında platform yoksa en yakın güvenli noktaya doğru yönel
         let under = false;
         for (const t of this.tiles) {
-          if (p.x > t.x - 10 && p.x < t.x + t.w + 10 && t.y >= p.y - 10 && t.y < WH + 40) {
+          if (p.x > t.x - 10 && p.x < t.x + t.w + 10 && t.y >= p.y - 10 && t.y < this.mapH + 40) {
             under = true;
             break;
           }
@@ -1610,25 +1751,28 @@ export class Match {
     inp.mx = mx;
 
     if (p.onGround && p.ai.jumpT <= 0 && !inp.jump) {
-      // Hedef tek yönlü platformun belirgin şekilde altındaysa aşağı in
-      if (p.onOneWay && dy > 72 && Math.abs(dx) < 260) {
+      // Drop through one-way platforms smoothly to reach targets below
+      if (p.onOneWay && dy > 66 && Math.abs(dx) < 320) {
         inp.down = true;
         inp.jump = true;
-        p.ai.jumpT = 0.72;
+        p.ai.jumpT = 0.62;
       } else {
         let jump = false;
-        let nextCd = 0.85;
-        // Üstteki platform/hedefe sadece yatayda yeterince yakınsa zıpla
-        if (dy < -64 && Math.abs(dx) < 210) {
+        let nextCd = 0.72;
+        // Climb up toward higher targets / weapons / better LoS
+        if (dy < -58 && Math.abs(dx) < 280) {
           jump = true;
-          nextCd = 0.82 + this.rng.next() * 0.35;
+          nextCd = 0.72 + this.rng.next() * 0.25;
+        } else if (!isPick && !hasClearToEn && Math.abs(dx) < 360 && this.rng.next() < (isHard ? 0.08 : 0.03)) {
+          jump = true;
+          nextCd = 0.9;
         }
-        // Önünde katı duvar/engel varsa aşmak için zıpla
-        const aheadX = p.x + Math.sign(mx || p.facing) * 34;
+        // Leap cleanly over solid cover / containers / subway car
+        const aheadX = p.x + Math.sign(mx || p.facing) * 38;
         for (const t of this.solids) {
           if (aheadX > t.x - 6 && aheadX < t.x + t.w + 6 && p.y > t.y + 8 && p.y - PH < t.y + t.h) {
             jump = true;
-            nextCd = 0.62;
+            nextCd = 0.56;
             break;
           }
         }
@@ -1639,9 +1783,8 @@ export class Match {
       }
     }
 
-    // Silah almaya giderken bile burnunun dibindeki düşmana yumruk at
     if (isPick) {
-      if (dist < 54 && (!p.weapon || p.ammo <= 0 || goal.kind === 'health')) {
+      if (dist < 56 && (!p.weapon || p.ammo <= 0 || goal.kind === 'health' || p.ammo <= 2)) {
         inp.pick = true;
       }
       inp.fire = false;
@@ -1649,7 +1792,7 @@ export class Match {
       if (en) {
         p.aim = ang(p.x, p.y - AIM_Y, en.x, en.y - 28);
         const enDist = Math.hypot(en.x - p.x, en.y - p.y);
-        if (!p.weapon && enDist < 60 && p.punchCd <= 0) {
+        if (!p.weapon && enDist < 58 && Math.abs(en.y - p.y) < 54 && p.punchCd <= 0) {
           inp.punch = true;
         }
       }
@@ -1659,26 +1802,23 @@ export class Match {
     if (en) {
       const ex = en.x;
       const ey = en.y - 28;
-      const err = (this.rng.next() - 0.5) * D.err * (1 + dist / 700);
+      const err = (this.rng.next() - 0.5) * D.err * (1 + dist / 820);
       const lead = w ? dist / w.spd : 0;
       inp.aimMode = 'stick';
-      inp.aim = ang(p.x, p.y - AIM_Y, ex + en.vx * lead, ey + en.vy * lead * 0.5) + err;
+      inp.aim = ang(p.x, p.y - AIM_Y, ex + en.vx * lead * (isHard ? 0.95 : 0.7), ey + en.vy * lead * 0.45) + err;
 
-      const clear = this.los(p.x, p.y - AIM_Y, ex, ey);
       if (p.weapon && p.ammo > 0 && w) {
-        if (clear && dist < w.range * 1.5 && p.ai.fireT <= 0) {
+        if (hasClearToEn && dist < w.range * 1.48 && p.ai.fireT <= 0) {
           inp.fire = true;
-          if (this.rng.next() < 0.38) {
-            p.ai.fireT = D.react * randRange(this.rng, 0.7, 1.5);
+          if (this.rng.next() < (isHard ? 0.28 : 0.42)) {
+            p.ai.fireT = D.react * randRange(this.rng, 0.55, 1.35);
           }
         } else {
           inp.fire = false;
         }
       } else if (!p.weapon) {
         inp.fire = false;
-        // Yakın mesafede insan temposunda yumruk at
-        const punchChance =
-          this.settings.botLevel === 'easy' ? 0.45 : this.settings.botLevel === 'normal' ? 0.68 : 0.85;
+        const punchChance = isEasy ? 0.52 : isHard ? 0.9 : 0.72;
         if (dist < 60 && Math.abs(en.y - p.y) < 56 && p.punchCd <= 0 && this.rng.next() < punchChance) {
           inp.punch = true;
         }
@@ -1687,22 +1827,25 @@ export class Match {
         inp.pick = true;
       }
 
-      // Gelen mermiye/ateşe karşı daha insansı sıklıkta yuvarlanarak kaçınma
-      if (p.rollCd <= 0) {
+      // Smart roll-dodging of incoming shots & rockets
+      if (p.rollCd <= 0 && p.onGround) {
         let incoming = false;
+        let rocketNear = false;
         for (const b of this.bullets) {
           if (b.own === p.id || this.areTeammates(p, this.byId(b.own))) continue;
           const bx = p.x - b.x;
           const by = p.y - 28 - b.y;
           const bd = Math.hypot(bx, by);
-          if (bd < 180 && bx * b.vx + by * b.vy > 0) {
+          if (bd < (b.type === 'rocket' ? 240 : 190) && bx * b.vx + by * b.vy > 0) {
             incoming = true;
+            if (b.type === 'rocket') rocketNear = true;
             break;
           }
         }
+        const dodgeChance = isEasy ? 0.04 : isHard ? (rocketNear ? 0.22 : 0.13) : rocketNear ? 0.15 : 0.085;
         if (
-          (incoming && this.rng.next() < 0.08 * D.aggr) ||
-          (dist < 280 && en.input.fire && this.rng.next() < 0.015 * D.aggr)
+          (incoming && this.rng.next() < dodgeChance * D.aggr * 1.35) ||
+          (!isEasy && dist < 260 && en.input.fire && this.rng.next() < 0.018 * D.aggr)
         ) {
           inp.roll = true;
         }
@@ -1728,8 +1871,8 @@ export class Match {
       mw: this.matchWinner,
       hi: this.localId,
       p: this.players.map((p) => {
-        const px = Number.isFinite(p.x) ? p.x : Number.isFinite(p.safeX) ? p.safeX : WW / 2;
-        const py = Number.isFinite(p.y) ? p.y : Number.isFinite(p.safeY) ? p.safeY : 600;
+        const px = Number.isFinite(p.x) ? p.x : Number.isFinite(p.safeX) ? p.safeX : this.mapW / 2;
+        const py = Number.isFinite(p.y) ? p.y : Number.isFinite(p.safeY) ? p.safeY : this.mapH - 180;
         const pa = Number.isFinite(p.aim) ? p.aim : 0;
         return {
           i: p.id,
@@ -1767,7 +1910,9 @@ export class Match {
     const ks = this.pickups
       .map((k) => `${k.id}:${Math.round(k.x)}:${Math.round(k.y)}:${k.ammo}`)
       .join('|');
-    const rs = this.barrels.map((b) => `${Math.round(b.hp)}${b.alive ? 1 : 0}`).join('');
+    const rs = this.barrels
+      .map((b) => `${b.id}:${Math.round(b.x)}:${Math.round(b.y)}:${Math.round(b.hp)}${b.alive ? 1 : 0}`)
+      .join('|');
 
     if (full || ks !== this.lastPickupsSig) {
       this.lastPickupsSig = ks;
@@ -1782,7 +1927,13 @@ export class Match {
     }
     if (full || rs !== this.lastBarrelsSig) {
       this.lastBarrelsSig = rs;
-      out.r = this.barrels.map((b) => [b.id, Math.round(b.hp), b.alive ? 1 : 0]);
+      out.r = this.barrels.map((b) => [
+        b.id,
+        Math.round(b.hp),
+        b.alive ? 1 : 0,
+        Math.round(b.x),
+        Math.round(b.y),
+      ]);
     }
     return out;
   }

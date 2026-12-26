@@ -49,17 +49,16 @@ describe('arena content: weapons and KULE map', () => {
     expect(WEAPONS.sniper).toMatchObject({ dmg: 58, rof: 1.35, ammo: 5, spd: 1580, snd: 'sniper' });
   });
 
-  it('includes a valid KULE tower map and keeps all barrels away from spawns on every map', () => {
-    const kule = MAPS[3];
-    expect(kule).toBeDefined();
-    expect(kule?.name).toBe('KULE');
-    expect(kule?.pit).toBe(true);
-    expect(kule?.tiles.length).toBeGreaterThanOrEqual(8);
-    expect(kule?.spawns.length).toBeGreaterThanOrEqual(6);
-    expect(kule?.wspawn.length).toBeGreaterThanOrEqual(6);
-    expect(kule?.barrels.length).toBeGreaterThanOrEqual(2);
-
+  it('defines 4 distinct closed (pit: false) maps including large KALE arena and keeps barrels away from spawns', () => {
+    expect(MAPS).toHaveLength(4);
     for (const map of MAPS) {
+      expect(map.pit, `${map.name} should have pit disabled`).toBe(false);
+      expect(map.preview, `${map.name} should define preview image`).toBeTruthy();
+      expect(map.tiles.length).toBeGreaterThanOrEqual(6);
+      expect(map.spawns.length).toBeGreaterThanOrEqual(6);
+      expect(map.wspawn.length).toBeGreaterThanOrEqual(6);
+      expect(map.barrels.length).toBeGreaterThanOrEqual(5);
+
       for (const [bx, by] of map.barrels) {
         for (const [sx, sy] of map.spawns) {
           const dist = Math.hypot(bx - sx, by - sy);
@@ -67,6 +66,12 @@ describe('arena content: weapons and KULE map', () => {
         }
       }
     }
+
+    const kale = MAPS[3];
+    expect(kale?.name).toBe('KALE');
+    expect(kale?.w).toBe(2400);
+    expect(kale?.h).toBe(1080);
+    expect(kale?.barrelCount).toBe(5);
   });
 
   it('sniper fires high-speed high-damage bullet', () => {

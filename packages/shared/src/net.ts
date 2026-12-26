@@ -121,6 +121,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     t: z.literal('queue:join'),
     profile: PlayerProfileSchema,
     wins: z.number().int().min(1).max(10).optional(),
+    map: z.number().int().min(-1).max(3).optional(),
+    teamMode: z.boolean().optional(),
   }),
   z.object({ t: z.literal('queue:leave') }),
   z.object({

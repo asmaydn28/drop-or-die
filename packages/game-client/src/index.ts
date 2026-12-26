@@ -64,10 +64,14 @@ export {
   getActionButtonSizePx,
   getStickRadiusPx,
   resetTouchInputSource,
+  sanitizeControlOffsets,
   sanitizeControlSettings,
   triggerHaptic,
   updateMoveStickState,
   type ComputedTouchInput,
+  type ControlElementKey,
+  type ControlLayoutOffsets,
+  type ControlOffset,
   type ControlSettings,
   type ControlSize,
   type HapticKind,
@@ -605,12 +609,14 @@ export class DebugArenaController {
   }
 
   private updateCamera(dt: number): void {
+    const mapW = this.match.mapW;
+    const mapH = this.match.mapH;
     const alive = this.match.players.filter((p) => p.alive);
     const me = this.match.byId(this.localId);
-    let tx = WW / 2;
-    let ty = WH / 2;
-    let needW = 1100;
-    let needH = 660;
+    let tx = mapW / 2;
+    let ty = mapH / 2;
+    let needW = mapW >= 2000 ? 1600 : 1100;
+    let needH = mapW >= 2000 ? 860 : 660;
 
     if (me && me.alive) {
       let nearest = null;
@@ -625,8 +631,8 @@ export class DebugArenaController {
       }
       tx = me.x + (nearest ? clamp((nearest.x - me.x) * 0.22, -170, 170) : 0);
       ty = me.y - 44 + (nearest ? clamp((nearest.y - me.y) * 0.18, -110, 110) : 0);
-      needW = clamp((nearest ? bestD : 420) + 640, 860, 1520);
-      needH = clamp((nearest ? Math.abs(nearest.y - me.y) : 0) + 520, 480, 900);
+      needW = clamp((nearest ? bestD : 420) + 640, 860, Math.max(1520, mapW));
+      needH = clamp((nearest ? Math.abs(nearest.y - me.y) : 0) + 520, 480, Math.max(900, mapH));
     } else if (alive.length > 0) {
       let x1 = Infinity;
       let x2 = -Infinity;
@@ -640,15 +646,15 @@ export class DebugArenaController {
       }
       tx = (x1 + x2) / 2;
       ty = (y1 + y2) / 2 - 40;
-      needW = clamp(x2 - x1 + 620, 900, 1620);
-      needH = clamp(y2 - y1 + 480, 520, 940);
+      needW = clamp(x2 - x1 + 620, 900, Math.max(1620, mapW));
+      needH = clamp(y2 - y1 + 480, 520, Math.max(940, mapH));
     }
 
-    const scale = clamp(Math.min(this.viewW / needW, this.viewH / needH), 0.35, 1.45);
+    const scale = clamp(Math.min(this.viewW / needW, this.viewH / needH), 0.28, 1.45);
     const halfW = this.viewW / (2 * scale);
     const halfH = this.viewH / (2 * scale);
-    const maxY = WH + (this.match.map.pit ? 150 : 40);
-    tx = WW > halfW * 2 ? clamp(tx, halfW, WW - halfW) : WW / 2;
+    const maxY = mapH + (this.match.map.pit ? 150 : 40);
+    tx = mapW > halfW * 2 ? clamp(tx, halfW, mapW - halfW) : mapW / 2;
     ty = maxY > halfH * 2 ? clamp(ty, halfH, maxY - halfH) : maxY / 2;
 
     const k = 1 - Math.pow(0.002, dt);
@@ -675,14 +681,14 @@ export class DebugArenaController {
 
     // Arena sınırı
     ctx.fillStyle = th.fog;
-    ctx.fillRect(0, 0, WW, WH);
+    ctx.fillRect(0, 0, this.match.mapW, this.match.mapH);
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, WW, WH);
+    ctx.strokeRect(0, 0, this.match.mapW, this.match.mapH);
 
     if (this.match.map.pit) {
       ctx.fillStyle = 'rgba(255, 46, 136, 0.16)';
-      ctx.fillRect(0, WH - 20, WW, 200);
+      ctx.fillRect(0, this.match.mapH - 20, this.match.mapW, 200);
     }
 
     // Karolar (solid / one-way)

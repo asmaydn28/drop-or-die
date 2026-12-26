@@ -33,11 +33,11 @@ export interface MapVisualPalette {
   ambientTint: number;
   ambientRate: number;
   fogTint: number;
-  style: 'foundry' | 'rooftop' | 'metro' | 'spire';
+  style: 'foundry' | 'harbor' | 'metro' | 'citadel';
 }
 
 export const MAP_PALETTES: readonly MapVisualPalette[] = [
-  // 0: FABRİKA — Molten Industrial Foundry
+  // 0: DÖKÜMHANE — Molten Industrial Foundry
   {
     skyTop: '#110a08',
     skyMid: '#2a150b',
@@ -63,31 +63,31 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     fogTint: 0x3b1b0e,
     style: 'foundry',
   },
-  // 1: ÇATILAR — Twilight Metropolis Rooftops
+  // 1: LİMAN — Rainy Night Shipping Container Harbor
   {
-    skyTop: '#070a1c',
-    skyMid: '#15183a',
-    skyHorizon: '#2a1d4c',
-    skyBot: '#090b1a',
-    farColor: '#10132a',
-    midColor: '#0c1124',
+    skyTop: '#060c1a',
+    skyMid: '#0f1f38',
+    skyHorizon: '#1c3554',
+    skyBot: '#070e1c',
+    farColor: '#0c192c',
+    midColor: '#102238',
     windowColor: '#7dd3fc',
-    accentHex: '#ff2e88',
-    glowHex: '#38e4ff',
-    shaftColor: 'rgba(72, 200, 255, 0.11)',
-    lampColor: 'rgba(56, 228, 255, 0.2)',
-    slabTop: '#454e66',
-    slabMid: '#22283a',
-    slabBot: '#0f131f',
-    slabTrim: '#38e4ff',
-    oneWayTop: '#566280',
-    oneWayBody: '#262d42',
-    pitColorTop: 'rgba(255,46,136,0)',
-    pitColorBot: 'rgba(255,46,136,0.42)',
+    accentHex: '#22e0ff',
+    glowHex: '#ff7b3b',
+    shaftColor: 'rgba(56, 224, 255, 0.11)',
+    lampColor: 'rgba(56, 224, 255, 0.22)',
+    slabTop: '#3e4c5c',
+    slabMid: '#1f2833',
+    slabBot: '#0d131a',
+    slabTrim: '#22e0ff',
+    oneWayTop: '#4e6073',
+    oneWayBody: '#222d3a',
+    pitColorTop: 'rgba(34,224,255,0)',
+    pitColorBot: 'rgba(34,224,255,0.28)',
     ambientTint: 0x67e8f9,
     ambientRate: 18,
-    fogTint: 0x161938,
-    style: 'rooftop',
+    fogTint: 0x102238,
+    style: 'harbor',
   },
   // 2: METRO — Vaulted Subterranean Transit Station
   {
@@ -115,7 +115,7 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     fogTint: 0x0c242b,
     style: 'metro',
   },
-  // 3: KULE — High-Altitude Storm Citadel
+  // 3: KALE — Sprawling Stormy Highland Citadel
   {
     skyTop: '#0b1024',
     skyMid: '#1d2240',
@@ -139,7 +139,7 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     ambientTint: 0xfde047,
     ambientRate: 14,
     fogTint: 0x1a203b,
-    style: 'spire',
+    style: 'citadel',
   },
 ];
 
@@ -1161,8 +1161,8 @@ function buildMapSky(scene: Phaser.Scene, idx: number, pal: MapVisualPalette): v
     const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
     if (pal.style === 'foundry') {
       cg.addColorStop(0, `rgba(255,130,45,${(0.06 + rnd() * 0.08).toFixed(3)})`);
-    } else if (pal.style === 'rooftop') {
-      cg.addColorStop(0, `rgba(110,145,255,${(0.05 + rnd() * 0.07).toFixed(3)})`);
+    } else if (pal.style === 'harbor') {
+      cg.addColorStop(0, `rgba(80,175,235,${(0.05 + rnd() * 0.07).toFixed(3)})`);
     } else if (pal.style === 'metro') {
       cg.addColorStop(0, `rgba(80,210,190,${(0.04 + rnd() * 0.06).toFixed(3)})`);
     } else {
@@ -1178,36 +1178,35 @@ function buildMapSky(scene: Phaser.Scene, idx: number, pal: MapVisualPalette): v
     ctx.restore();
   }
 
-  // Stars & glowing moon on night/high-altitude maps
-  if (pal.style === 'rooftop' || pal.style === 'spire') {
+  // Stars, lighthouse glow or moon on outdoor maps
+  if (pal.style === 'harbor' || pal.style === 'citadel') {
     for (let i = 0; i < 110; i++) {
       const sx = rnd() * 640;
-      const sy = rnd() * 210;
+      const sy = rnd() * 200;
       const sr = rnd() * 1.3 + 0.3;
-      ctx.fillStyle = `rgba(255,255,255,${(rnd() * 0.65 + 0.15).toFixed(2)})`;
+      ctx.fillStyle = `rgba(255,255,255,${(rnd() * 0.55 + 0.12).toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(sx, sy, sr, 0, Math.PI * 2);
       ctx.fill();
     }
-    const mx = pal.style === 'rooftop' ? 495 : 155;
-    const my = 76;
+    const mx = pal.style === 'harbor' ? 505 : 140;
+    const my = 72;
     const mg = ctx.createRadialGradient(mx, my, 8, mx, my, 92);
     mg.addColorStop(
       0,
-      pal.style === 'rooftop' ? 'rgba(205,240,255,0.42)' : 'rgba(255,230,150,0.38)',
+      pal.style === 'harbor' ? 'rgba(180,235,255,0.34)' : 'rgba(255,230,150,0.32)',
     );
     mg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = mg;
     ctx.fillRect(mx - 96, my - 96, 192, 192);
-    ctx.fillStyle = pal.style === 'rooftop' ? '#e6f7ff' : '#fff2cc';
+    ctx.fillStyle = pal.style === 'harbor' ? '#d8f3ff' : '#fff2cc';
     ctx.beginPath();
-    ctx.arc(mx, my, 24, 0, Math.PI * 2);
+    ctx.arc(mx, my, 20, 0, Math.PI * 2);
     ctx.fill();
-    if (pal.style === 'rooftop') {
-      ctx.fillStyle = pal.skyTop;
-      ctx.beginPath();
-      ctx.arc(mx + 8, my - 5, 20, 0, Math.PI * 2);
-      ctx.fill();
+    if (pal.style === 'harbor') {
+      // Distant dark ocean horizon band
+      ctx.fillStyle = 'rgba(10,30,52,0.58)';
+      ctx.fillRect(0, 260, 640, 100);
     }
   }
 
@@ -1215,8 +1214,10 @@ function buildMapSky(scene: Phaser.Scene, idx: number, pal: MapVisualPalette): v
 }
 
 function buildMapBgFar(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVisualPalette): void {
-  const W = WW + 200;
-  const H = WH + 200;
+  const mapW = map.w || WW;
+  const mapH = map.h || WH;
+  const W = mapW + 240;
+  const H = mapH + 240;
   const [cv, ctx] = makeCanvas(W, H);
   const decor = DECOR[idx] ?? DECOR[0]!;
   const rnd = seededRand(idx * 3137 + 91);
@@ -1303,26 +1304,33 @@ function buildMapBgFar(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
           ctx.fillStyle = sm;
           ctx.fillRect(sx - 50, by - 270, 210, 160);
         }
-      } else if (pal.style === 'spire') {
-        // Diagonal suspension cables & lattice towers
-        if (rnd() > 0.5) {
+      } else if (pal.style === 'citadel') {
+        // Diagonal suspension cables, jagged ridge silhouettes & lattice watchtowers
+        if (rnd() > 0.48) {
           ctx.strokeStyle = 'rgba(250,204,21,0.16)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(bx + b.w * 0.5, by);
-          ctx.lineTo(bx + b.w * 0.5, by - 135);
+          ctx.lineTo(bx + b.w * 0.5, by - 145);
           ctx.moveTo(bx, by);
-          ctx.lineTo(bx + b.w * 0.5, by - 135);
+          ctx.lineTo(bx + b.w * 0.5, by - 145);
           ctx.lineTo(bx + b.w, by);
           ctx.stroke();
         }
-      } else if (pal.style === 'rooftop') {
-        // Rooftop spire / water tank silhouettes
-        if (rnd() > 0.58) {
-          ctx.fillStyle = '#181c38';
-          ctx.fillRect(bx + b.w * 0.3, by - 36, 26, 24);
-          ctx.fillRect(bx + b.w * 0.3 + 4, by - 12, 4, 12);
-          ctx.fillRect(bx + b.w * 0.3 + 18, by - 12, 4, 12);
+      } else if (pal.style === 'harbor') {
+        // Giant harbor gantry cranes on the horizon
+        if (rnd() > 0.55) {
+          ctx.strokeStyle = '#182e46';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(bx + 12, by);
+          ctx.lineTo(bx + 30, by - 170);
+          ctx.lineTo(bx + 54, by);
+          ctx.moveTo(bx - 30, by - 140);
+          ctx.lineTo(bx + 135, by - 140);
+          ctx.stroke();
+          ctx.fillStyle = '#38e4ff';
+          ctx.fillRect(bx + 28, by - 174, 6, 6);
         }
       }
 
@@ -1340,8 +1348,9 @@ function buildMapBgFar(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
     }
   }
 
-  // Dramatic diagonal volumetric light shafts
-  for (let i = 0; i < 4; i++) {
+  // Dramatic diagonal volumetric light shafts (scales smoothly to wide maps like KALE)
+  const shaftCount = Math.max(4, Math.ceil(W / 440));
+  for (let i = 0; i < shaftCount; i++) {
     const sx = 170 + i * 440;
     const g = ctx.createLinearGradient(sx, 0, sx + 220, H);
     g.addColorStop(0, pal.shaftColor);
@@ -1357,13 +1366,14 @@ function buildMapBgFar(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
     ctx.fill();
   }
 
-  void map;
   registerCanvas(scene, TEXTURE_KEYS.mapBgFar(idx), cv);
 }
 
-function buildMapBgMid(scene: Phaser.Scene, idx: number, pal: MapVisualPalette): void {
-  const W = WW + 200;
-  const H = WH + 200;
+function buildMapBgMid(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVisualPalette): void {
+  const mapW = map.w || WW;
+  const mapH = map.h || WH;
+  const W = mapW + 240;
+  const H = mapH + 240;
   const [cv, ctx] = makeCanvas(W, H);
   const decor = DECOR[idx] ?? DECOR[0]!;
   const rnd = seededRand(idx * 6151 + 43);
@@ -1380,39 +1390,31 @@ function buildMapBgMid(scene: Phaser.Scene, idx: number, pal: MapVisualPalette):
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, b.w, b.h + 100);
 
-    // Theme-specific rooftop & industrial landmarks
-    if (pal.style === 'rooftop') {
-      if (rnd() > 0.45) {
-        const ax = bx + b.w * 0.5;
-        ctx.strokeStyle = '#33415c';
-        ctx.lineWidth = 3;
+    // Theme-specific landmarks
+    if (pal.style === 'harbor') {
+      // Stacked dock floodlight poles & distant shipping container blocks
+      if (rnd() > 0.52) {
+        const px = bx + b.w * 0.5;
+        ctx.strokeStyle = '#253952';
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.moveTo(ax, by);
-        ctx.lineTo(ax, by - 95);
+        ctx.moveTo(px, by + 60);
+        ctx.lineTo(px, by - 125);
         ctx.stroke();
-        // Red aviation beacon glow
-        const bg = ctx.createRadialGradient(ax, by - 96, 2, ax, by - 96, 26);
-        bg.addColorStop(0, 'rgba(255,51,124,0.65)');
-        bg.addColorStop(1, 'rgba(255,51,124,0)');
-        ctx.fillStyle = bg;
-        ctx.fillRect(ax - 26, by - 122, 52, 52);
-        ctx.fillStyle = '#ff4d8d';
-        ctx.beginPath();
-        ctx.arc(ax, by - 96, 4.5, 0, Math.PI * 2);
-        ctx.fill();
+        const lg = ctx.createRadialGradient(px, by - 125, 4, px, by - 125, 68);
+        lg.addColorStop(0, 'rgba(56,228,255,0.45)');
+        lg.addColorStop(1, 'rgba(56,228,255,0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(px - 70, by - 195, 140, 140);
+        ctx.fillStyle = '#e0faff';
+        ctx.fillRect(px - 16, by - 130, 32, 8);
       }
-      // Subtle rooftop billboard accent
-      if (rnd() > 0.62) {
-        const bw = Math.min(72, b.w - 20);
-        const bbCol = rnd() > 0.5 ? '#38e4ff' : '#ff2e88';
-        ctx.fillStyle = '#0c1021';
-        ctx.fillRect(bx + 12, by - 28, bw, 18);
-        ctx.strokeStyle = bbCol;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx + 12, by - 28, bw, 18);
-        ctx.fillStyle = bbCol;
-        ctx.globalAlpha = 0.55;
-        ctx.fillRect(bx + 18, by - 22, bw - 12, 6);
+      // Subtle corrugated cargo box backdrop
+      if (rnd() > 0.45) {
+        const cols = ['#4a1f1c', '#183f44', '#4d3b17'];
+        ctx.fillStyle = cols[Math.floor(rnd() * cols.length)] ?? '#183f44';
+        ctx.globalAlpha = 0.65;
+        ctx.fillRect(bx + 10, by - 26, Math.min(110, b.w - 20), 26);
         ctx.globalAlpha = 1;
       }
     } else if (pal.style === 'foundry') {
@@ -1427,25 +1429,29 @@ function buildMapBgMid(scene: Phaser.Scene, idx: number, pal: MapVisualPalette):
       ctx.moveTo(bx + b.w - 10, by - 52);
       ctx.lineTo(bx + 10, by);
       ctx.stroke();
-      // Hanging warm furnace pipe glow
       const fg = ctx.createRadialGradient(bx + b.w * 0.5, by + 40, 6, bx + b.w * 0.5, by + 40, 72);
       fg.addColorStop(0, 'rgba(255,120,24,0.28)');
       fg.addColorStop(1, 'rgba(255,120,24,0)');
       ctx.fillStyle = fg;
       ctx.fillRect(bx - 16, by - 24, b.w + 32, 130);
-    } else if (pal.style === 'spire') {
-      // Searchlight tower beacon
+    } else if (pal.style === 'citadel') {
+      // Fortress searchlight watchtower beacon
       const tx = bx + b.w * 0.5;
       ctx.strokeStyle = 'rgba(250,204,21,0.26)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(bx + b.w * 0.2, by);
-      ctx.lineTo(tx, by - 130);
+      ctx.lineTo(tx, by - 135);
       ctx.lineTo(bx + b.w * 0.8, by);
       ctx.stroke();
+      const sg = ctx.createRadialGradient(tx, by - 136, 4, tx, by - 136, 54);
+      sg.addColorStop(0, 'rgba(253,224,71,0.45)');
+      sg.addColorStop(1, 'rgba(253,224,71,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(tx - 55, by - 190, 110, 110);
       ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.arc(tx, by - 132, 5, 0, Math.PI * 2);
+      ctx.arc(tx, by - 136, 5, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1517,18 +1523,82 @@ function buildMapBgMid(scene: Phaser.Scene, idx: number, pal: MapVisualPalette):
 }
 
 function buildMapTiles(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVisualPalette): void {
-  const [cv, ctx] = makeCanvas(WW, WH);
+  const mapW = map.w || WW;
+  const mapH = map.h || WH;
+  const [cv, ctx] = makeCanvas(mapW, mapH);
   const rnd = seededRand(idx * 8887 + 55);
 
-  // Subtle boundary frame
+  // Subtle arena boundary frame
   ctx.strokeStyle = 'rgba(255,255,255,0.08)';
   ctx.lineWidth = 3;
-  ctx.strokeRect(1.5, 1.5, WW - 3, WH - 3);
+  ctx.strokeRect(1.5, 1.5, mapW - 3, mapH - 3);
 
-  const drawSolid = (t: TileDef) => {
+  const drawSolid = (t: TileDef, ti: number) => {
     // Grounded drop shadow
     ctx.fillStyle = 'rgba(0,0,0,0.52)';
     ctx.fillRect(t.x + 5, t.y + 9, t.w, t.h);
+
+    // Harbor shipping container realistic corrugated paint for elevated solid blocks
+    if (pal.style === 'harbor' && t.w < mapW * 0.5) {
+      const containerColors = [
+        ['#993026', '#691c15', '#3d100d'],
+        ['#1e6a70', '#12464a', '#092427'],
+        ['#b07d22', '#7a5412', '#422c09'],
+      ];
+      const cc = containerColors[ti % containerColors.length]!;
+      const cg = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
+      cg.addColorStop(0, cc[0]!);
+      cg.addColorStop(0.55, cc[1]!);
+      cg.addColorStop(1, cc[2]!);
+      ctx.fillStyle = cg;
+      ctx.fillRect(t.x, t.y, t.w, t.h);
+      // Corrugated steel vertical ribs
+      for (let rx = t.x + 10; rx < t.x + t.w - 8; rx += 14) {
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(rx, t.y + 8, 5, t.h - 14);
+        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+        ctx.fillRect(rx + 5, t.y + 8, 2, t.h - 14);
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,0.72)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3);
+      ctx.fillStyle = pal.slabTrim;
+      ctx.fillRect(t.x, t.y, t.w, 4.5);
+      return;
+    }
+
+    // Metro stainless-steel parked subway car cover in center
+    if (pal.style === 'metro' && t.w >= 400 && t.w < mapW * 0.6) {
+      const tg = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
+      tg.addColorStop(0, '#9aa8b2');
+      tg.addColorStop(0.28, '#5f6f79');
+      tg.addColorStop(0.75, '#313d44');
+      tg.addColorStop(1, '#151c20');
+      ctx.fillStyle = tg;
+      roundRect(ctx, t.x, t.y, t.w, t.h, 8);
+      ctx.fill();
+      // Accent transit stripe
+      ctx.fillStyle = '#a3e635';
+      ctx.fillRect(t.x + 6, t.y + t.h * 0.62, t.w - 12, 8);
+      // Illuminated subway car windows
+      for (let wx = t.x + 28; wx < t.x + t.w - 58; wx += 74) {
+        ctx.fillStyle = '#0e1b22';
+        roundRect(ctx, wx, t.y + 22, 52, 42, 6);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(180,245,220,0.28)';
+        roundRect(ctx, wx + 4, t.y + 26, 44, 34, 4);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fillRect(wx + 8, t.y + 28, 14, 6);
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 3;
+      roundRect(ctx, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, 8);
+      ctx.stroke();
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(t.x + 4, t.y, t.w - 8, 4.5);
+      return;
+    }
 
     // Rich metallic / concrete slab gradient
     const bg = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
@@ -1559,7 +1629,7 @@ function buildMapTiles(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
     }
 
     // Diagonal hazard stripe strip along upper face
-    if (pal.style === 'foundry' || pal.style === 'metro' || pal.style === 'spire') {
+    if (pal.style === 'foundry' || pal.style === 'metro' || pal.style === 'citadel') {
       ctx.save();
       ctx.beginPath();
       ctx.rect(t.x, t.y + 5, t.w, 10);
@@ -1579,12 +1649,12 @@ function buildMapTiles(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
       }
       ctx.restore();
     } else {
-      // Wet asphalt roof ledge shimmer
-      const ledge = ctx.createLinearGradient(t.x, t.y + 4, t.x, t.y + 16);
-      ledge.addColorStop(0, 'rgba(56,228,255,0.28)');
-      ledge.addColorStop(1, 'rgba(56,228,255,0)');
+      // Wet asphalt pier puddle reflection shimmer on Harbor floor
+      const ledge = ctx.createLinearGradient(t.x, t.y + 4, t.x, t.y + 18);
+      ledge.addColorStop(0, 'rgba(34,224,255,0.3)');
+      ledge.addColorStop(1, 'rgba(34,224,255,0)');
       ctx.fillStyle = ledge;
-      ctx.fillRect(t.x, t.y + 4, t.w, 12);
+      ctx.fillRect(t.x, t.y + 4, t.w, 14);
     }
 
     // Crisp luminous walkable edge
@@ -1654,21 +1724,22 @@ function buildMapTiles(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
     ctx.stroke();
   };
 
-  for (const t of map.tiles) {
-    if (t.solid) drawSolid(t);
+  map.tiles.forEach((t, ti) => {
+    if (t.solid) drawSolid(t, ti);
     else drawOneWay(t);
-  }
+  });
 
   registerCanvas(scene, TEXTURE_KEYS.mapTiles(idx), cv);
 }
 
-function buildMapPit(scene: Phaser.Scene, idx: number, pal: MapVisualPalette): void {
-  const [cv, ctx] = makeCanvas(WW, 220);
+function buildMapPit(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVisualPalette): void {
+  const mapW = map.w || WW;
+  const [cv, ctx] = makeCanvas(mapW, 220);
   const g = ctx.createLinearGradient(0, 0, 0, 220);
   g.addColorStop(0, pal.pitColorTop);
   g.addColorStop(1, pal.pitColorBot);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, WW, 220);
+  ctx.fillRect(0, 0, mapW, 220);
   registerCanvas(scene, TEXTURE_KEYS.mapPit(idx), cv);
 }
 
@@ -1698,13 +1769,13 @@ export function ensureMapTextures(scene: Phaser.Scene, mapIdx: number): void {
     buildMapBgFar(scene, idx, map, pal);
   }
   if (!scene.textures.exists(TEXTURE_KEYS.mapBgMid(idx))) {
-    buildMapBgMid(scene, idx, pal);
+    buildMapBgMid(scene, idx, map, pal);
   }
   if (!scene.textures.exists(TEXTURE_KEYS.mapTiles(idx))) {
     buildMapTiles(scene, idx, map, pal);
   }
   if (map.pit && !scene.textures.exists(TEXTURE_KEYS.mapPit(idx))) {
-    buildMapPit(scene, idx, pal);
+    buildMapPit(scene, idx, map, pal);
   }
 }
 

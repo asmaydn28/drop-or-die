@@ -58,6 +58,7 @@ import {
   getMapPalette,
   type FighterTextureSet,
 } from './phaser-textures';
+export { PhaserMenuBgController, type PhaserMenuBgOptions } from './phaser-menu-bg';
 
 function hexToNum(hex: string): number {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -301,6 +302,7 @@ export class PhaserArenaController {
   private codes = new Set<string>();
   private edges = { jump: false, punch: false, pick: false, roll: false };
   private mouseDown = false;
+  private mouseRightDown = false;
   private mouseActive = false;
   private mouseX = 0;
   private mouseY = 0;
@@ -410,12 +412,14 @@ export class PhaserArenaController {
       this.mouseDown = true;
       this.mouseActive = true;
     } else if (e.button === 2) {
-      this.edges.punch = true;
+      // Right-click = auto-aim toward nearest enemy in weapon range & fire (unarmed = punch!)
+      this.mouseRightDown = true;
     }
   };
 
   private readonly handleMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) this.mouseDown = false;
+    if (e.button === 2) this.mouseRightDown = false;
   };
 
   private readonly handleContextMenu = (e: MouseEvent): void => {
@@ -426,6 +430,7 @@ export class PhaserArenaController {
     this.keys.clear();
     this.codes.clear();
     this.mouseDown = false;
+    this.mouseRightDown = false;
     this.edges = { jump: false, punch: false, pick: false, roll: false };
     if (this.touchInput) resetTouchInputSource(this.touchInput);
   };
@@ -863,45 +868,48 @@ export class PhaserArenaController {
     this.ambientEmitter?.destroy();
     this.ambientEmitter = null;
 
+    const mapW = this.match.mapW;
+    const mapH = this.match.mapH;
+
     // Full-bleed painterly textured sky (zero shader/FBO black screen risk)
     this.bgSkyImg = scene.add
       .image(this.viewW / 2, this.viewH / 2, TEXTURE_KEYS.mapSky(mapIdx))
       .setScrollFactor(0)
       .setDepth(0);
 
-    // Parallax far + mid realistic architectural layers (positioned from camX/camY for gap-free scrolling)
+    // Parallax far + mid realistic architectural layers (sized dynamically to mapW x mapH)
     this.bgFar = scene.add
-      .image(WW / 2, WH / 2, TEXTURE_KEYS.mapBgFar(mapIdx))
+      .image(mapW / 2, mapH / 2, TEXTURE_KEYS.mapBgFar(mapIdx))
       .setScale(1.12)
       .setDepth(2);
 
     this.bgMid = scene.add
-      .image(WW / 2, WH / 2, TEXTURE_KEYS.mapBgMid(mapIdx))
+      .image(mapW / 2, mapH / 2, TEXTURE_KEYS.mapBgMid(mapIdx))
       .setScale(1.06)
       .setDepth(4);
 
     // Foreground static platform artwork
-    this.tileImg = scene.add.image(WW / 2, WH / 2, TEXTURE_KEYS.mapTiles(mapIdx)).setDepth(10);
+    this.tileImg = scene.add.image(mapW / 2, mapH / 2, TEXTURE_KEYS.mapTiles(mapIdx)).setDepth(10);
     this.worldLayer.add(this.tileImg);
 
-    // Abyss hazard glow on pit maps
+    // Abyss hazard glow on pit maps (none by default on the 4 solid arenas)
     if (MAPS[mapIdx]?.pit) {
       this.pitImg = scene.add
-        .image(WW / 2, WH + 90, TEXTURE_KEYS.mapPit(mapIdx))
+        .image(mapW / 2, mapH + 90, TEXTURE_KEYS.mapPit(mapIdx))
         .setDepth(8);
       this.worldLayer.add(this.pitImg);
     }
 
     // Dynamic weather / atmospheric particles matched to arena biome
-    if (pal.style === 'rooftop' || pal.style === 'spire') {
-      const storm = pal.style === 'spire';
+    if (pal.style === 'harbor' || pal.style === 'citadel') {
+      const storm = pal.style === 'citadel';
       this.ambientEmitter = scene.add.particles(0, 0, TEXTURE_KEYS.rainDrop, {
         emitZone: {
           type: 'random',
-          source: new Phaser.Geom.Rectangle(-160, -80, WW + 420, 60),
+          source: new Phaser.Geom.Rectangle(-160, -80, mapW + 420, 60),
         },
-        frequency: this.perf.lowFx ? 55 : storm ? 18 : 26,
-        lifespan: { min: 1050, max: 1550 },
+        frequency: this.perf.lowFx ? 55 : storm ? 16 : 24,
+        lifespan: { min: 1100, max: 1650 },
         speedX: storm ? { min: -250, max: -180 } : { min: -140, max: -90 },
         speedY: storm ? { min: 860, max: 1120 } : { min: 720, max: 940 },
         scaleX: storm ? 1.1 : 0.9,
@@ -909,14 +917,14 @@ export class PhaserArenaController {
         rotate: storm ? 14 : 8,
         alpha: { start: storm ? 0.42 : 0.32, end: 0.08 },
         tint: storm ? 0xcfe8ff : 0xa5f3fc,
-        maxAliveParticles: this.perf.lowFx ? 40 : 120,
+        maxAliveParticles: this.perf.lowFx ? 40 : storm ? 160 : 120,
       });
       this.ambientEmitter.setDepth(42);
     } else if (pal.style === 'foundry') {
       this.ambientEmitter = scene.add.particles(0, 0, TEXTURE_KEYS.dot, {
         emitZone: {
           type: 'random',
-          source: new Phaser.Geom.Rectangle(0, 0, WW, WH),
+          source: new Phaser.Geom.Rectangle(0, 0, mapW, mapH),
         },
         frequency: this.perf.lowFx ? 110 : 52,
         lifespan: { min: 2400, max: 4600 },
@@ -934,7 +942,7 @@ export class PhaserArenaController {
       this.ambientEmitter = scene.add.particles(0, 0, TEXTURE_KEYS.dot, {
         emitZone: {
           type: 'random',
-          source: new Phaser.Geom.Rectangle(0, 0, WW, WH),
+          source: new Phaser.Geom.Rectangle(0, 0, mapW, mapH),
         },
         frequency: this.perf.lowFx ? 160 : 88,
         lifespan: { min: 3200, max: 5400 },
@@ -949,6 +957,8 @@ export class PhaserArenaController {
       this.ambientEmitter.setDepth(14);
     }
 
+    this.camX = mapW / 2;
+    this.camY = mapH / 2;
     this.nextLightning = 6 + Math.random() * 7;
     this.syncViewportOverlays();
   }
@@ -1173,13 +1183,14 @@ export class PhaserArenaController {
 
     inp.mx = (left ? -1 : 0) + (right ? 1 : 0);
     inp.down = downKey;
-    inp.fire = this.mouseDown || this.keys.has('j') || this.codes.has('KeyJ');
+    inp.fire = this.mouseDown || this.mouseRightDown || this.keys.has('j') || this.codes.has('KeyJ');
     inp.jump = this.edges.jump || (jumpHeld && !downKey && Boolean(me?.onGround));
     inp.punch = this.edges.punch;
     inp.pick = this.edges.pick;
     inp.roll = this.edges.roll;
 
     // Touch override
+    let touchAimUsed = false;
     if (this.touchInput) {
       const hasTouchActive =
         this.touchInput.moveActive ||
@@ -1229,20 +1240,30 @@ export class PhaserArenaController {
           inp.aimMode = 'stick';
           if (ti.fire) inp.fire = true;
           this.mouseActive = false;
+          touchAimUsed = true;
         } else if (ti.aimMode === 'auto') {
+          inp.aimMode = 'auto';
           this.mouseActive = false;
           if (ti.fire) inp.fire = true;
+          touchAimUsed = true;
         }
       }
     }
 
-    // Mouse aim (world space via Phaser camera)
-    if (this.mouseActive && me && this.scene) {
-      const worldPt = this.scene.cameras.main.getWorldPoint(this.mouseX, this.mouseY);
-      inp.ax = worldPt.x;
-      inp.ay = worldPt.y;
-      inp.aimMode = 'mouse';
-      inp.aim = Math.atan2(worldPt.y - (me.y - AIM_Y), worldPt.x - me.x);
+    // PC controls:
+    // - Right-click held (without left-click): auto-aim nearest enemy in weapon range & fire!
+    // - Left-click or moving mouse: manual cursor aim & fire
+    if (!touchAimUsed) {
+      if (this.mouseRightDown && !this.mouseDown) {
+        inp.aimMode = 'auto';
+        inp.fire = true;
+      } else if (this.mouseActive && me && this.scene) {
+        const worldPt = this.scene.cameras.main.getWorldPoint(this.mouseX, this.mouseY);
+        inp.ax = worldPt.x;
+        inp.ay = worldPt.y;
+        inp.aimMode = 'mouse';
+        inp.aim = Math.atan2(worldPt.y - (me.y - AIM_Y), worldPt.x - me.x);
+      }
     }
 
     return inp;
@@ -1576,9 +1597,9 @@ export class PhaserArenaController {
     this.screenFlash = Math.max(0, this.screenFlash - dt * 2.8);
     this.lightningT = Math.max(0, this.lightningT - dt * 3.8);
 
-    // Occasional dramatic storm lightning flash on KULE (spire)
+    // Occasional dramatic storm lightning flash on KALE (citadel)
     const pal = getMapPalette(this.match.mapIdx);
-    if (pal.style === 'spire' && !this.perf.lowFx) {
+    if (pal.style === 'citadel' && !this.perf.lowFx) {
       this.nextLightning -= dt;
       if (this.nextLightning <= 0) {
         this.lightningT = 0.22;
@@ -1682,12 +1703,15 @@ export class PhaserArenaController {
     if (!scene) return;
     const cam = scene.cameras.main;
 
+    const mapW = this.match.mapW;
+    const mapH = this.match.mapH;
+    const isLargeMap = mapW >= 2000;
     const alive = this.match.players.filter((p) => p.alive);
     const me = this.match.byId(this.localId);
-    let tx = WW / 2;
-    let ty = WH / 2;
-    let needW = 1120;
-    let needH = 660;
+    let tx = mapW / 2;
+    let ty = mapH / 2;
+    let needW = isLargeMap ? 1680 : 1120;
+    let needH = isLargeMap ? 880 : 660;
 
     if (me && me.alive) {
       let nearest: PlayerState | null = null;
@@ -1707,13 +1731,13 @@ export class PhaserArenaController {
       let lookY = 0;
       if (this.mouseActive) {
         const pt = cam.getWorldPoint(this.mouseX, this.mouseY);
-        lookX = clamp((pt.x - rx) * 0.14, -100, 100);
-        lookY = clamp((pt.y - (ry - AIM_Y)) * 0.11, -65, 65);
+        lookX = clamp((pt.x - rx) * 0.14, -120, 120);
+        lookY = clamp((pt.y - (ry - AIM_Y)) * 0.11, -75, 75);
       }
-      tx = rx + (nearest ? clamp((nearest.x - rx) * 0.2, -165, 165) : 0) + lookX;
-      ty = ry - 48 + (nearest ? clamp((nearest.y - ry) * 0.15, -100, 100) : 0) + lookY;
-      needW = clamp((nearest ? bestD : 440) + 660, 860, 1540);
-      needH = clamp((nearest ? Math.abs(nearest.y - ry) : 0) + 530, 490, 900);
+      tx = rx + (nearest ? clamp((nearest.x - rx) * 0.24, isLargeMap ? -320 : -165, isLargeMap ? 320 : 165) : 0) + lookX;
+      ty = ry - 48 + (nearest ? clamp((nearest.y - ry) * 0.18, isLargeMap ? -170 : -100, isLargeMap ? 170 : 100) : 0) + lookY;
+      needW = clamp((nearest ? bestD : isLargeMap ? 920 : 440) + (isLargeMap ? 820 : 660), isLargeMap ? 1320 : 860, isLargeMap ? 2360 : 1540);
+      needH = clamp((nearest ? Math.abs(nearest.y - ry) : 0) + (isLargeMap ? 680 : 530), isLargeMap ? 680 : 490, isLargeMap ? 1120 : 900);
     } else if (alive.length > 0) {
       let x1 = Infinity;
       let x2 = -Infinity;
@@ -1727,8 +1751,8 @@ export class PhaserArenaController {
       }
       tx = (x1 + x2) / 2;
       ty = (y1 + y2) / 2 - 42;
-      needW = clamp(x2 - x1 + 640, 900, 1620);
-      needH = clamp(y2 - y1 + 480, 520, 940);
+      needW = clamp(x2 - x1 + 680, isLargeMap ? 1280 : 900, Math.max(1620, mapW + 80));
+      needH = clamp(y2 - y1 + 520, isLargeMap ? 680 : 520, Math.max(940, mapH + 80));
     }
 
     const isMobileView = Boolean(
@@ -1736,16 +1760,17 @@ export class PhaserArenaController {
         (this.controlSettings.touchMode === 'auto' && this.viewW <= 980),
     );
     const fovMult = isMobileView ? 0.78 : 1.0;
-    const maxZoom = isMobileView ? 1.65 : 1.48;
+    const maxZoom = isMobileView ? (isLargeMap ? 1.18 : 1.65) : isLargeMap ? 1.12 : 1.48;
+    const minZoom = isLargeMap ? 0.28 : 0.36;
     const scale = clamp(
       Math.min(this.viewW / (needW * fovMult), this.viewH / (needH * fovMult)),
-      0.36,
+      minZoom,
       maxZoom,
     );
     const halfW = this.viewW / (2 * scale);
     const halfH = this.viewH / (2 * scale);
-    const maxY = WH + (this.match.map.pit ? 150 : 40);
-    tx = WW > halfW * 2 ? clamp(tx, halfW, WW - halfW) : WW / 2;
+    const maxY = mapH + (this.match.map.pit ? 150 : 40);
+    tx = mapW > halfW * 2 ? clamp(tx, halfW, mapW - halfW) : mapW / 2;
     ty = maxY > halfH * 2 ? clamp(ty, halfH, maxY - halfH) : maxY / 2;
 
     const k = 1 - Math.pow(0.002, dt);
@@ -1761,14 +1786,14 @@ export class PhaserArenaController {
     // Gap-free smooth parallax backdrop positioning
     if (this.bgFar) {
       this.bgFar.setPosition(
-        lerp(WW / 2, this.camX, 0.72),
-        lerp(WH / 2, this.camY, 0.78),
+        lerp(mapW / 2, this.camX, 0.72),
+        lerp(mapH / 2, this.camY, 0.78),
       );
     }
     if (this.bgMid) {
       this.bgMid.setPosition(
-        lerp(WW / 2, this.camX, 0.45),
-        lerp(WH / 2, this.camY, 0.56),
+        lerp(mapW / 2, this.camX, 0.45),
+        lerp(mapH / 2, this.camY, 0.56),
       );
     }
 
@@ -2584,13 +2609,16 @@ export class PhaserArenaController {
     }
 
     if (reconstructed.r) {
-      for (const br of reconstructed.r) {
-        const target = this.match.barrels[br[0]];
-        if (target) {
-          target.hp = br[1];
-          target.alive = br[2] === 1;
-        }
-      }
+      const nextBarrels = reconstructed.r.map((br) => ({
+        id: br[0],
+        hp: br[1],
+        alive: br[2] === 1,
+        x: br[3] ?? this.match.barrels[br[0]]?.x ?? 0,
+        y: br[4] ?? this.match.barrels[br[0]]?.y ?? 0,
+        fuse: br[2] === 1 ? 0 : -1,
+        src: null,
+      }));
+      this.match.barrels = nextBarrels;
     }
   }
 

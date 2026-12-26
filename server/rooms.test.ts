@@ -520,5 +520,54 @@ describe('authoritative RoomManager', () => {
     expect(mgr.stats.stepAvgMs).toBeLessThan(16);
     expect(mgr.stats.stepP95Ms).toBeLessThan(16);
   });
+
+  it('buckets quick match by wins, teamMode, and map and respects selected arena & team', () => {
+    let nowMs = 100_000;
+    const mgr = new RoomManager({ now: () => nowMs, rand: () => 0.1 });
+    const ffa = createTestClient(mgr);
+    const blue1 = createTestClient(mgr);
+    const red1 = createTestClient(mgr);
+
+    mgr.handleMessage(ffa.conn, {
+      t: 'queue:join',
+      profile: { name: 'SoloFFA', colorIndex: 0 },
+      wins: 3,
+      map: 2,
+      teamMode: false,
+    });
+    mgr.handleMessage(blue1.conn, {
+      t: 'queue:join',
+      profile: { name: 'BlueOne', colorIndex: 1, team: 0 },
+      wins: 3,
+      map: 2,
+      teamMode: true,
+    });
+
+    // FFA and Team buckets are isolated
+    expect(ffa.inbox.filter((m) => m.t === 'queue:status').pop()).toMatchObject({ waiting: 1 });
+    expect(blue1.inbox.filter((m) => m.t === 'queue:status').pop()).toMatchObject({ waiting: 1 });
+
+    mgr.handleMessage(red1.conn, {
+      t: 'queue:join',
+      profile: { name: 'RedOne', colorIndex: 2, team: 1 },
+      wins: 3,
+      map: 2,
+      teamMode: true,
+    });
+
+    nowMs += 10_000;
+    mgr.tick(1 / 60);
+
+    const start = blue1.inbox.find((m) => m.t === 'match:start');
+    expect(start?.t).toBe('match:start');
+    if (start?.t === 'match:start') {
+      expect(start.settings.map).toBe(2);
+      expect(start.settings.teamMode).toBe(true);
+      expect(start.roster.find((r) => r.name === 'BlueOne')?.team).toBe(0);
+      expect(start.roster.find((r) => r.name === 'RedOne')?.team).toBe(1);
+    }
+    // FFA player is still waiting in separate bucket
+    expect(ffa.inbox.some((m) => m.t === 'match:start')).toBe(false);
+  });
 });
 

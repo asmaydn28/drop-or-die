@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { MAPS, WH, WW, type WeaponKey } from '@drop-or-die/game-core';
 
 interface ArenaThemePreview {
@@ -14,27 +15,27 @@ interface ArenaThemePreview {
 }
 
 const PREVIEW_THEMES: readonly ArenaThemePreview[] = [
-  // 0: FABRİKA
+  // 0: DÖKÜMHANE
   {
     skyTop: '#160c09',
-    skyMid: '#2d150a',
+    skyMid: '#361a0e',
     skyBot: '#0b090e',
-    slab: '#1d222c',
+    slab: '#1f242e',
     slabTop: '#ff961c',
-    oneWay: '#4c5666',
+    oneWay: '#5c6678',
     accent: '#ff7a18',
     glow: '#ffbe3d',
   },
-  // 1: ÇATILAR
+  // 1: LİMAN
   {
-    skyTop: '#08071a',
-    skyMid: '#181038',
-    skyBot: '#050711',
-    slab: '#151a2a',
-    slabTop: '#2ee6ff',
-    oneWay: '#414c6b',
-    accent: '#ff337c',
-    glow: '#2ee6ff',
+    skyTop: '#061224',
+    skyMid: '#12294a',
+    skyBot: '#070f1d',
+    slab: '#192638',
+    slabTop: '#38bdf8',
+    oneWay: '#4d6785',
+    accent: '#38bdf8',
+    glow: '#fbbf24',
   },
   // 2: METRO
   {
@@ -43,111 +44,130 @@ const PREVIEW_THEMES: readonly ArenaThemePreview[] = [
     skyBot: '#05090e',
     slab: '#141f24',
     slabTop: '#f5b726',
-    oneWay: '#3b525a',
+    oneWay: '#46616a',
     accent: '#9dff3c',
     glow: '#4da3ff',
   },
-  // 3: KULE
+  // 3: KALE
   {
-    skyTop: '#0f0c24',
-    skyMid: '#26183d',
-    skyBot: '#080b18',
-    slab: '#181e2d',
+    skyTop: '#0b1024',
+    skyMid: '#1d2240',
+    skyBot: '#0b1224',
+    slab: '#1a2234',
     slabTop: '#facc15',
-    oneWay: '#4c546e',
+    oneWay: '#5c6987',
     accent: '#facc15',
-    glow: '#38d9ff',
+    glow: '#38bdf8',
   },
 ];
 
 interface ArenaThumbnailProps {
   mapIdx: number;
   className?: string;
+  showGeometryOverlay?: boolean;
 }
 
 /**
- * Renders an exact miniature schematic of the selected arena using real `MAPS` geometry
- * and the matching Phaser 4 color palette.
+ * Renders the realistic generated arena preview painting with an optional crisp
+ * miniature schematic overlay of the actual `MAPS` platform layout.
  */
-export function ArenaThumbnail({ mapIdx, className = 'w-full h-16' }: ArenaThumbnailProps) {
+export function ArenaThumbnail({
+  mapIdx,
+  className = 'w-full h-16',
+  showGeometryOverlay = true,
+}: ArenaThumbnailProps) {
+  const [imgFailed, setImgFailed] = useState(false);
   const map = MAPS[mapIdx] ?? MAPS[0]!;
   const th = PREVIEW_THEMES[mapIdx] ?? PREVIEW_THEMES[0]!;
+  const mw = map.w || WW;
+  const mh = map.h || WH;
   const gradId = `arena-sky-${mapIdx}`;
-  const pitId = `arena-pit-${mapIdx}`;
 
   return (
-    <svg
-      viewBox={`0 0 ${WW} ${WH}`}
-      preserveAspectRatio="xMidYMid slice"
-      className={className}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={th.skyTop} />
-          <stop offset="58%" stopColor={th.skyMid} />
-          <stop offset="100%" stopColor={th.skyBot} />
-        </linearGradient>
-        <linearGradient id={pitId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={th.accent} stopOpacity="0" />
-          <stop offset="100%" stopColor={th.accent} stopOpacity="0.45" />
-        </linearGradient>
-      </defs>
+    <div className={`relative overflow-hidden bg-[#080b11] ${className}`}>
+      {map.preview && !imgFailed ? (
+        <img
+          src={map.preview}
+          alt={map.name}
+          loading="eager"
+          onError={() => setImgFailed(true)}
+          className="h-full w-full object-cover object-center"
+        />
+      ) : null}
 
-      <rect x={0} y={0} width={WW} height={WH} fill={`url(#${gradId})`} />
-
-      {/* Subtle horizon silhouette pillars */}
-      <g opacity={0.28} fill={th.slab}>
-        <rect x={60} y={320} width={110} height={580} />
-        <rect x={230} y={420} width={84} height={480} />
-        <rect x={420} y={280} width={130} height={620} />
-        <rect x={710} y={350} width={160} height={550} />
-        <rect x={980} y={260} width={120} height={640} />
-        <rect x={1220} y={390} width={140} height={510} />
-        <rect x={1440} y={310} width={110} height={590} />
-      </g>
-
-      {/* Pit glow indicator on hazard arenas */}
-      {map.pit && <rect x={0} y={WH - 190} width={WW} height={190} fill={`url(#${pitId})`} />}
-
-      {/* Actual arena tiles */}
-      {map.tiles.map((tile, i) =>
-        tile.solid ? (
-          <g key={i}>
-            <rect x={tile.x} y={tile.y} width={tile.w} height={tile.h} fill={th.slab} />
-            <rect x={tile.x} y={tile.y} width={tile.w} height={14} fill={th.slabTop} opacity={0.92} />
-          </g>
-        ) : (
-          <rect
-            key={i}
-            x={tile.x}
-            y={tile.y}
-            width={tile.w}
-            height={Math.max(tile.h, 22)}
-            rx={4}
-            fill={th.oneWay}
-            opacity={0.95}
-          />
-        ),
+      {/* Fallback gradient + silhouettes when preview image unavailable */}
+      {(!map.preview || imgFailed) && (
+        <svg
+          viewBox={`0 0 ${mw} ${mh}`}
+          preserveAspectRatio="xMidYMid slice"
+          className="absolute inset-0 h-full w-full"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={th.skyTop} />
+              <stop offset="58%" stopColor={th.skyMid} />
+              <stop offset="100%" stopColor={th.skyBot} />
+            </linearGradient>
+          </defs>
+          <rect x={0} y={0} width={mw} height={mh} fill={`url(#${gradId})`} />
+        </svg>
       )}
 
-      {/* Explosive barrels */}
-      {map.barrels.map(([bx, by], i) => (
-        <rect
-          key={i}
-          x={bx - 16}
-          y={by - 48}
-          width={32}
-          height={48}
-          rx={5}
-          fill="#ff5a3c"
-          opacity={0.95}
-        />
-      ))}
+      {/* Subtle readability vignette */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(6,9,15,0.18) 0%, rgba(6,9,15,0.12) 45%, rgba(6,9,15,0.68) 100%)',
+        }}
+        aria-hidden="true"
+      />
 
-      {/* Accent ambient rim light */}
-      <circle cx={WW * 0.5} cy={140} r={240} fill={th.glow} opacity={0.07} />
-    </svg>
+      {/* Crisp platform geometry overlay matching exact map dimensions */}
+      {showGeometryOverlay && (
+        <svg
+          viewBox={`0 0 ${mw} ${mh}`}
+          preserveAspectRatio="xMidYMid slice"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+          aria-hidden="true"
+        >
+          {map.tiles.map((tile, i) =>
+            tile.solid ? (
+              <g key={i}>
+                <rect
+                  x={tile.x}
+                  y={tile.y}
+                  width={tile.w}
+                  height={tile.h}
+                  fill="#05080f"
+                  fillOpacity={imgFailed ? 0.92 : 0.42}
+                />
+                <rect
+                  x={tile.x}
+                  y={tile.y}
+                  width={tile.w}
+                  height={14}
+                  fill={th.slabTop}
+                  fillOpacity={imgFailed ? 0.95 : 0.72}
+                />
+              </g>
+            ) : (
+              <rect
+                key={i}
+                x={tile.x}
+                y={tile.y}
+                width={tile.w}
+                height={Math.max(tile.h, 20)}
+                rx={4}
+                fill={th.oneWay}
+                fillOpacity={imgFailed ? 0.95 : 0.7}
+              />
+            ),
+          )}
+        </svg>
+      )}
+    </div>
   );
 }
 

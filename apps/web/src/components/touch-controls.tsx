@@ -1,17 +1,145 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Move, RotateCcw, Check } from 'lucide-react';
 import {
   getStickRadiusPx,
   resetTouchInputSource,
+  sanitizeControlOffsets,
   updateMoveStickState,
+  type ControlElementKey,
+  type ControlLayoutOffsets,
   type ControlSettings,
+  type ControlSize,
   type TouchInputSource,
 } from '@drop-or-die/game-client';
 import type { TranslationDict } from '@/i18n/tr';
 
 function clampVal(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
+}
+
+interface TouchGeometry {
+  safeW: number;
+  safeH: number;
+  stickRadius: number;
+  baseSize: number;
+  knobSize: number;
+  maxTravel: number;
+  guideSize: number;
+  btnSize: number;
+  edgeOffsetPx: number;
+  stickBottomPx: number;
+  guideSideOffsetPx: number;
+  alSidePx: number;
+  alBottomPx: number;
+  rollSidePx: number;
+  rollBottomPx: number;
+  jumpSidePx: number;
+  jumpBottomPx: number;
+  labelFontPx: number;
+  rollFontPx: number;
+}
+
+function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: number): TouchGeometry {
+  const safeW = Math.max(320, viewW || 667);
+  const safeH = Math.max(300, viewH || 375);
+  const stickRadius = getStickRadiusPx(settings.controlSize, safeW, safeH);
+  const baseSize = stickRadius * 2;
+  const knobSize = Math.round(stickRadius * 0.76);
+  const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
+
+  const sizeScale = settings.controlSize === 'sm' ? 0.9 : settings.controlSize === 'lg' ? 1.12 : 1;
+  const guideSize = Math.round(clampVal(baseSize * 0.68, 66, 98));
+  const btnSize = Math.round(clampVal(safeH * 0.168 * sizeScale, 54, 78));
+  const btnGap = Math.round(clampVal(btnSize * 0.14, 7, 12));
+  const edgeOffsetPx = Math.round(clampVal(safeW * 0.016, 10, 18));
+  const stickBottomPx = Math.round(clampVal(safeH * 0.028, 10, 18));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.08, 4, 8));
+
+  // Sağ analoğu yay şeklinde saran 3 büyük buton (0° ZIPLA, 45° YUVARLAN, 90° AL — YUMRUK kaldırıldı!)
+  const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
+  const guideCenterBottomPx = stickBottomPx + guideSize / 2;
+  const minArcChordGap = Math.round(clampVal(btnSize * 0.13, 7, 11));
+  const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
+  const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
+  const diag = orbitRadius * Math.SQRT1_2;
+
+  const alSidePx = Math.round(guideCenterSidePx - btnSize / 2);
+  const alBottomPx = Math.round(guideCenterBottomPx + orbitRadius - btnSize / 2);
+
+  const rollSidePx = Math.round(guideCenterSidePx + diag - btnSize / 2);
+  const rollBottomPx = Math.round(guideCenterBottomPx + diag - btnSize / 2);
+
+  const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
+  const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
+
+  const labelFontPx = Math.round(clampVal(btnSize * 0.185, 11, 14));
+  const rollFontPx = Math.round(clampVal(btnSize * 0.15, 9, 12));
+
+  return {
+    safeW,
+    safeH,
+    stickRadius,
+    baseSize,
+    knobSize,
+    maxTravel,
+    guideSize,
+    btnSize,
+    edgeOffsetPx,
+    stickBottomPx,
+    guideSideOffsetPx,
+    alSidePx,
+    alBottomPx,
+    rollSidePx,
+    rollBottomPx,
+    jumpSidePx,
+    jumpBottomPx,
+    labelFontPx,
+    rollFontPx,
+  };
+}
+
+/** Convert base screen-corner coordinates + user offset into safely clamped screen left/top px. */
+function getElementScreenBox(
+  key: ControlElementKey,
+  geom: TouchGeometry,
+  leftHanded: boolean,
+  offsets?: ControlLayoutOffsets,
+): { left: number; top: number; size: number } {
+  const leftIsMove = !leftHanded;
+  const off = offsets?.[key] ?? { x: 0, y: 0 };
+
+  let baseLeft = 0;
+  let baseBottom = geom.stickBottomPx;
+  let size = geom.btnSize;
+
+  if (key === 'move') {
+    size = geom.guideSize;
+    baseLeft = leftIsMove ? geom.guideSideOffsetPx : geom.safeW - geom.guideSideOffsetPx - size;
+    baseBottom = geom.stickBottomPx;
+  } else if (key === 'aim') {
+    size = geom.guideSize;
+    baseLeft = leftIsMove ? geom.safeW - geom.guideSideOffsetPx - size : geom.guideSideOffsetPx;
+    baseBottom = geom.stickBottomPx;
+  } else if (key === 'pick') {
+    size = geom.btnSize;
+    baseLeft = leftIsMove ? geom.safeW - geom.alSidePx - size : geom.alSidePx;
+    baseBottom = geom.alBottomPx;
+  } else if (key === 'roll') {
+    size = geom.btnSize;
+    baseLeft = leftIsMove ? geom.safeW - geom.rollSidePx - size : geom.rollSidePx;
+    baseBottom = geom.rollBottomPx;
+  } else {
+    size = geom.btnSize;
+    baseLeft = leftIsMove ? geom.safeW - geom.jumpSidePx - size : geom.jumpSidePx;
+    baseBottom = geom.jumpBottomPx;
+  }
+
+  const baseTop = geom.safeH - baseBottom - size;
+  const left = clampVal(baseLeft + off.x, 6, Math.max(6, geom.safeW - size - 6));
+  const top = clampVal(baseTop + off.y, 48, Math.max(48, geom.safeH - size - 6));
+  return { left, top, size };
 }
 
 interface TouchControlsProps {
@@ -27,10 +155,11 @@ interface TouchControlsProps {
 
 /**
  * İki başparmaklı mobil dokunmatik kontrol katmanı:
- * - Sol analog (%42 sol alan): YALNIZCA yatay hareket (yukarı itince zıplamaz, flick takla atmaz).
- * - Sağ analog (%42 sağ alan): nişan + otomatik ateş (silahsızken yumruk).
- * - Ortadaki %16 ölü bölge sayesinde iki analog asla ekran ortasında üst üste binmez veya kaymaz.
- * - Sağ analoğun üstünde eşit boyutlu ve eşit aralıklı ZIPLA, YUVARLAN ve AL butonları yer alır.
+ * - Sol analog (%42 alan): yalnızca yatay hareket (+ aşağı itip ZIPLA: platformdan inme).
+ * - Sağ analog (%42 alan): dokununca otomatik nişan + ateş; sürükleyince manuel nişan + ateş;
+ *   silahsızken dokunulduğunda baktığı yöne/en yakın rakibe, sürüklendiğinde sürüklenen yöne yumruk atar.
+ * - YUMRUK butonu kaldırıldı: sadece AL/AT, YUVARLAN ve ZIPLA butonları kalır.
+ * - Tüm analog rehber halkaları ve butonlar kullanıcının özel konum/boyut/şeffaflık ayarlarını uygular.
  */
 export function TouchControls({
   touchRef,
@@ -52,50 +181,14 @@ export function TouchControls({
 
   const [moveActiveUi, setMoveActiveUi] = useState(false);
   const [aimActiveUi, setAimActiveUi] = useState(false);
-  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | 'punch' | null>(null);
+  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | null>(null);
 
   useEffect(() => {
     onUserGestureRef.current = onUserGesture;
   }, [onUserGesture]);
 
-  const safeW = Math.max(320, viewW || 667);
-  const safeH = Math.max(300, viewH || 375);
-  const stickRadius = getStickRadiusPx(settings.controlSize, safeW, safeH);
-  const baseSize = stickRadius * 2;
-  const knobSize = Math.round(stickRadius * 0.76);
-  const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
-
-  // Sağ analoğa daha yakın, çakışma garantili yay geometrisi (0° ZIPLA, 45° YUVARLAN, 90° AL + yanında YUMRUK)
-  const sizeScale = settings.controlSize === 'sm' ? 0.92 : settings.controlSize === 'lg' ? 1.08 : 1;
-  const guideSize = Math.round(clampVal(baseSize * 0.68, 66, 94));
-  const btnSize = Math.round(clampVal(safeH * 0.162 * sizeScale, 56, 72));
-  const punchSize = Math.round(clampVal(btnSize * 0.86, 48, 62));
-  const btnGap = Math.round(clampVal(btnSize * 0.12, 6, 10));
-  const edgeOffsetPx = Math.round(clampVal(safeW * 0.014, 8, 16));
-  const stickBottomPx = Math.round(clampVal(safeH * 0.024, 8, 16));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.08, 4, 8));
-
-  // Sağ analog rehber halkasının merkezi ve çakışma garantili yay yarıçapı (45° aralıkta kiriş >= btnSize + boşluk)
-  const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
-  const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const minArcChordGap = Math.round(clampVal(btnSize * 0.11, 6, 9));
-  const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
-  const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
-  const diag = orbitRadius * Math.SQRT1_2; // 45°
-
-  // Çeyrek daire yay konumları (sol el modunda otomatik aynalanır)
-  const alSidePx = Math.round(guideCenterSidePx - btnSize / 2);
-  const alBottomPx = Math.round(guideCenterBottomPx + orbitRadius - btnSize / 2);
-
-  const rollSidePx = Math.round(guideCenterSidePx + diag - btnSize / 2);
-  const rollBottomPx = Math.round(guideCenterBottomPx + diag - btnSize / 2);
-
-  const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
-  const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
-
-  const punchGap = Math.round(clampVal(btnSize * 0.14, 8, 12));
-  const punchSidePx = Math.round(jumpSidePx + btnSize + punchGap);
-  const punchBottomPx = Math.round(guideCenterBottomPx - punchSize / 2);
+  const geom = computeTouchGeometry(settings, viewW, viewH);
+  const { stickRadius, baseSize, knobSize, maxTravel } = geom;
 
   const stateRef = useRef({
     movePid: null as number | null,
@@ -220,7 +313,6 @@ export function TouchControls({
       }
     };
 
-    // iOS Safari güvenlik ağı: ekranda hiç parmak kalmadıysa takılı analogları sıfırla
     const onTouchZeroCheck = (e: TouchEvent) => {
       if (e.touches && e.touches.length === 0) {
         if (src.moveActive || src.aimActive) {
@@ -260,7 +352,6 @@ export function TouchControls({
     onUserGestureRef.current?.();
     const src = touchRef.current;
     const st = stateRef.current;
-    // Başka bir parmak zaten sol analogdaysa veya aynı parmak sağ analogdaysa yoksay
     if (st.movePid !== null || e.pointerId === st.aimPid) return;
 
     e.preventDefault();
@@ -268,7 +359,7 @@ export function TouchControls({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Eski Safari'de capture başarısız olursa pencere listener'ı devralır
+      // Safari fallback
     }
 
     const now = performance.now();
@@ -301,7 +392,6 @@ export function TouchControls({
     onUserGestureRef.current?.();
     const src = touchRef.current;
     const st = stateRef.current;
-    // Başka bir parmak zaten sağ analogdaysa veya aynı parmak sol analogdaysa yoksay
     if (st.aimPid !== null || e.pointerId === st.movePid) return;
 
     e.preventDefault();
@@ -373,7 +463,7 @@ export function TouchControls({
     }
   };
 
-  const bindAction = (kind: 'jump' | 'roll' | 'pick' | 'punch') => ({
+  const bindAction = (kind: 'jump' | 'roll' | 'pick') => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       onUserGestureRef.current?.();
       e.stopPropagation();
@@ -383,7 +473,6 @@ export function TouchControls({
       setPressedBtn(kind);
       if (kind === 'jump') src.edgeJump = true;
       else if (kind === 'roll') src.edgeRoll = true;
-      else if (kind === 'punch') src.edgePunch = true;
       else src.edgePick = true;
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -396,38 +485,53 @@ export function TouchControls({
 
   const leftIsMove = !settings.leftHanded;
   const pickHighlighted = Boolean(nearPickupLabel);
-  const labelFontPx = Math.round(clampVal(btnSize * 0.185, 11, 14));
-  const rollFontPx = Math.round(clampVal(btnSize * 0.15, 9, 12));
 
-  const placeArcButton = (
-    sidePx: number,
-    bottomPx: number,
-    fontSize: number = labelFontPx,
-    size: number = btnSize,
-  ): React.CSSProperties => {
-    const bottomDelta = bottomPx - stickBottomPx;
-    const sideDelta = sidePx - guideSideOffsetPx;
-    return {
-      width: size,
-      height: size,
-      fontSize,
-      bottom: `calc(max(${stickBottomPx}px, env(safe-area-inset-bottom)) + ${bottomDelta}px)`,
-      ...(leftIsMove
-        ? {
-            right: `calc(max(${guideSideOffsetPx}px, env(safe-area-inset-right)) + ${sideDelta}px)`,
-          }
-        : {
-            left: `calc(max(${guideSideOffsetPx}px, env(safe-area-inset-left)) + ${sideDelta}px)`,
-          }),
-    };
-  };
+  const moveGuideBox = getElementScreenBox('move', geom, settings.leftHanded, settings.layoutOffsets);
+  const aimGuideBox = getElementScreenBox('aim', geom, settings.leftHanded, settings.layoutOffsets);
+  const pickBox = getElementScreenBox('pick', geom, settings.leftHanded, settings.layoutOffsets);
+  const rollBox = getElementScreenBox('roll', geom, settings.leftHanded, settings.layoutOffsets);
+  const jumpBox = getElementScreenBox('jump', geom, settings.leftHanded, settings.layoutOffsets);
 
   return (
     <div
       className="pointer-events-none fixed inset-0 z-20 overflow-hidden touch-none select-none"
       style={{ opacity: settings.opacity }}
     >
-      {/* Sol alan (%42 genişlik — ortadaki %16 boşluk sayesinde merkeze analog gelmez) */}
+      {/* Sol analog rehberi (konum özelleştirilebilir) */}
+      {!moveActiveUi && (
+        <div
+          className="pointer-events-none fixed flex items-center justify-center rounded-full border border-white/28 bg-white/[0.05]"
+          style={{
+            width: moveGuideBox.size,
+            height: moveGuideBox.size,
+            left: moveGuideBox.left,
+            top: moveGuideBox.top,
+          }}
+        >
+          <span className="font-display text-[10px] font-bold tracking-widest text-white/50">
+            ‹ {t.touchMoveTag} ›
+          </span>
+        </div>
+      )}
+
+      {/* Sağ analog rehberi (konum özelleştirilebilir) */}
+      {!aimActiveUi && (
+        <div
+          className="pointer-events-none fixed flex items-center justify-center rounded-full border border-[var(--amber)]/40 bg-[var(--amber)]/[0.06]"
+          style={{
+            width: aimGuideBox.size,
+            height: aimGuideBox.size,
+            left: aimGuideBox.left,
+            top: aimGuideBox.top,
+          }}
+        >
+          <span className="font-display text-[10px] font-bold tracking-widest text-[var(--amber)]/65">
+            {t.touchAimTag}
+          </span>
+        </div>
+      )}
+
+      {/* Sol dokunma alanı (%42 genişlik) */}
       <div
         ref={moveZoneRef}
         onPointerDown={handleMoveDown}
@@ -437,26 +541,6 @@ export function TouchControls({
         }`}
         aria-label={t.touchMoveTag}
       >
-        {/* Sönük rehber halka (parmak basılı değilken) */}
-        {!moveActiveUi && (
-          <div
-            className="pointer-events-none absolute flex items-center justify-center rounded-full border border-white/25 bg-white/[0.04]"
-            style={{
-              width: guideSize,
-              height: guideSize,
-              bottom: `max(${stickBottomPx}px, env(safe-area-inset-bottom))`,
-              ...(leftIsMove
-                ? { left: `max(${guideSideOffsetPx}px, env(safe-area-inset-left))` }
-                : { right: `max(${guideSideOffsetPx}px, env(safe-area-inset-right))` }),
-            }}
-          >
-            <span className="font-display text-[10px] font-bold tracking-widest text-white/45">
-              ‹ {t.touchMoveTag} ›
-            </span>
-          </div>
-        )}
-
-        {/* Dinamik yüzen hareket analoğu (yatay hareket + aşağı itince platformdan inme) */}
         <div
           ref={moveBaseRef}
           className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--cyan)]/65 bg-[#080b11]/35 will-change-transform"
@@ -470,7 +554,7 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* Sağ alan (%42 genişlik — nişan + otomatik ateş / silahsızken yumruk) */}
+      {/* Sağ dokunma alanı (%42 genişlik — dokun: oto nişan & ateş / sürükle: manuel / silahsız: yumruk) */}
       <div
         ref={aimZoneRef}
         onPointerDown={handleAimDown}
@@ -480,24 +564,6 @@ export function TouchControls({
         }`}
         aria-label={t.touchAimTag}
       >
-        {!aimActiveUi && (
-          <div
-            className="pointer-events-none absolute flex items-center justify-center rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/[0.05]"
-            style={{
-              width: guideSize,
-              height: guideSize,
-              bottom: `max(${stickBottomPx}px, env(safe-area-inset-bottom))`,
-              ...(leftIsMove
-                ? { right: `max(${guideSideOffsetPx}px, env(safe-area-inset-right))` }
-                : { left: `max(${guideSideOffsetPx}px, env(safe-area-inset-left))` }),
-            }}
-          >
-            <span className="font-display text-[10px] font-bold tracking-widest text-[var(--amber)]/60">
-              {t.touchAimTag}
-            </span>
-          </div>
-        )}
-
         <div
           ref={aimBaseRef}
           className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[var(--amber)]/75 bg-[#080b11]/35 will-change-transform"
@@ -511,11 +577,17 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* Sağ analoğu yay şeklinde saran eşit boyutlu yuvarlak tuşlar (AL / YUVARLAN / ZIPLA) */}
+      {/* Özelleştirilebilir 3 aksiyon butonu (AL/AT, YUVARLAN, ZIPLA) */}
       <button
         type="button"
         {...bindAction('pick')}
-        style={placeArcButton(alSidePx, alBottomPx)}
+        style={{
+          width: pickBox.size,
+          height: pickBox.size,
+          left: pickBox.left,
+          top: pickBox.top,
+          fontSize: geom.labelFontPx,
+        }}
         className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
           pickHighlighted
             ? 'animate-pickup-pulse border-[var(--amber)] bg-[var(--amber)]/30 text-[var(--amber)]'
@@ -530,7 +602,13 @@ export function TouchControls({
       <button
         type="button"
         {...bindAction('roll')}
-        style={placeArcButton(rollSidePx, rollBottomPx, rollFontPx)}
+        style={{
+          width: rollBox.size,
+          height: rollBox.size,
+          left: rollBox.left,
+          top: rollBox.top,
+          fontSize: geom.rollFontPx,
+        }}
         className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-tight transition-transform touch-none ${
           pressedBtn === 'roll'
             ? 'scale-95 border-[var(--cyan)] bg-[var(--cyan)]/50 text-white'
@@ -543,7 +621,13 @@ export function TouchControls({
       <button
         type="button"
         {...bindAction('jump')}
-        style={placeArcButton(jumpSidePx, jumpBottomPx)}
+        style={{
+          width: jumpBox.size,
+          height: jumpBox.size,
+          left: jumpBox.left,
+          top: jumpBox.top,
+          fontSize: geom.labelFontPx,
+        }}
         className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
           pressedBtn === 'jump'
             ? 'scale-95 border-[var(--acid)] bg-[var(--acid)]/50 text-white'
@@ -552,19 +636,277 @@ export function TouchControls({
       >
         {t.touchJump}
       </button>
+    </div>
+  );
+}
 
-      <button
-        type="button"
-        {...bindAction('punch')}
-        style={placeArcButton(punchSidePx, punchBottomPx, rollFontPx, punchSize)}
-        className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-tight transition-transform touch-none ${
-          pressedBtn === 'punch'
-            ? 'scale-95 border-[var(--flame)] bg-[var(--flame)]/50 text-white'
-            : 'border-[var(--flame)]/75 bg-[#080b11]/74 text-[var(--flame)]'
-        }`}
-      >
-        {t.touchPunch}
-      </button>
+interface TouchLayoutEditorProps {
+  settings: ControlSettings;
+  viewW: number;
+  viewH: number;
+  t: TranslationDict;
+  onSave: (next: ControlSettings) => void;
+  onClose: () => void;
+}
+
+const EDITOR_ELEMENTS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump'];
+
+/**
+ * Etkileşimli dokunmatik düzenleyici:
+ * Oyuncu HAREKET/NİŞAN analoglarını ve AL/YUVARLAN/ZIPLA butonlarını parmakla veya fareyle sürükler,
+ * boyut (S/M/L) ve şeffaflık (%25-%100) değerlerini canlı olarak görüp kaydeder.
+ */
+export function TouchLayoutEditor({
+  settings,
+  viewW,
+  viewH,
+  t,
+  onSave,
+  onClose,
+}: TouchLayoutEditorProps) {
+  const [draft, setDraft] = useState<ControlSettings>(() => ({
+    ...settings,
+    layoutOffsets: settings.layoutOffsets ? { ...settings.layoutOffsets } : undefined,
+  }));
+  const [activeKey, setActiveKey] = useState<ControlElementKey | null>(null);
+  const dragRef = useRef<{
+    key: ControlElementKey;
+    pid: number;
+    startX: number;
+    startY: number;
+    origOffX: number;
+    origOffY: number;
+  } | null>(null);
+
+  const geom = computeTouchGeometry(draft, viewW, viewH);
+
+  const handlePointerDown = (key: ControlElementKey, e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const cur = draft.layoutOffsets?.[key] ?? { x: 0, y: 0 };
+    dragRef.current = {
+      key,
+      pid: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origOffX: cur.x,
+      origOffY: cur.y,
+    };
+    setActiveKey(key);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || e.pointerId !== d.pid) return;
+    e.preventDefault();
+    const nextOffX = Math.round(clampVal(d.origOffX + (e.clientX - d.startX), -360, 360));
+    const nextOffY = Math.round(clampVal(d.origOffY + (e.clientY - d.startY), -320, 320));
+    setDraft((prev) => ({
+      ...prev,
+      layoutOffsets: {
+        ...(prev.layoutOffsets ?? {}),
+        [d.key]: { x: nextOffX, y: nextOffY },
+      },
+    }));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current && e.pointerId === dragRef.current.pid) {
+      dragRef.current = null;
+      setActiveKey(null);
+    }
+  };
+
+  const metaFor = (key: ControlElementKey): { label: string; border: string; text: string; bg: string; font: number } => {
+    switch (key) {
+      case 'move':
+        return {
+          label: `‹ ${t.touchMoveTag} ›`,
+          border: 'border-white/55',
+          text: 'text-white/90',
+          bg: 'bg-white/12',
+          font: 10,
+        };
+      case 'aim':
+        return {
+          label: t.touchAimTag,
+          border: 'border-[var(--amber)]',
+          text: 'text-[var(--amber)]',
+          bg: 'bg-[var(--amber)]/15',
+          font: 10,
+        };
+      case 'pick':
+        return {
+          label: t.touchPick,
+          border: 'border-[var(--amber)]',
+          text: 'text-[var(--amber)]',
+          bg: 'bg-[#080b11]/85',
+          font: geom.labelFontPx,
+        };
+      case 'roll':
+        return {
+          label: t.touchRoll,
+          border: 'border-[var(--cyan)]',
+          text: 'text-[var(--cyan)]',
+          bg: 'bg-[#080b11]/85',
+          font: geom.rollFontPx,
+        };
+      case 'jump':
+        return {
+          label: t.touchJump,
+          border: 'border-[var(--acid)]',
+          text: 'text-[var(--acid)]',
+          bg: 'bg-[#080b11]/85',
+          font: geom.labelFontPx,
+        };
+    }
+  };
+
+  const handleReset = () => {
+    setDraft((prev) => {
+      const next = { ...prev };
+      delete next.layoutOffsets;
+      return next;
+    });
+  };
+
+  const handleSave = () => {
+    const cleanOffsets = sanitizeControlOffsets(draft.layoutOffsets);
+    const next: ControlSettings = {
+      ...draft,
+      layoutOffsets: cleanOffsets,
+    };
+    if (!cleanOffsets) delete next.layoutOffsets;
+    onSave(next);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden bg-[#05080f]/86 backdrop-blur-sm touch-none select-none">
+      {/* Subtle alignment grid */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-20"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(255,255,255,0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.14) 1px, transparent 1px)',
+          backgroundSize: '48px 48px',
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Top compact toolbar */}
+      <div className="fixed left-1/2 top-3 z-20 flex w-[min(94vw,620px)] -translate-x-1/2 flex-col gap-2 rounded-2xl border border-white/15 bg-[#0c111b]/95 p-3 shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Move className="h-4 w-4 shrink-0 text-[var(--amber)]" />
+            <div className="min-w-0">
+              <div className="font-display text-sm font-bold tracking-wider text-white">
+                {t.editLayoutTitle}
+              </div>
+              <div className="hidden truncate text-[11px] text-[var(--muted-foreground)] sm:block">
+                {t.editLayoutHint}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="flex min-h-[38px] items-center gap-1 rounded-lg border border-white/15 bg-[#080b11] px-2.5 font-display text-[11px] font-bold tracking-wider text-white/85 hover:border-white/35 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t.resetLayout}
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="flex min-h-[38px] items-center gap-1 rounded-lg bg-[var(--amber)] px-3.5 font-display text-[11px] font-bold tracking-wider text-[#080b11] hover:bg-[#ffc147] cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {t.save}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-2 sm:grid-cols-2">
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[10px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+              {t.controlSize}
+            </span>
+            <div className="grid flex-1 grid-cols-3 gap-1">
+              {(['sm', 'md', 'lg'] as ControlSize[]).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setDraft((prev) => ({ ...prev, controlSize: sz }))}
+                  className={`min-h-[34px] rounded-md border font-display text-xs font-bold cursor-pointer ${
+                    draft.controlSize === sz
+                      ? 'border-[var(--amber)] bg-[var(--amber)]/20 text-[var(--amber)]'
+                      : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)]'
+                  }`}
+                >
+                  {sz === 'sm' ? t.sizeSm : sz === 'md' ? t.sizeMd : t.sizeLg}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2">
+            <span className="shrink-0 text-[10px] font-semibold tracking-wider text-[var(--muted-foreground)]">
+              {t.opacity}
+            </span>
+            <input
+              type="range"
+              min={0.25}
+              max={1}
+              step={0.05}
+              value={draft.opacity}
+              onChange={(e) => setDraft((prev) => ({ ...prev, opacity: Number(e.target.value) }))}
+              className="h-7 flex-1 accent-[var(--cyan)]"
+            />
+            <span className="w-10 text-right font-display text-xs font-bold tabular-nums text-white">
+              {Math.round(draft.opacity * 100)}%
+            </span>
+          </label>
+        </div>
+      </div>
+
+      {/* Draggable preview controls */}
+      <div className="fixed inset-0" style={{ opacity: draft.opacity }}>
+        {EDITOR_ELEMENTS.map((key) => {
+          const box = getElementScreenBox(key, geom, draft.leftHanded, draft.layoutOffsets);
+          const meta = metaFor(key);
+          const active = activeKey === key;
+          return (
+            <div
+              key={key}
+              role="button"
+              tabIndex={0}
+              onPointerDown={(e) => handlePointerDown(key, e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              style={{
+                width: box.size,
+                height: box.size,
+                left: box.left,
+                top: box.top,
+                fontSize: meta.font,
+              }}
+              className={`fixed flex cursor-grab items-center justify-center rounded-full border-2 border-dashed font-display font-bold leading-none tracking-wide shadow-xl active:cursor-grabbing ${
+                meta.border
+              } ${meta.text} ${meta.bg} ${active ? 'scale-105 ring-2 ring-white' : ''}`}
+            >
+              {meta.label}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

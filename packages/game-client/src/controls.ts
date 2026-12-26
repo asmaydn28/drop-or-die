@@ -2,6 +2,14 @@ import { clamp } from '@drop-or-die/game-core';
 
 export type TouchMode = 'auto' | 'on' | 'off';
 export type ControlSize = 'sm' | 'md' | 'lg';
+export type ControlElementKey = 'move' | 'aim' | 'pick' | 'roll' | 'jump';
+
+export interface ControlOffset {
+  x: number;
+  y: number;
+}
+
+export type ControlLayoutOffsets = Partial<Record<ControlElementKey, ControlOffset>>;
 
 export interface ControlSettings {
   touchMode: TouchMode;
@@ -13,6 +21,7 @@ export interface ControlSettings {
   autoFire: boolean;
   aimAssist: boolean;
   haptics: boolean;
+  layoutOffsets?: ControlLayoutOffsets;
 }
 
 export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
@@ -27,6 +36,30 @@ export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
   haptics: true,
 };
 
+const CONTROL_KEYS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump'];
+
+export function sanitizeControlOffsets(raw: unknown): ControlLayoutOffsets | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: ControlLayoutOffsets = {};
+  let hasAny = false;
+  for (const key of CONTROL_KEYS) {
+    const val = src[key];
+    if (!val || typeof val !== 'object') continue;
+    const obj = val as Record<string, unknown>;
+    const x = Number(obj.x);
+    const y = Number(obj.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const cx = Math.round(clamp(x, -360, 360));
+    const cy = Math.round(clamp(y, -320, 320));
+    if (cx !== 0 || cy !== 0) {
+      out[key] = { x: cx, y: cy };
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
 export function sanitizeControlSettings(raw: Partial<ControlSettings> | null | undefined): ControlSettings {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_CONTROL_SETTINGS };
@@ -40,7 +73,7 @@ export function sanitizeControlSettings(raw: Partial<ControlSettings> | null | u
       ? raw.controlSize
       : DEFAULT_CONTROL_SETTINGS.controlSize;
   const opacity = Number.isFinite(raw.opacity)
-    ? clamp(Number(raw.opacity), 0.35, 1)
+    ? clamp(Number(raw.opacity), 0.25, 1)
     : DEFAULT_CONTROL_SETTINGS.opacity;
   const aimSensitivity = Number.isFinite(raw.aimSensitivity)
     ? clamp(Number(raw.aimSensitivity), 0.6, 1.8)
@@ -48,8 +81,9 @@ export function sanitizeControlSettings(raw: Partial<ControlSettings> | null | u
   const deadzone = Number.isFinite(raw.deadzone)
     ? clamp(Number(raw.deadzone), 0.08, 0.32)
     : DEFAULT_CONTROL_SETTINGS.deadzone;
+  const layoutOffsets = sanitizeControlOffsets(raw.layoutOffsets);
 
-  return {
+  const clean: ControlSettings = {
     touchMode,
     controlSize,
     opacity,
@@ -60,6 +94,8 @@ export function sanitizeControlSettings(raw: Partial<ControlSettings> | null | u
     aimAssist: typeof raw.aimAssist === 'boolean' ? raw.aimAssist : DEFAULT_CONTROL_SETTINGS.aimAssist,
     haptics: typeof raw.haptics === 'boolean' ? raw.haptics : DEFAULT_CONTROL_SETTINGS.haptics,
   };
+  if (layoutOffsets) clean.layoutOffsets = layoutOffsets;
+  return clean;
 }
 
 /**
@@ -131,7 +167,6 @@ export const JUMP_UP_THRESHOLD = -0.68;
 export const JUMP_REARM_THRESHOLD = -0.44;
 export const DROP_DOWN_THRESHOLD = 0.8;
 export const DROP_MAX_X = 0.42;
-export const AIM_FIRE_THRESHOLD = 0.35;
 export const FLICK_ROLL_SPEED = 4.6; // normalized stick units/sec
 export const DOUBLE_TAP_ROLL_MS = 280;
 
@@ -164,7 +199,6 @@ export function computeTouchInput(
   }
 
   // Sol analog belirgin şekilde düz aşağı itilip ZIPLA'ya basıldığında tek yönlü platformdan inilir.
-  // Sağa-sola koşarken parmak hafif aşağı kaysa bile yanlışlıkla aşağı düşülmez.
   const down =
     src.moveActive && src.moveY >= DROP_DOWN_THRESHOLD && Math.abs(src.moveX) < DROP_MAX_X;
 
@@ -173,14 +207,18 @@ export function computeTouchInput(
   let aim = 0;
   let fire = src.manualFire;
 
+  // Eski sistem geri geldi:
+  // - Sağ analoğa dokunulduğunda (ölü bölge içi): otomatik nişan + ateş (silahsızken baktığı yöne/yakın düşmana yumruk)
+  // - Sağ analog sürüklendiğinde (ölü bölge dışı): manuel nişan yönüne ateş (silahsızken o tarafa yumruk)
   if (src.aimActive) {
     const scaledMag = aimMag * settings.aimSensitivity;
     if (scaledMag > dz) {
       aimMode = 'stick';
       aim = Math.atan2(src.aimY, src.aimX);
-      if (settings.autoFire && scaledMag >= AIM_FIRE_THRESHOLD) fire = true;
+      if (settings.autoFire) fire = true;
     } else {
-      aimMode = 'none';
+      aimMode = 'auto';
+      if (settings.autoFire) fire = true;
     }
   }
 
@@ -199,7 +237,6 @@ export function computeTouchInput(
 
 /**
  * Ekran boyutuna ve kullanıcı seçimine göre sanal analog yarıçapını (px) hesaplar.
- * iPhone SE (667x375), iPhone 11/13 (844x390), Pro Max (932x430) ve iPad'e uyum sağlar.
  */
 export function getStickRadiusPx(size: ControlSize, viewW: number, viewH: number): number {
   const vmin = Math.min(Math.max(320, viewW), Math.max(320, viewH));
@@ -214,8 +251,7 @@ export function getActionButtonSizePx(size: ControlSize, viewW: number, viewH: n
 }
 
 /**
- * Dokunmatik cihaz algılama: `(pointer: coarse)` önceliklidir, böylece
- * dokunmatik ekranlı dizüstü bilgisayarlarda yanlışlıkla mobil arayüz açılmaz.
+ * Dokunmatik cihaz algılama: `(pointer: coarse)` önceliklidir.
  */
 export function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -234,10 +270,6 @@ export function detectTouchDevice(): boolean {
 
 export type HapticKind = 'light' | 'medium' | 'heavy';
 
-/**
- * Android cihazlarda hafif/orta/güçlü titreşim geri bildirimi.
- * iOS Safari vibrate desteklemediği için sessizce yoksayılır.
- */
 export function triggerHaptic(kind: HapticKind, enabled: boolean): void {
   if (!enabled || typeof navigator === 'undefined') return;
   if (typeof navigator.vibrate !== 'function') return;

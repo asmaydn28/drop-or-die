@@ -80,8 +80,8 @@ export interface SnapshotPickup {
   am: number;
 }
 
-/** [id, hp, alive(0|1)] */
-export type SnapshotBarrel = [number, number, 0 | 1];
+/** [id, hp, alive(0|1), x, y] */
+export type SnapshotBarrel = [number, number, 0 | 1, number, number];
 
 export interface MatchSnapshot {
   t: 's';
@@ -131,6 +131,8 @@ export interface ViewBarrelState {
   id: number;
   hp: number;
   alive: boolean;
+  x?: number;
+  y?: number;
 }
 
 export interface MatchViewInput {

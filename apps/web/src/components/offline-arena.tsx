@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  HelpCircle,
   Languages,
   Loader2,
   Maximize2,
@@ -37,29 +38,36 @@ import {
   TEAMS,
   normalizeRoomCode,
   safeSettings,
-  type BotLevel,
   type MatchSettings,
   type RoomStatePayload,
   type ServerMessage,
   type TargetWinsOption,
-  type TeamId,
 } from '@drop-or-die/shared';
-import { ArenaThumbnail, FighterPreview, WeaponSilhouette } from '@/components/arena-preview';
+import { WeaponSilhouette } from '@/components/arena-preview';
+import { FighterAvatarButton, ProfileEditorModal } from '@/components/fighter-avatar';
+import { HowToPlayModal } from '@/components/how-to-play-modal';
+import { BotMatchSetupView, QuickMatchSetupView } from '@/components/mode-setup-views';
 import { OnlineLobby } from '@/components/online-lobby';
 import type { PhaserArenaHandle } from '@/components/phaser-arena-view';
 import { OfflineIndicator, PWAInstallButton } from '@/components/pwa-controls';
 import { RotateBlocker } from '@/components/rotate-blocker';
 import { SettingsDrawer } from '@/components/settings-drawer';
-import { TouchControls } from '@/components/touch-controls';
+import { StudioSplash } from '@/components/studio-splash';
+import { TouchControls, TouchLayoutEditor } from '@/components/touch-controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useViewport } from '@/hooks/use-viewport';
 import { MESSAGES, isLocale } from '@/i18n';
-import { EMPTY_STATS, loadLocalStats, recordMatchStats, type LocalStats } from '@/lib/stats';
+import { generateRandomNick } from '@/lib/random-nick';
 import { useUiStore } from '@/store/ui-store';
 
 const PhaserArenaView = dynamic(
   () => import('@/components/phaser-arena-view').then((m) => m.PhaserArenaView),
+  { ssr: false },
+);
+
+const PhaserMenuBackdrop = dynamic(
+  () => import('@/components/phaser-menu-backdrop').then((m) => m.PhaserMenuBackdrop),
   { ssr: false },
 );
 
@@ -104,11 +112,16 @@ export function OfflineArena() {
     setControlSettings,
   } = useUiStore();
 
-  const [mode, setMode] = useState<'menu' | 'searching' | 'lobby' | 'online' | 'match'>('menu');
+  const [mode, setMode] = useState<
+    'splash' | 'menu' | 'quick-setup' | 'bot-setup' | 'searching' | 'lobby' | 'online' | 'match'
+  >('splash');
+  const [quickMapIdx, setQuickMapIdx] = useState<number>(-1); // -1 = random
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showPerf, setShowPerf] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [stats, setStats] = useState<LocalStats>(EMPTY_STATS);
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
 
   // Online multiplayer state (low-frequency UI state only; 60 Hz sim runs outside React)
   const [connStatus, setConnStatus] = useState<TransportStatus>('idle');
@@ -129,7 +142,6 @@ export function OfflineArena() {
   const arenaRef = useRef<PhaserArenaHandle | null>(null);
   const transportRef = useRef<WebSocketTransport | null>(null);
   const touchRef = useRef(createTouchInputSource());
-  const recordedMatchRef = useRef(false);
 
   const t = MESSAGES[locale];
 
@@ -164,7 +176,13 @@ export function OfflineArena() {
         const savedLocale = localStorage.getItem('dd_locale');
         if (isLocale(savedLocale)) setLocale(savedLocale);
         const savedNick = localStorage.getItem('dd_v2_nick');
-        if (savedNick) setNick(savedNick.slice(0, 14));
+        if (savedNick && savedNick.trim().length > 0) {
+          setNick(savedNick.slice(0, 16));
+        } else {
+          const rnd = generateRandomNick();
+          setNick(rnd);
+          localStorage.setItem('dd_v2_nick', rnd);
+        }
         const savedCi = localStorage.getItem('dd_v2_ci');
         if (savedCi !== null) {
           const parsed = Number(savedCi);
@@ -194,7 +212,6 @@ export function OfflineArena() {
           const parsed = JSON.parse(savedCtrl) as Partial<ControlSettings>;
           setControlSettings(sanitizeControlSettings(parsed));
         }
-        setStats(loadLocalStats());
         const roomParam = new URLSearchParams(window.location.search).get('room');
         if (roomParam) {
           setInitialRoomCode(normalizeRoomCode(roomParam));
@@ -316,40 +333,14 @@ export function OfflineArena() {
     }
   };
 
-  const handleHudUpdate = useCallback(
-    (next: HudSnapshot) => {
-      setHud(next);
-      if (next.online && typeof next.pingMs === 'number') {
-        setPingMs(next.pingMs);
-      }
-      if (
-        next.phase === 'matchend' &&
-        (mode === 'match' || mode === 'online') &&
-        !recordedMatchRef.current &&
-        next.me
-      ) {
-        recordedMatchRef.current = true;
-        const won = next.teamMode
-          ? next.matchWinnerTeam !== null &&
-            next.matchWinnerTeam !== undefined &&
-            next.me.team !== undefined &&
-            next.matchWinnerTeam === next.me.team
-          : Boolean(next.matchWinnerName && next.matchWinnerName === next.me.name);
-        setStats((prev) =>
-          recordMatchStats(prev, {
-            won,
-            kills: next.me?.kills ?? 0,
-            deaths: next.me?.deaths ?? 0,
-            dmg: next.me?.dmg ?? 0,
-          }),
-        );
-      }
-    },
-    [mode],
-  );
+  const handleHudUpdate = useCallback((next: HudSnapshot) => {
+    setHud(next);
+    if (next.online && typeof next.pingMs === 'number') {
+      setPingMs(next.pingMs);
+    }
+  }, []);
 
   const handleRestart = () => {
-    recordedMatchRef.current = false;
     if (mode === 'online') {
       transportRef.current?.send({ t: 'room:rematch' });
       return;
@@ -357,20 +348,25 @@ export function OfflineArena() {
     arenaRef.current?.restart(matchSettings, nick, colorIndex, playerTeam, allyBotCount);
   };
 
-  const persistProfile = () => {
+  const persistProfile = (nextNick = nick, nextCi = colorIndex) => {
     try {
-      localStorage.setItem('dd_v2_nick', nick);
-      localStorage.setItem('dd_v2_ci', String(colorIndex));
+      localStorage.setItem('dd_v2_nick', nextNick);
+      localStorage.setItem('dd_v2_ci', String(nextCi));
     } catch {
       // ignore
     }
+  };
+
+  const handleSaveProfile = (nextNick: string, nextCi: number) => {
+    setNick(nextNick);
+    setColorIndex(nextCi);
+    persistProfile(nextNick, nextCi);
   };
 
   const startMatch = () => {
     unlockSharedAudio(soundEnabled, musicEnabled);
     if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
     persistProfile();
-    recordedMatchRef.current = false;
     setHud(null);
     setSettingsOpen(false);
     setMode('match');
@@ -402,7 +398,6 @@ export function OfflineArena() {
         setQueueMaxPlayers(msg.maxPlayers);
         setQueueCountdownSec(msg.countdownSec);
       } else if (msg.t === 'match:start') {
-        recordedMatchRef.current = false;
         setHud(null);
         setSettingsOpen(false);
         setQueueWaiting(0);
@@ -439,8 +434,14 @@ export function OfflineArena() {
     setMode('searching');
     tr.send({
       t: 'queue:join',
-      profile: { name: nick.trim() || 'Oyuncu', colorIndex },
+      profile: {
+        name: nick.trim() || 'Oyuncu',
+        colorIndex,
+        ...(teamMode ? { team: playerTeam } : {}),
+      },
       wins: targetWins,
+      map: quickMapIdx,
+      teamMode,
     });
   };
 
@@ -501,7 +502,6 @@ export function OfflineArena() {
   const handleReturnToLobby = () => {
     setOnlineSession(null);
     setHud(null);
-    recordedMatchRef.current = false;
     setMode('lobby');
   };
 
@@ -514,39 +514,68 @@ export function OfflineArena() {
     return [...hud.players].sort((a, b) => b.score - a.score || b.kills - a.kills || b.dmg - a.dmg);
   }, [hud]);
 
-  if (mode === 'menu') {
-    const activeMap = MAPS[mapIdx] ?? MAPS[0]!;
-    const activeColor = PCOLORS[colorIndex]?.c ?? '#ffb020';
+  if (!inGame) {
+    const backdropMode =
+      mode === 'splash' ? 'splash' : mode === 'menu' ? 'menu' : 'subpage';
+    const selectedQuickMapName =
+      quickMapIdx >= 0 ? (MAPS[quickMapIdx]?.name ?? t.randomMap) : t.randomMap;
+
+    const connText =
+      connStatus === 'connected'
+        ? `${t.connConnected}${pingMs > 0 ? ` · ${pingMs} ms` : ''}`
+        : connStatus === 'waking'
+          ? t.connWaking
+          : connStatus === 'reconnecting'
+            ? t.connReconnecting
+            : connStatus === 'closed'
+              ? t.connClosed
+              : t.connConnecting;
 
     return (
-      <main className="relative min-h-dvh overflow-x-hidden bg-[#080b11] px-4 py-5 text-[var(--foreground)] md:py-9">
-        {/* Atmospheric backdrop matching selected arena palette */}
-        <div
-          className="pointer-events-none fixed inset-0 opacity-22 transition-colors duration-500"
-          style={{
-            background: `radial-gradient(ellipse 75% 55% at 50% -10%, ${activeMap.theme.accent}44, transparent 70%), radial-gradient(ellipse 55% 40% at 88% 92%, ${activeMap.theme.glow}26, transparent 70%)`,
-          }}
-          aria-hidden="true"
-        />
+      <div className="relative min-h-dvh w-full overflow-x-hidden bg-[#080b11] text-[var(--foreground)]">
+        {/* Continuous live Phaser 4 key-art & atmospheric particles layer */}
+        <PhaserMenuBackdrop mode={backdropMode} />
 
-        <div className="relative z-10 mx-auto max-w-5xl space-y-5">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-            <div className="flex items-baseline gap-3">
-              <h1 className="font-display text-3xl font-bold tracking-wider text-[var(--amber)] sm:text-4xl">
-                {t.brand}
-              </h1>
-              <span className="hidden text-xs font-medium tracking-wide text-[var(--muted-foreground)] sm:inline">
-                {t.subtitle}
-              </span>
+        {/* Studio intro splash (2A Studio) */}
+        {mode === 'splash' && (
+          <StudioSplash
+            presentsLabel={t.studioPresents}
+            onFinish={() => setMode('menu')}
+          />
+        )}
+
+        {/* Shared top bar on menu & subpages */}
+        {mode !== 'splash' && (
+          <header className="safe-hud-top pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2">
+            {/* Top-left: Circular fighter avatar + name */}
+            <div className="pointer-events-auto min-w-0">
+              <FighterAvatarButton
+                nick={nick}
+                colorIndex={colorIndex}
+                onClick={() => setProfileOpen(true)}
+              />
             </div>
-            <div className="flex items-center gap-1.5">
+
+            {/* Top-right: ? (How to play), Sound, Music, Settings, Language */}
+            <div className="pointer-events-auto flex items-center gap-1.5">
               <PWAInstallButton t={t} compact />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setHowToPlayOpen(true)}
+                title={t.howToPlayTitle}
+                aria-label={t.howToPlayTitle}
+                className="min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md hover:border-[var(--amber)]/60 hover:text-[var(--amber)]"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={handleToggleSound}
                 title={t.sound}
-                className="min-h-[44px] min-w-[44px]"
+                aria-label={t.sound}
+                className="min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md"
               >
                 {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               </Button>
@@ -555,7 +584,10 @@ export function OfflineArena() {
                 size="sm"
                 onClick={handleToggleMusic}
                 title={t.music}
-                className={`min-h-[44px] min-w-[44px] ${musicEnabled && soundEnabled ? '' : 'opacity-45'}`}
+                aria-label={t.music}
+                className={`min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md ${
+                  musicEnabled && soundEnabled ? '' : 'opacity-45'
+                }`}
               >
                 <Music className="h-4 w-4" />
               </Button>
@@ -563,433 +595,242 @@ export function OfflineArena() {
                 variant="secondary"
                 size="sm"
                 onClick={() => setSettingsOpen(true)}
-                className="min-h-[44px]"
+                title={t.settings}
+                aria-label={t.settings}
+                className="min-h-[42px] min-w-[42px] border-white/15 bg-[#0a0f18]/78 px-0 backdrop-blur-md"
               >
                 <Settings className="h-4 w-4" />
-                <span className="hidden sm:inline">{t.settings}</span>
               </Button>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={handleToggleLocale}
-                className="min-h-[44px]"
+                title={t.language}
+                aria-label={t.language}
+                className="min-h-[42px] min-w-[46px] whitespace-nowrap border-white/15 bg-[#0a0f18]/78 px-2.5 backdrop-blur-md"
               >
                 <Languages className="h-4 w-4" />
-                {locale.toUpperCase()}
+                <span className="hidden sm:inline">{locale.toUpperCase()}</span>
               </Button>
             </div>
           </header>
+        )}
 
-          <div className="grid gap-4 lg:grid-cols-12">
-            {/* Left column: Fighter profile & play actions */}
-            <Card className="space-y-4 border-white/12 bg-[#0c111b]/90 p-5 backdrop-blur-sm lg:col-span-5">
-              <FighterPreview color={activeColor} name={nick} weapon={null} />
+        {/* MAIN MENU: strictly fullscreen title + 3 crisp mode buttons, zero clutter */}
+        {mode === 'menu' && (
+          <main className="fixed inset-0 z-10 flex h-dvh w-screen flex-col items-center justify-center overflow-hidden px-6">
+            <div className="animate-menu-rise flex w-full max-w-sm flex-col items-center text-center">
+              <h1
+                className="font-display text-5xl font-bold leading-none tracking-[0.12em] text-white drop-shadow-[0_8px_32px_rgba(0,0,0,0.85)] sm:text-7xl"
+                style={{ textShadow: '0 6px 30px rgba(0,0,0,0.88), 0 0 40px rgba(255,176,32,0.22)' }}
+              >
+                <span className="text-[var(--amber)]">DROP</span>{' '}
+                <span className="text-white/85">OR</span>{' '}
+                <span className="text-[var(--cyan)]">DIE</span>
+              </h1>
 
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.nickLabel}
-                </label>
-                <input
-                  value={nick}
-                  maxLength={14}
-                  autoComplete="nickname"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  onChange={(e) => setNick(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#080b11] px-3 text-base sm:text-sm font-medium text-white outline-none transition-colors focus:border-[var(--cyan)]"
-                />
-              </div>
+              {/* Glowing hairline accent */}
+              <div
+                className="mt-4 h-[2px] w-48 rounded-full sm:w-64"
+                style={{
+                  background:
+                    'linear-gradient(90deg, transparent 0%, #ffb020 35%, #ffffff 50%, #22e0ff 65%, transparent 100%)',
+                }}
+              />
 
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.colorLabel}
-                </div>
-                <div className="grid grid-cols-6 gap-2">
-                  {PCOLORS.map((col, idx) => (
-                    <button
-                      key={col.c}
-                      type="button"
-                      onClick={() => setColorIndex(idx)}
-                      aria-label={col.n}
-                      className={`h-11 rounded-lg border-2 transition-transform cursor-pointer ${
-                        colorIndex === idx
-                          ? 'scale-105 border-white shadow-lg'
-                          : 'border-transparent opacity-70 hover:opacity-100'
-                      }`}
-                      style={{ backgroundColor: col.c }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                  {t.targetWins}
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {ALLOWED_WINS.map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => handleChangeTargetWins(w)}
-                      className={`min-h-[44px] rounded-lg border font-display text-sm font-bold tabular-nums transition-colors cursor-pointer ${
-                        targetWins === w
-                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      {w}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-1">
+              {/* 3 primary mode buttons ONLY */}
+              <div className="mt-9 flex w-full flex-col gap-3 sm:mt-11 sm:gap-3.5">
                 <Button
                   size="lg"
-                  className="min-h-[52px] w-full bg-[var(--amber)] font-display text-base tracking-wider text-[#080b11] hover:bg-[#ffc147]"
-                  onClick={startQuickMatch}
+                  onClick={() => {
+                    unlockSharedAudio(soundEnabled, musicEnabled);
+                    if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
+                    setMode('quick-setup');
+                  }}
+                  className="min-h-[54px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-[#ffd06b]/45 bg-[var(--amber)] font-display text-base font-bold tracking-[0.1em] text-[#080b11] shadow-[0_10px_30px_rgba(255,176,32,0.32)] transition-transform hover:scale-[1.02] hover:bg-[#ffc147] active:scale-[0.98] sm:min-h-[58px] sm:text-lg"
                 >
-                  <Zap className="h-4 w-4" />
-                  {t.quickMatch} · {targetWins} {t.roundsShort}
+                  <Zap className="h-5 w-5 shrink-0" />
+                  <span>{t.quickMatch}</span>
                 </Button>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    className="min-h-[48px] w-full border border-white/15 bg-white/8 text-white hover:bg-white/14"
-                    onClick={startMatch}
-                  >
-                    <Play className="h-4 w-4" />
-                    {t.playOffline}
-                  </Button>
-                  <Button
-                    variant="cyan"
-                    size="lg"
-                    className="min-h-[48px] w-full"
-                    onClick={openOnlineLobby}
-                  >
-                    <Users className="h-4 w-4" />
-                    {t.playOnline}
-                  </Button>
-                </div>
+
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => {
+                    unlockSharedAudio(soundEnabled, musicEnabled);
+                    if (soundEnabled) getSharedSoundEngine().play('ui', 1, 0, true);
+                    setMode('bot-setup');
+                  }}
+                  className="min-h-[54px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-white/22 bg-[#0b1220]/78 font-display text-base font-bold tracking-[0.1em] text-white backdrop-blur-md transition-transform hover:scale-[1.02] hover:border-white/45 hover:bg-[#131d31]/88 active:scale-[0.98] sm:min-h-[58px] sm:text-lg"
+                >
+                  <Play className="h-5 w-5 shrink-0 text-[var(--amber)]" />
+                  <span>{t.playOffline}</span>
+                </Button>
+
+                <Button
+                  variant="cyan"
+                  size="lg"
+                  onClick={openOnlineLobby}
+                  className="min-h-[54px] w-full shrink-0 whitespace-nowrap rounded-2xl border border-[#7cecff]/45 bg-[var(--cyan)] font-display text-base font-bold tracking-[0.1em] text-[#061018] shadow-[0_10px_30px_rgba(34,224,255,0.25)] transition-transform hover:scale-[1.02] hover:bg-[#49e7ff] active:scale-[0.98] sm:min-h-[58px] sm:text-lg"
+                >
+                  <Users className="h-5 w-5 shrink-0" />
+                  <span>{t.playOnline}</span>
+                </Button>
               </div>
-            </Card>
+            </div>
+          </main>
+        )}
 
-            {/* Right column: Visual map selector, mode & team controls */}
-            <Card className="space-y-4 border-white/12 bg-[#0c111b]/90 p-5 backdrop-blur-sm lg:col-span-7">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                    {t.map}
-                  </span>
-                  <span className="font-display text-xs font-bold tracking-wider text-[var(--amber)]">
-                    {activeMap.name}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {MAPS.map((m, idx) => (
-                    <button
-                      key={m.name}
-                      type="button"
-                      onClick={() => setMapIdx(idx)}
-                      className={`group overflow-hidden rounded-xl border text-left transition-all cursor-pointer ${
-                        mapIdx === idx
-                          ? 'border-[var(--amber)] bg-[var(--amber)]/10'
-                          : 'border-white/10 bg-[#080b11] hover:border-white/25'
-                      }`}
-                    >
-                      <div className="relative h-20 w-full overflow-hidden border-b border-white/10">
-                        <ArenaThumbnail
-                          mapIdx={idx}
-                          className="h-full w-full transition-transform duration-300 group-hover:scale-105"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between px-3 py-2">
-                        <span
-                          className={`font-display text-xs font-bold tracking-wider ${
-                            mapIdx === idx ? 'text-[var(--amber)]' : 'text-white/90'
-                          }`}
-                        >
-                          {m.name}
-                        </span>
-                        {m.pit && (
-                          <span className="text-[10px] font-medium text-[var(--muted-foreground)]">
-                            {t.pitBadge}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
+        {/* Quick Match Setup Subpage */}
+        {mode === 'quick-setup' && (
+          <QuickMatchSetupView
+            t={t}
+            targetWins={targetWins}
+            teamMode={teamMode}
+            playerTeam={playerTeam}
+            quickMapIdx={quickMapIdx}
+            onChangeTargetWins={handleChangeTargetWins}
+            onChangeTeamMode={setTeamMode}
+            onChangePlayerTeam={setPlayerTeam}
+            onChangeQuickMapIdx={setQuickMapIdx}
+            onFindMatch={startQuickMatch}
+            onBack={() => setMode('menu')}
+          />
+        )}
 
-              <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3.5 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                    {t.gameModeLabel}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setTeamMode(false)}
-                      className={`min-h-[44px] rounded-lg border font-display text-xs font-bold tracking-wider transition-colors cursor-pointer ${
-                        !teamMode
-                          ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      {t.modeFfa}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTeamMode(true);
-                        if (allyBotCount + botCount > 5) {
-                          setBotCount(Math.max(1, 5 - allyBotCount));
-                        }
-                      }}
-                      className={`min-h-[44px] rounded-lg border font-display text-xs font-bold tracking-wider transition-colors cursor-pointer ${
-                        teamMode
-                          ? 'border-[var(--cyan)] bg-[var(--cyan)]/15 text-[var(--cyan)]'
-                          : 'border-white/10 bg-[#080b11] text-[var(--muted-foreground)] hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      {t.modeTeam}
-                    </button>
-                  </div>
-                </div>
+        {/* Bot Match Setup Subpage */}
+        {mode === 'bot-setup' && (
+          <BotMatchSetupView
+            t={t}
+            mapIdx={mapIdx}
+            targetWins={targetWins}
+            teamMode={teamMode}
+            playerTeam={playerTeam}
+            allyBotCount={allyBotCount}
+            botCount={botCount}
+            botLevel={botLevel}
+            onChangeMapIdx={setMapIdx}
+            onChangeTargetWins={handleChangeTargetWins}
+            onChangeTeamMode={setTeamMode}
+            onChangePlayerTeam={setPlayerTeam}
+            onChangeAllyBotCount={setAllyBotCount}
+            onChangeBotCount={setBotCount}
+            onChangeBotLevel={setBotLevel}
+            onStartMatch={startMatch}
+            onBack={() => setMode('menu')}
+          />
+        )}
 
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                    {t.difficulty}
-                  </div>
-                  <select
-                    value={botLevel}
-                    onChange={(e) => setBotLevel(e.target.value as BotLevel)}
-                    className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#080b11] px-3 text-base sm:text-sm font-medium text-white outline-none focus:border-[var(--cyan)]"
-                  >
-                    <option value="easy">{t.easy}</option>
-                    <option value="normal">{t.normal}</option>
-                    <option value="hard">{t.hard}</option>
-                  </select>
-                </div>
+        {/* Searching Queue Screen */}
+        {mode === 'searching' && (
+          <main className="relative z-10 flex min-h-dvh items-center justify-center px-4 pb-8 pt-[calc(max(0.75rem,env(safe-area-inset-top))+4rem)]">
+            <Card className="animate-menu-rise w-full max-w-md space-y-5 border-white/15 bg-[#0a0f18]/86 p-6 text-center backdrop-blur-md">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[var(--acid)]/45 bg-[var(--acid)]/12">
+                <Loader2 className="h-8 w-8 animate-spin text-[var(--acid)]" />
               </div>
 
-              {teamMode ? (
-                <div className="space-y-3 rounded-xl border border-white/10 bg-[#080b11]/75 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                      {t.teamLabel}
-                    </span>
-                    <span className="font-display text-xs font-bold tracking-wider tabular-nums text-white">
-                      {playerTeam === 0 ? `${1 + allyBotCount}v${botCount}` : `${botCount}v${1 + allyBotCount}`}
-                    </span>
-                  </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-2xl font-bold tracking-wider text-white">
+                  {t.searchingTitle}
+                </h2>
+                <p className="text-xs text-[var(--muted-foreground)]">{t.searchingHint}</p>
+              </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    {([0, 1] as TeamId[]).map((tid) => {
-                      const info = TEAMS[tid];
-                      const selected = playerTeam === tid;
-                      return (
-                        <button
-                          key={tid}
-                          type="button"
-                          onClick={() => setPlayerTeam(tid)}
-                          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-lg border-2 font-display text-xs font-bold tracking-wider transition-all cursor-pointer ${
-                            selected ? 'text-white shadow-md' : 'border-white/10 bg-[#0c111b] text-white/60 hover:text-white'
-                          }`}
-                          style={
-                            selected
-                              ? {
-                                  borderColor: info.color,
-                                  backgroundColor: `${info.color}24`,
-                                }
-                              : undefined
-                          }
-                        >
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: info.color }}
-                          />
-                          {tid === 0 ? t.teamBlue : t.teamRed}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 font-display text-[11px] font-bold tracking-wider">
+                <span className="rounded-lg border border-white/15 bg-[#070a10] px-2.5 py-1 text-[var(--amber)]">
+                  {selectedQuickMapName}
+                </span>
+                <span className="rounded-lg border border-white/15 bg-[#070a10] px-2.5 py-1 text-[var(--cyan)]">
+                  {teamMode ? t.modeTeam : t.modeFfa}
+                </span>
+                <span className="rounded-lg border border-white/15 bg-[#070a10] px-2.5 py-1 text-white/85">
+                  {targetWins} {t.roundsShort}
+                </span>
+              </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                        {t.allyBotsLabel}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="min-h-[44px] min-w-[44px]"
-                          onClick={() => setAllyBotCount(Math.max(0, allyBotCount - 1))}
-                        >
-                          −
-                        </Button>
-                        <span className="flex-1 text-center font-display text-lg font-bold tabular-nums text-white">
-                          {allyBotCount}
-                        </span>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="min-h-[44px] min-w-[44px]"
-                          onClick={() => {
-                            const nextAlly = Math.min(2, allyBotCount + 1);
-                            setAllyBotCount(nextAlly);
-                            if (nextAlly + botCount > 5) {
-                              setBotCount(Math.max(1, 5 - nextAlly));
-                            }
-                          }}
-                        >
-                          +
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                        {t.enemyBotsLabel}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="min-h-[44px] min-w-[44px]"
-                          onClick={() => setBotCount(Math.max(1, botCount - 1))}
-                        >
-                          −
-                        </Button>
-                        <span className="flex-1 text-center font-display text-lg font-bold tabular-nums text-white">
-                          {botCount}
-                        </span>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="min-h-[44px] min-w-[44px]"
-                          onClick={() => setBotCount(Math.min(Math.max(1, 5 - allyBotCount), botCount + 1))}
-                        >
-                          +
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] font-medium text-[var(--cyan)]/90">{t.friendlyFireOff}</p>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold tracking-wider text-[var(--muted-foreground)]">
-                    {t.bots}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="min-h-[44px] min-w-[44px]"
-                      onClick={() => setBotCount(Math.max(1, botCount - 1))}
-                    >
-                      −
-                    </Button>
-                    <span className="flex-1 text-center font-display text-lg font-bold tabular-nums text-white">
-                      {botCount}
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="min-h-[44px] min-w-[44px]"
-                      onClick={() => setBotCount(Math.min(5, botCount + 1))}
-                    >
-                      +
-                    </Button>
-                  </div>
+              {queueCountdownSec !== null && (
+                <div className="rounded-xl border border-[var(--acid)]/50 bg-[var(--acid)]/14 px-4 py-2.5 font-display text-base font-bold tracking-wider text-[var(--acid)]">
+                  {t.matchStartingIn}: {queueCountdownSec} {t.secShort}
                 </div>
               )}
+
+              <div className="flex items-center justify-center gap-4 rounded-xl border border-white/10 bg-[#070a10]/90 px-4 py-3 text-xs">
+                <div>
+                  <div className="font-display text-lg font-bold text-[var(--amber)]">
+                    {formatTimer(searchSec)}
+                  </div>
+                  <div className="text-[10px] text-[var(--muted-foreground)]">{connText}</div>
+                </div>
+                <div className="h-8 w-px bg-white/10" />
+                <div>
+                  <div className="font-display text-lg font-bold text-[var(--cyan)]">
+                    {Math.max(1, queueWaiting)} / {queueMaxPlayers}
+                  </div>
+                  <div className="text-[10px] text-[var(--muted-foreground)]">
+                    {t.queueWaitingLabel}
+                  </div>
+                </div>
+              </div>
+
+              {(connStatus === 'waking' || (connStatus !== 'connected' && searchSec >= 4)) && (
+                <p className="text-xs text-[var(--amber)]">
+                  {connStatus === 'waking' ? t.connWakingHint : t.searchingWakeHint}
+                </p>
+              )}
+
+              {roomError && (
+                <div className="rounded-lg border border-[var(--flame)]/60 bg-[var(--flame)]/15 px-3 py-2 text-xs text-white">
+                  {roomError}
+                </div>
+              )}
+
+              <Button
+                variant="secondary"
+                size="lg"
+                className="min-h-[48px] w-full whitespace-nowrap"
+                onClick={cancelQuickMatch}
+              >
+                <ArrowLeft className="h-4 w-4" />
+                {t.cancelSearch}
+              </Button>
             </Card>
-          </div>
+          </main>
+        )}
 
-          {/* Bottom How to Play section */}
-          <section
-            aria-label={t.howToPlayTitle}
-            className="rounded-2xl border border-white/10 bg-[#0c111b]/85 p-5 backdrop-blur-sm"
-          >
-            <h2 className="mb-3.5 font-display text-sm font-bold tracking-widest text-[var(--amber)]">
-              {t.howToPlayTitle}
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
-                <h3 className="font-display text-xs font-bold tracking-wider text-white">
-                  {t.howGoalTitle}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  {t.howGoalDesc}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
-                <h3 className="font-display text-xs font-bold tracking-wider text-white">
-                  {t.howCombatTitle}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  {t.howCombatDesc}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
-                <h3 className="font-display text-xs font-bold tracking-wider text-[var(--cyan)]">
-                  {t.howTeamTitle}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  {t.howTeamDesc}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5 sm:col-span-1 lg:col-span-2">
-                <h3 className="font-display text-xs font-bold tracking-wider text-white">
-                  {t.howControlsPcTitle}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  {t.howControlsPcDesc}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-[#080b11]/80 p-3.5">
-                <h3 className="font-display text-xs font-bold tracking-wider text-white">
-                  {t.howControlsMobileTitle}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  {t.howControlsMobileDesc}
-                </p>
-              </div>
-            </div>
-          </section>
+        {/* Online Room Subpage */}
+        {mode === 'lobby' && (
+          <OnlineLobby
+            t={t}
+            connStatus={connStatus}
+            pingMs={pingMs}
+            clientId={clientId}
+            room={roomState}
+            errorMsg={roomError}
+            initialCode={initialRoomCode}
+            onCreateRoom={handleCreateRoom}
+            onJoinRoom={handleJoinRoom}
+            onLeaveRoom={handleLeaveRoom}
+            onToggleReady={(ready) => transportRef.current?.send({ t: 'room:ready', ready })}
+            onSelectTeam={(team) => transportRef.current?.send({ t: 'room:team', team })}
+            onUpdateSettings={handleUpdateRoomSettings}
+            onStartMatch={() => transportRef.current?.send({ t: 'room:start' })}
+            onBackMenu={closeOnlineToMenu}
+          />
+        )}
 
-          {/* Clean unboxed stats & controls footer */}
-          <footer className="flex flex-col justify-between gap-2 border-t border-white/10 pt-3.5 text-xs text-[var(--muted-foreground)] md:flex-row md:items-center">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-              <span className="font-semibold text-white/90">
-                {stats.matches} <span className="font-normal text-[var(--muted-foreground)]">{t.statMatches}</span>
-              </span>
-              <span className="opacity-35">·</span>
-              <span className="font-semibold text-[var(--amber)]">
-                {stats.wins} <span className="font-normal text-[var(--muted-foreground)]">{t.statWins}</span>
-              </span>
-              <span className="opacity-35">·</span>
-              <span className="font-semibold text-[var(--cyan)]">
-                {stats.kills} <span className="font-normal text-[var(--muted-foreground)]">{t.statKills}</span>
-              </span>
-              <span className="opacity-35">·</span>
-              <span className="font-semibold text-white/85">
-                {stats.totalDamage} <span className="font-normal text-[var(--muted-foreground)]">{t.statDamage}</span>
-              </span>
-            </div>
-            <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-              {showTouch ? t.mobileControlsHint : t.controlsSummary}
-            </p>
-          </footer>
-        </div>
-
+        {/* Modals */}
+        {profileOpen && (
+          <ProfileEditorModal
+            t={t}
+            nick={nick}
+            colorIndex={colorIndex}
+            onSave={handleSaveProfile}
+            onClose={() => setProfileOpen(false)}
+          />
+        )}
+        {howToPlayOpen && (
+          <HowToPlayModal t={t} onClose={() => setHowToPlayOpen(false)} />
+        )}
         {settingsOpen && (
           <SettingsDrawer
             t={t}
@@ -1003,122 +844,22 @@ export function OfflineArena() {
             onToggleSound={handleToggleSound}
             onToggleMusic={handleToggleMusic}
             onToggleLocale={handleToggleLocale}
+            onOpenLayoutEditor={() => setLayoutEditorOpen(true)}
             onClose={() => setSettingsOpen(false)}
           />
         )}
+        {layoutEditorOpen && (
+          <TouchLayoutEditor
+            settings={controlSettings}
+            viewW={viewport.width}
+            viewH={viewport.height}
+            t={t}
+            onSave={handleChangeControls}
+            onClose={() => setLayoutEditorOpen(false)}
+          />
+        )}
         <OfflineIndicator t={t} />
-      </main>
-    );
-  }
-
-  if (mode === 'searching') {
-    const connText =
-      connStatus === 'connected'
-        ? `${t.connConnected}${pingMs > 0 ? ` · ${pingMs} ms` : ''}`
-        : connStatus === 'waking'
-          ? t.connWaking
-          : connStatus === 'reconnecting'
-            ? t.connReconnecting
-            : connStatus === 'closed'
-              ? t.connClosed
-              : t.connConnecting;
-
-    return (
-      <main className="flex min-h-dvh items-center justify-center bg-[#080b11] px-4 py-8 text-[var(--foreground)]">
-        <Card className="w-full max-w-md space-y-5 p-6 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[var(--acid)]/40 bg-[var(--acid)]/10">
-            <Loader2 className="h-8 w-8 animate-spin text-[var(--acid)]" />
-          </div>
-
-          <div className="space-y-1.5">
-            <h2 className="font-display text-2xl font-bold tracking-wider text-white">
-              {t.searchingTitle}
-            </h2>
-            <p className="text-xs text-[var(--muted-foreground)]">{t.searchingHint}</p>
-          </div>
-
-          {queueCountdownSec !== null && (
-            <div className="rounded-xl border border-[var(--acid)]/50 bg-[var(--acid)]/12 px-4 py-2.5 font-display text-base font-bold tracking-wider text-[var(--acid)]">
-              {t.matchStartingIn}: {queueCountdownSec} {t.secShort}
-            </div>
-          )}
-
-          <div className="flex items-center justify-center gap-4 rounded-xl border border-white/10 bg-[#080b11] px-4 py-3 text-xs">
-            <div>
-              <div className="font-display text-lg font-bold text-[var(--amber)]">
-                {formatTimer(searchSec)}
-              </div>
-              <div className="text-[10px] text-[var(--muted-foreground)]">{connText}</div>
-            </div>
-            <div className="h-8 w-px bg-white/10" />
-            <div>
-              <div className="font-display text-lg font-bold text-[var(--cyan)]">
-                {Math.max(1, queueWaiting)} / {queueMaxPlayers}
-              </div>
-              <div className="text-[10px] text-[var(--muted-foreground)]">
-                {t.queueWaitingLabel}
-              </div>
-            </div>
-            <div className="h-8 w-px bg-white/10" />
-            <div>
-              <div className="font-display text-lg font-bold text-white">
-                {targetWins}
-              </div>
-              <div className="text-[10px] text-[var(--muted-foreground)]">
-                {t.roundsShort}
-              </div>
-            </div>
-          </div>
-
-          {(connStatus === 'waking' || (connStatus !== 'connected' && searchSec >= 4)) && (
-            <p className="text-xs text-[var(--amber)]">
-              {connStatus === 'waking' ? t.connWakingHint : t.searchingWakeHint}
-            </p>
-          )}
-
-          {roomError && (
-            <div className="rounded-lg border border-[var(--flame)]/60 bg-[var(--flame)]/15 px-3 py-2 text-xs text-white">
-              {roomError}
-            </div>
-          )}
-
-          <Button
-            variant="secondary"
-            size="lg"
-            className="w-full min-h-[48px]"
-            onClick={cancelQuickMatch}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t.cancelSearch}
-          </Button>
-        </Card>
-        <OfflineIndicator t={t} />
-      </main>
-    );
-  }
-
-  if (mode === 'lobby') {
-    return (
-      <>
-        <OnlineLobby
-          t={t}
-          connStatus={connStatus}
-          pingMs={pingMs}
-          clientId={clientId}
-          room={roomState}
-          errorMsg={roomError}
-          initialCode={initialRoomCode}
-          onCreateRoom={handleCreateRoom}
-          onJoinRoom={handleJoinRoom}
-          onLeaveRoom={handleLeaveRoom}
-          onToggleReady={(ready) => transportRef.current?.send({ t: 'room:ready', ready })}
-          onSelectTeam={(team) => transportRef.current?.send({ t: 'room:team', team })}
-          onUpdateSettings={handleUpdateRoomSettings}
-          onStartMatch={() => transportRef.current?.send({ t: 'room:start' })}
-          onBackMenu={closeOnlineToMenu}
-        />
-        <OfflineIndicator t={t} />
-      </>
+      </div>
     );
   }
 
@@ -1149,18 +890,23 @@ export function OfflineArena() {
       />
 
       {/* Dokunmatik yüzen çift analog + sağ kenar butonlar */}
-      {showTouch && !showRotateBlocker && !hud?.paused && !settingsOpen && hud?.phase !== 'matchend' && (
-        <TouchControls
-          touchRef={touchRef}
-          settings={controlSettings}
-          viewW={viewport.width}
-          viewH={viewport.height}
-          hasWeapon={Boolean(hud?.me?.weapon)}
-          nearPickupLabel={hud?.nearPickupLabel ?? null}
-          t={t}
-          onUserGesture={() => arenaRef.current?.unlockAudio()}
-        />
-      )}
+      {showTouch &&
+        !showRotateBlocker &&
+        !hud?.paused &&
+        !settingsOpen &&
+        !layoutEditorOpen &&
+        hud?.phase !== 'matchend' && (
+          <TouchControls
+            touchRef={touchRef}
+            settings={controlSettings}
+            viewW={viewport.width}
+            viewH={viewport.height}
+            hasWeapon={Boolean(hud?.me?.weapon)}
+            nearPickupLabel={hud?.nearPickupLabel ?? null}
+            t={t}
+            onUserGesture={() => arenaRef.current?.unlockAudio()}
+          />
+        )}
 
       {/* Üst HUD (güvenli alan uyumlu, mobilde kompakt görünüm) */}
       <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2">
@@ -1561,7 +1307,20 @@ export function OfflineArena() {
           onToggleSound={handleToggleSound}
           onToggleMusic={handleToggleMusic}
           onToggleLocale={handleToggleLocale}
+          onOpenLayoutEditor={() => setLayoutEditorOpen(true)}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {/* Etkileşimli dokunmatik buton düzenleyici */}
+      {layoutEditorOpen && (
+        <TouchLayoutEditor
+          settings={controlSettings}
+          viewW={viewport.width}
+          viewH={viewport.height}
+          t={t}
+          onSave={handleChangeControls}
+          onClose={() => setLayoutEditorOpen(false)}
         />
       )}
 

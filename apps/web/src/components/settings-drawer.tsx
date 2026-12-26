@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { RotateCcw, X } from 'lucide-react';
+import { Move, RotateCcw, X } from 'lucide-react';
 import {
   DEFAULT_CONTROL_SETTINGS,
   type ControlSettings,
@@ -26,6 +26,7 @@ interface SettingsDrawerProps {
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onToggleLocale: () => void;
+  onOpenLayoutEditor?: () => void;
   onClose: () => void;
 }
 
@@ -41,6 +42,7 @@ export function SettingsDrawer({
   onToggleSound,
   onToggleMusic,
   onToggleLocale,
+  onOpenLayoutEditor,
   onClose,
 }: SettingsDrawerProps) {
   const [tab, setTab] = useState<'controls' | 'display'>('controls');
@@ -137,7 +139,7 @@ export function SettingsDrawer({
               </div>
               <input
                 type="range"
-                min={0.35}
+                min={0.25}
                 max={1}
                 step={0.05}
                 value={controlSettings.opacity}
@@ -207,6 +209,20 @@ export function SettingsDrawer({
                 </button>
               ))}
             </div>
+
+            {onOpenLayoutEditor && (
+              <Button
+                variant="cyan"
+                className="w-full min-h-[44px]"
+                onClick={() => {
+                  onClose();
+                  onOpenLayoutEditor();
+                }}
+              >
+                <Move className="h-4 w-4" />
+                {t.editLayout}
+              </Button>
+            )}
 
             <Button
               variant="secondary"

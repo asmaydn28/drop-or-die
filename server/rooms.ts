@@ -70,11 +70,15 @@ interface Room {
 
 interface QueueEntry {
   clientId: string;
-  profile: { name: string; colorIndex: number };
+  profile: { name: string; colorIndex: number; team?: TeamId };
   joinedAt: number;
 }
 
 interface QueueBucket {
+  key: string;
+  wins: number;
+  teamMode: boolean;
+  mapPref: number; // -1 = random, 0..3 = specific map
   entries: QueueEntry[];
   countdownEndsAt: number | null;
   lastBroadcastSec: number | null;
@@ -114,6 +118,17 @@ function normalizeQuickMatchWins(rawWins: number | undefined): number {
   return 3;
 }
 
+function normalizeQuickMatchMap(rawMap: number | undefined): number {
+  if (typeof rawMap === 'number' && Number.isInteger(rawMap) && rawMap >= 0 && rawMap <= 3) {
+    return rawMap;
+  }
+  return -1;
+}
+
+function queueBucketKey(wins: number, teamMode: boolean, mapPref: number): string {
+  return `${wins}|${teamMode ? 't' : 'f'}|${mapPref}`;
+}
+
 export interface RoomManagerOptions {
   now?: () => number;
   rand?: () => number;
@@ -133,7 +148,7 @@ function tokensEqual(a: string, b: string): boolean {
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly clients = new Map<string, ClientConnection>();
-  private readonly matchQueues = new Map<number, QueueBucket>();
+  private readonly matchQueues = new Map<string, QueueBucket>();
   private readonly now: () => number;
   private readonly rand: () => number;
   private readonly stepSamplesMs: number[] = [];
@@ -305,7 +320,7 @@ export class RoomManager {
           this.sendError(client, 'RATE_LIMITED', 'Çok sık istek gönderdin.');
           return;
         }
-        this.handleQueueJoin(client, msg.profile, msg.wins);
+        this.handleQueueJoin(client, msg.profile, msg.wins, msg.map, msg.teamMode);
         return;
       }
       case 'queue:leave': {
@@ -548,21 +563,27 @@ export class RoomManager {
 
   private handleQueueJoin(
     client: ClientConnection,
-    rawProfile: { name: string; colorIndex: number },
+    rawProfile: { name: string; colorIndex: number; team?: TeamId },
     rawWins?: number,
+    rawMap?: number,
+    rawTeamMode?: boolean,
   ): void {
     const wins = normalizeQuickMatchWins(rawWins);
+    const mapPref = normalizeQuickMatchMap(rawMap);
+    const teamMode = Boolean(rawTeamMode);
+    const bucketKey = queueBucketKey(wins, teamMode, mapPref);
     const now = this.now();
 
     this.leaveRoom(client, true);
     this.removeFromQueue(client.id, true);
 
-    const cleanProfile = {
+    const cleanProfile: { name: string; colorIndex: number; team?: TeamId } = {
       name: safeName(rawProfile.name),
       colorIndex: Math.max(0, Math.min(PCOLORS.length - 1, Math.trunc(rawProfile.colorIndex))),
+      ...(rawProfile.team === 0 || rawProfile.team === 1 ? { team: rawProfile.team } : {}),
     };
 
-    const bucket = this.getOrCreateBucket(wins);
+    const bucket = this.getOrCreateBucket(bucketKey, wins, teamMode, mapPref);
     this.pruneBucket(bucket);
 
     bucket.entries.push({
@@ -572,7 +593,7 @@ export class RoomManager {
     });
 
     if (bucket.entries.length >= QUICK_MATCH_MAX_PLAYERS) {
-      this.launchQuickMatch(wins, bucket);
+      this.launchQuickMatch(bucket);
       return;
     }
 
@@ -581,7 +602,7 @@ export class RoomManager {
       bucket.lastBroadcastSec = null;
     }
 
-    this.broadcastQueueStatus(wins, bucket);
+    this.broadcastQueueStatus(bucket);
   }
 
   private handleQueueLeave(client: ClientConnection): void {
@@ -597,11 +618,24 @@ export class RoomManager {
     });
   }
 
-  private getOrCreateBucket(wins: number): QueueBucket {
-    let bucket = this.matchQueues.get(wins);
+  private getOrCreateBucket(
+    key: string,
+    wins: number,
+    teamMode: boolean,
+    mapPref: number,
+  ): QueueBucket {
+    let bucket = this.matchQueues.get(key);
     if (!bucket) {
-      bucket = { entries: [], countdownEndsAt: null, lastBroadcastSec: null };
-      this.matchQueues.set(wins, bucket);
+      bucket = {
+        key,
+        wins,
+        teamMode,
+        mapPref,
+        entries: [],
+        countdownEndsAt: null,
+        lastBroadcastSec: null,
+      };
+      this.matchQueues.set(key, bucket);
     }
     return bucket;
   }
@@ -621,15 +655,15 @@ export class RoomManager {
 
   private removeFromQueue(clientId: string, broadcast: boolean): number | null {
     let removedWins: number | null = null;
-    for (const [wins, bucket] of this.matchQueues.entries()) {
+    for (const [key, bucket] of this.matchQueues.entries()) {
       const idx = bucket.entries.findIndex((q) => q.clientId === clientId);
       if (idx < 0) continue;
       bucket.entries.splice(idx, 1);
-      removedWins = wins;
+      removedWins = bucket.wins;
       if (bucket.entries.length === 0) {
         bucket.countdownEndsAt = null;
         bucket.lastBroadcastSec = null;
-        this.matchQueues.delete(wins);
+        this.matchQueues.delete(key);
         continue;
       }
       if (bucket.entries.length < QUICK_MATCH_MIN_PLAYERS) {
@@ -637,26 +671,26 @@ export class RoomManager {
         bucket.lastBroadcastSec = null;
       }
       if (broadcast) {
-        this.broadcastQueueStatus(wins, bucket);
+        this.broadcastQueueStatus(bucket);
       }
     }
     return removedWins;
   }
 
   private tickQueues(now: number): void {
-    for (const [wins, bucket] of this.matchQueues.entries()) {
+    for (const [key, bucket] of this.matchQueues.entries()) {
       const pruned = this.pruneBucket(bucket);
       if (bucket.entries.length === 0) {
         bucket.countdownEndsAt = null;
         bucket.lastBroadcastSec = null;
-        this.matchQueues.delete(wins);
+        this.matchQueues.delete(key);
         continue;
       }
       if (bucket.entries.length < QUICK_MATCH_MIN_PLAYERS) {
         const soloEntry = bucket.entries[0]!;
         const soloTarget = soloEntry.joinedAt + QUICK_MATCH_SOLO_BOT_WAIT_MS;
         if (now >= soloTarget) {
-          this.launchQuickMatch(wins, bucket, true);
+          this.launchQuickMatch(bucket, true);
           continue;
         }
         const remainingMs = soloTarget - now;
@@ -664,37 +698,37 @@ export class RoomManager {
           const sec = Math.max(1, Math.ceil(remainingMs / 1000));
           bucket.countdownEndsAt = soloTarget;
           if (pruned || sec !== bucket.lastBroadcastSec) {
-            this.broadcastQueueStatus(wins, bucket);
+            this.broadcastQueueStatus(bucket);
           }
         } else if (bucket.countdownEndsAt !== null || pruned) {
           bucket.countdownEndsAt = null;
           bucket.lastBroadcastSec = null;
-          this.broadcastQueueStatus(wins, bucket);
+          this.broadcastQueueStatus(bucket);
         }
         continue;
       }
       if (bucket.entries.length >= QUICK_MATCH_MAX_PLAYERS) {
-        this.launchQuickMatch(wins, bucket, false);
+        this.launchQuickMatch(bucket, false);
         continue;
       }
       if (bucket.countdownEndsAt === null) {
         bucket.countdownEndsAt = now + QUICK_MATCH_WAIT_MS;
         bucket.lastBroadcastSec = null;
-        this.broadcastQueueStatus(wins, bucket);
+        this.broadcastQueueStatus(bucket);
         continue;
       }
       if (now >= bucket.countdownEndsAt) {
-        this.launchQuickMatch(wins, bucket, false);
+        this.launchQuickMatch(bucket, false);
         continue;
       }
       const sec = Math.max(1, Math.ceil((bucket.countdownEndsAt - now) / 1000));
       if (pruned || sec !== bucket.lastBroadcastSec) {
-        this.broadcastQueueStatus(wins, bucket);
+        this.broadcastQueueStatus(bucket);
       }
     }
   }
 
-  private launchQuickMatch(wins: number, bucket: QueueBucket, allowSoloBots = false): void {
+  private launchQuickMatch(bucket: QueueBucket, allowSoloBots = false): void {
     this.pruneBucket(bucket);
     const batch: Array<{ entry: QueueEntry; client: ClientConnection }> = [];
     while (bucket.entries.length > 0 && batch.length < QUICK_MATCH_MAX_PLAYERS) {
@@ -713,9 +747,9 @@ export class RoomManager {
       bucket.countdownEndsAt = null;
       bucket.lastBroadcastSec = null;
       if (bucket.entries.length === 0) {
-        this.matchQueues.delete(wins);
+        this.matchQueues.delete(bucket.key);
       } else {
-        this.broadcastQueueStatus(wins, bucket);
+        this.broadcastQueueStatus(bucket);
       }
       return;
     }
@@ -727,7 +761,7 @@ export class RoomManager {
       }
       bucket.countdownEndsAt = this.now() + QUICK_MATCH_WAIT_MS;
       bucket.lastBroadcastSec = null;
-      this.broadcastQueueStatus(wins, bucket);
+      this.broadcastQueueStatus(bucket);
       return;
     }
 
@@ -745,9 +779,29 @@ export class RoomManager {
       usedColors.add(colorIndex);
       return {
         client,
-        profile: { name: entry.profile.name, colorIndex },
+        profile: { name: entry.profile.name, colorIndex, team: entry.profile.team },
       };
     });
+
+    // Respect preferred teams in team mode, balancing if all humans picked one side
+    const teams: TeamId[] = assigned.map((m, idx) =>
+      bucket.teamMode && (m.profile.team === 0 || m.profile.team === 1)
+        ? m.profile.team
+        : ((idx % 2) as TeamId),
+    );
+    let fillBots = allowSoloBots && batch.length === 1 ? QUICK_MATCH_SOLO_BOT_COUNT : 0;
+    if (bucket.teamMode && batch.length >= 2) {
+      const hasBlue = teams.some((t) => t === 0);
+      const hasRed = teams.some((t) => t === 1);
+      if (!hasBlue || !hasRed) {
+        if (batch.length <= QUICK_MATCH_MAX_PLAYERS - 1) {
+          fillBots = Math.min(batch.length, QUICK_MATCH_MAX_PLAYERS - batch.length);
+        } else {
+          // 6 players all picked the same team: split evenly so match can start
+          for (let i = 0; i < teams.length; i++) teams[i] = (i % 2) as TeamId;
+        }
+      }
+    }
 
     let code = generateRoomCode(this.rand);
     let attempts = 0;
@@ -756,10 +810,9 @@ export class RoomManager {
       code = generateRoomCode(attempts < 12 ? this.rand : Math.random);
     }
 
-    const mapIdx = Math.floor(this.rand() * 4) % 4;
-    const fillBots = allowSoloBots && batch.length === 1 ? QUICK_MATCH_SOLO_BOT_COUNT : 0;
+    const mapIdx = bucket.mapPref >= 0 ? bucket.mapPref : Math.floor(this.rand() * 4) % 4;
     const settings = safeSettings({
-      wins,
+      wins: bucket.wins,
       roundTime: 90,
       maxPlayers: QUICK_MATCH_MAX_PLAYERS,
       botCount: fillBots,
@@ -769,6 +822,7 @@ export class RoomManager {
       shake: true,
       fx: 'high',
       map: mapIdx,
+      teamMode: bucket.teamMode,
     });
 
     const hostClient = assigned[0]!.client;
@@ -790,7 +844,7 @@ export class RoomManager {
     };
 
     assigned.forEach((member, idx) => {
-      const team: TeamId = idx % 2 === 0 ? 0 : 1;
+      const team: TeamId = teams[idx] ?? ((idx % 2) as TeamId);
       room.members.set(member.client.id, this.createMember(member.client.id, member.profile, true, team));
       member.client.roomCode = code;
     });
@@ -803,7 +857,7 @@ export class RoomManager {
         position: 0,
         waiting: 0,
         maxPlayers: QUICK_MATCH_MAX_PLAYERS,
-        wins,
+        wins: bucket.wins,
         countdownSec: null,
       });
     }
@@ -812,21 +866,21 @@ export class RoomManager {
       bucket.entries.length >= QUICK_MATCH_MIN_PLAYERS ? this.now() + QUICK_MATCH_WAIT_MS : null;
     bucket.lastBroadcastSec = null;
     if (bucket.entries.length === 0) {
-      this.matchQueues.delete(wins);
+      this.matchQueues.delete(bucket.key);
     } else {
-      this.broadcastQueueStatus(wins, bucket);
+      this.broadcastQueueStatus(bucket);
     }
 
     this.handleStart(hostClient, false);
   }
 
-  private broadcastQueueStatus(wins: number, bucket: QueueBucket): void {
+  private broadcastQueueStatus(bucket: QueueBucket): void {
     this.pruneBucket(bucket);
     const waiting = bucket.entries.length;
     if (waiting === 0) {
       bucket.countdownEndsAt = null;
       bucket.lastBroadcastSec = null;
-      this.matchQueues.delete(wins);
+      this.matchQueues.delete(bucket.key);
       return;
     }
     const countdownSec =
@@ -845,7 +899,7 @@ export class RoomManager {
           position: i + 1,
           waiting,
           maxPlayers: QUICK_MATCH_MAX_PLAYERS,
-          wins,
+          wins: bucket.wins,
           countdownSec,
         });
       }
