@@ -21,3 +21,12 @@ keystore.properties
 key.properties
 android/local.properties
 android/app/google-services.json
+# iOS derleme ve imzalama dosyalari (ASLA git'e ekleme!)
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+*.ipa
+*.mobileprovision
+*.p12
+*.cer
+ios/App/GoogleService-Info.plist

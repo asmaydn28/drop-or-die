@@ -13,6 +13,7 @@ const eslintConfig = [
       'apps/web/.next/**',
       'apps/web/out/**',
       'android/**',
+      'ios/**',
       'public/**',
       'dist/**',
       'js/**',

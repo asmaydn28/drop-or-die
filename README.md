@@ -1,6 +1,6 @@
 # DROP OR DIE — 2D Online Arena
 
-Üyelik gerektirmeyen, masaüstü ve mobilde oynanan **2–6 oyunculu** 2D çok oyunculu arena dövüşü. **Phaser 4.3** tabanlı WebGL/Canvas motoru, yetkili 60 Hz Node.js/WebSocket sunucusu, tam PWA desteği ve isteğe bağlı Capacitor Android paketi hazırlığı ile gelir.
+Üyelik gerektirmeyen, masaüstü ve mobilde oynanan **2–6 oyunculu** 2D çok oyunculu arena dövüşü. **Phaser 4.3** tabanlı WebGL/Canvas motoru, yetkili 60 Hz Node.js/WebSocket sunucusu, tam PWA desteği ve Capacitor 7 Android/iOS native paket hazırlığı ile gelir.
 
 ## Öne Çıkan Özellikler
 
@@ -40,7 +40,8 @@ packages/game-client/     Phaser 4.3 render (phaser-arena.ts, phaser-textures.ts
                           WebAudio ses motoru, dokunmatik kontroller, WebSocket/tahmin/temizlik katmanı
 packages/shared/          Ortak tipler, Zod doğrulayıcılar, delta snapshot protokolü
 server.ts & server/       Tek port HTTP + Next.js + WebSocket (/ws) yetkili oda sunucusu
-capacitor.config.ts       Android APK/AAB paketleme ayarları (webDir: apps/web/out)
+capacitor.config.ts       Android (APK/AAB) & iOS (IPA) Capacitor ayarları (webDir: apps/web/out)
+android/ & ios/           Yatay kilitli ve tam ekran native mobil projeler
 ```
 
 ## Kontroller
@@ -128,14 +129,24 @@ Proje `android/` klasörüyle hazır gelir (yatay ekran kilidi, tam ekran immers
 4. **APK / AAB üret:** Android Studio → **Build → Build Bundle(s) / APK(s) → Build APK(s)** (veya Play Store için imzalı **Generate Signed App Bundle / APK**).
 5. **Güvenlik uyarısı:** İmza anahtarlarını (`.jks`, `.keystore`, `keystore.properties`, `key.properties`) ve `android/local.properties` dosyasını **ASLA Git'e ekleme**; bu dosyalar `.gitignore` içinde korunmaktadır.
 
-## iPhone Test Adımları (Safari — Ana Ekrana Ekle / PWA)
+## iOS Uygulaması Oluşturma (Capacitor 7 — macOS + Xcode)
 
-Şu an yerel iOS (Xcode) projesi yoktur; iPhone'da PWA üzerinden tam ekran çalışır:
+Proje `ios/` Xcode klasörüyle hazır gelir (yatay ekran kilidi, tam ekran gizli durum çubuğu, arka plana alınca ses durdurma ve öne gelince yeniden bağlanma aktiftir).
 
-1. Canlı Render adresini iPhone'da **Safari** ile aç.
-2. Alt ortadaki **Paylaş** simgesine dokun ve **Ana Ekrana Ekle** seçeneğini seç.
-3. Ana ekrandaki **DROP OR DIE** ikonundan (180×180 `apple-touch-icon.png`) oyunu aç; adres çubuğu olmadan tam ekran başlamalı.
-4. Telefonu yan çevir ve kontrol et: çentik/Dynamic Island hizası (`safe-area-inset`), tek satır kompakt üst HUD, çift dokunmada zoom olmaması, ilk dokunuşta ses/müziğin açılması, arka plana atıp geri dönünce sesin ve online bağlantının toparlanması.
+1. **Bağımlılıkları kur:** `npm install`
+2. **Mobil web paketini üret** (Render WebSocket adresiyle):
+   ```bash
+   NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws npm run build:mobile
+   ```
+3. **iOS projesine eşitle ve Xcode'da aç** (macOS'ta CocoaPods kurulu olmalıdır):
+   ```bash
+   npm run cap:sync
+   npm run cap:ios
+   ```
+4. **Çalıştır / IPA üret:** Xcode → Signing & Capabilities içinden Apple geliştirici hesabını seç → gerçek iPhone'da çalıştır veya **Product → Archive** ile TestFlight / App Store'a gönder.
+5. **Güvenlik uyarısı:** `.ipa`, `.mobileprovision`, `.p12`, `.cer` ve `ios/App/GoogleService-Info.plist` dosyalarını **ASLA Git'e ekleme**; `.gitignore` içinde korunmaktadır.
+
+*(Xcode/Mac olmadan iPhone'da test etmek için canlı Render adresini Safari'de açıp **Paylaş → Ana Ekrana Ekle** ile PWA olarak tam ekran da oynayabilirsin.)*
 
 ## Denge Simülasyonu ve Diğer Testler
 

@@ -1,5 +1,5 @@
 /**
- * Capacitor configuration for packaging apps/web/out as a native Android APK/AAB.
+ * Capacitor configuration for packaging apps/web/out as native Android (APK/AAB) & iOS (IPA) apps.
  * Note: Build web bundle first with:
  *   NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws npm run build:mobile
  */
@@ -13,8 +13,15 @@ const config = {
     allowMixedContent: false,
     backgroundColor: '#080b11',
   },
+  ios: {
+    contentInset: 'never',
+    backgroundColor: '#080b11',
+    preferredContentMode: 'mobile',
+    scrollEnabled: false,
+  },
   server: {
     androidScheme: 'https',
+    iosScheme: 'https',
   },
   plugins: {
     SplashScreen: {
