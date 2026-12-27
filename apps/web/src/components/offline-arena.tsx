@@ -58,6 +58,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useViewport } from '@/hooks/use-viewport';
 import { MESSAGES, isLocale } from '@/i18n';
+import { attachMobileLifecycle } from '@/lib/mobile-lifecycle';
 import { generateRandomNick } from '@/lib/random-nick';
 import { useUiStore } from '@/store/ui-store';
 
@@ -261,6 +262,47 @@ export function OfflineArena() {
     const id = window.setInterval(() => setSearchSec((prev) => prev + 1), 1000);
     return () => window.clearInterval(id);
   }, [mode]);
+
+  // Mobil / PWA / Capacitor yaşam döngüsü: arka plana atınca sesi durdur, geri tuşu desteği
+  useEffect(() => {
+    return attachMobileLifecycle({
+      soundEnabled,
+      musicEnabled,
+      onBack: () => {
+        if (layoutEditorOpen) {
+          setLayoutEditorOpen(false);
+          return true;
+        }
+        if (settingsOpen) {
+          setSettingsOpen(false);
+          return true;
+        }
+        if (howToPlayOpen) {
+          setHowToPlayOpen(false);
+          return true;
+        }
+        if (profileOpen) {
+          setProfileOpen(false);
+          return true;
+        }
+        if (mode === 'quick-setup' || mode === 'bot-setup') {
+          setMode('menu');
+          return true;
+        }
+        if (mode === 'searching' || mode === 'lobby') {
+          transportRef.current?.disconnect();
+          transportRef.current = null;
+          setMode('menu');
+          return true;
+        }
+        if (mode === 'match') {
+          setMode('menu');
+          return true;
+        }
+        return false;
+      },
+    });
+  }, [howToPlayOpen, layoutEditorOpen, mode, musicEnabled, profileOpen, settingsOpen, soundEnabled]);
 
   // Temizlik: bileşen ayrıldığında WebSocket bağlantısını kapat
   useEffect(() => {
@@ -1086,7 +1128,7 @@ export function OfflineArena() {
                 </>
               ) : (
                 <span className="text-[var(--muted-foreground)]">
-                  {kf.kind === 'pit' ? t.killPit : t.killSudden} ›
+                  {t.killSudden} ›
                 </span>
               )}
               <span className="truncate max-w-[68px]" style={{ color: kf.victimColor }}>

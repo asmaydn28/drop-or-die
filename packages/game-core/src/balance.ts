@@ -68,7 +68,6 @@ export const PHYSICS = {
   ledgeForgivenessY: 12,
   ledgeForgivenessMinVy: -160,
   skyCapY: -180,
-  pitKillOffsetY: 180,
 } as const;
 
 /** Oyuncu boyutları ve can sabitleri */

@@ -1,7 +1,7 @@
 # Bağımlılıklar
 node_modules/
 # Derleme çıktıları
-public/
+/public/
 dist/
 .next/
 apps/web/.next/

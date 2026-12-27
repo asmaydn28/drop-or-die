@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="55%" stop-color="#080b11"/>
+      <stop offset="100%" stop-color="#0a1622"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffd06b"/>
+      <stop offset="100%" stop-color="#ff8c1a"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6ef0ff"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="90" fill="none" stroke="#ffb020" stroke-opacity="0.28" stroke-width="6"/>
+  <!-- Diagonal dual-team accent slash -->
+  <path d="M96 416 L416 96" stroke="#ffffff" stroke-opacity="0.08" stroke-width="46" stroke-linecap="round"/>
+  <!-- Tactical crosshair ring -->
+  <circle cx="256" cy="256" r="132" fill="none" stroke="url(#amber)" stroke-width="18"/>
+  <circle cx="256" cy="256" r="78" fill="#0d1420" stroke="url(#cyan)" stroke-width="10"/>
+  <!-- Crosshair ticks -->
+  <rect x="244" y="88" width="24" height="58" rx="8" fill="#ffb020"/>
+  <rect x="244" y="366" width="24" height="58" rx="8" fill="#22e0ff"/>
+  <rect x="88" y="244" width="58" height="24" rx="8" fill="#ffb020"/>
+  <rect x="366" y="244" width="58" height="24" rx="8" fill="#22e0ff"/>
+  <!-- Center impact diamond -->
+  <polygon points="256,216 296,256 256,296 216,256" fill="#ff5a3c"/>
+  <polygon points="256,232 280,256 256,280 232,256" fill="#ffffff"/>
+</svg>

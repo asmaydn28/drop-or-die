@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { PredictionBuffer, RemoteInterpolator } from '@drop-or-die/game-client';
-import { createDefaultInput, type SnapshotPlayer } from '@drop-or-die/shared';
+import { Match } from '@drop-or-die/game-core';
+import {
+  PredictionBuffer,
+  RemoteInterpolator,
+  pruneDisconnectedPlayers,
+} from '@drop-or-die/game-client';
+import { createDefaultInput, safeSettings, type RosterEntry, type SnapshotPlayer } from '@drop-or-die/shared';
 
-function makeSnapPlayer(x: number, y: number, vx = 0, aim = 0): SnapshotPlayer {
+function makeSnapPlayer(x: number, y: number, vx = 0, aim = 0, id = 'r1'): SnapshotPlayer {
   return {
-    i: 'r1',
+    i: id,
     x,
     y,
     vx,
@@ -72,4 +77,31 @@ describe('prediction buffer & remote interpolation', () => {
     expect(jumped?.x).toBe(900);
     expect(jumped?.y).toBe(200);
   });
+
+  it('removes players absent from server snapshots across match state, interpolator, and rigs', () => {
+    const roster: RosterEntry[] = [
+      { id: 'me', name: 'Local', color: '#ffb020', ci: 0, bot: false },
+      { id: 'r1', name: 'Remote1', color: '#22e0ff', ci: 1, bot: false },
+      { id: 'r2', name: 'Remote2', color: '#ff2e88', ci: 2, bot: false },
+    ];
+    const match = new Match(0, safeSettings({ map: 0 }), roster);
+    const interp = new RemoteInterpolator();
+    interp.push(makeSnapPlayer(200, 800, 0, 0, 'r1'), 1000);
+    interp.push(makeSnapPlayer(400, 800, 0, 0, 'r2'), 1000);
+    const destroyedRigs: string[] = [];
+
+    // Latest snapshot only contains 'me' and 'r1' — 'r2' left the online match
+    const present = new Set(['me', 'r1']);
+    const removed = pruneDisconnectedPlayers(match, interp, present, 'me', (id) => {
+      destroyedRigs.push(id);
+    });
+
+    expect(removed).toEqual(['r2']);
+    expect(destroyedRigs).toEqual(['r2']);
+    expect(match.byId('r2')).toBeUndefined();
+    expect(match.players.map((p) => p.id)).toEqual(['me', 'r1']);
+    expect(interp.sample('r2', 1100, 100)).toBeNull();
+    expect(interp.sample('r1', 1100, 100)).not.toBeNull();
+  });
 });
+

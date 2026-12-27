@@ -1,12 +1,11 @@
 'use client';
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import {
-  DebugArenaController,
-  type ControlSettings,
-  type FxQualityMode,
-  type HudSnapshot,
-  type TouchInputSource,
+import type {
+  ControlSettings,
+  FxQualityMode,
+  HudSnapshot,
+  TouchInputSource,
 } from '@drop-or-die/game-client';
 import type {
   OnlineSessionConfig,
@@ -49,12 +48,10 @@ export interface PhaserArenaViewProps {
   onHudUpdate: (hud: HudSnapshot) => void;
 }
 
-type ActiveController = PhaserArenaController | DebugArenaController;
-
 /**
  * Loads the Phaser 4.3.0 arena engine strictly on the client via dynamic import,
  * keeping `phaser` out of the initial SSR / main menu bundle.
- * Automatically falls back to the lightweight Canvas 2D renderer if initialization fails.
+ * Phaser natively selects WebGL with Canvas fallback via detectExplicitRenderType().
  */
 export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProps>(
   function PhaserArenaView(
@@ -78,7 +75,7 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
     ref,
   ) {
     const containerRef = useRef<HTMLDivElement | null>(null);
-    const controllerRef = useRef<ActiveController | null>(null);
+    const controllerRef = useRef<PhaserArenaController | null>(null);
     const onHudUpdateRef = useRef(onHudUpdate);
     const initialPropsRef = useRef({
       settings,
@@ -97,6 +94,8 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
     });
 
     const [ready, setReady] = useState(false);
+    const [renderError, setRenderError] = useState<string | null>(null);
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
       onHudUpdateRef.current = onHudUpdate;
@@ -106,9 +105,13 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
       ref,
       () => ({
         restart: (nextSettings, nextNick, nextColorIndex, nextPlayerTeam, nextAllyBotCount) => {
-          const ctrl = controllerRef.current;
-          if (!ctrl) return;
-          ctrl.restart(nextSettings, nextNick, nextColorIndex, nextPlayerTeam, nextAllyBotCount);
+          controllerRef.current?.restart(
+            nextSettings,
+            nextNick,
+            nextColorIndex,
+            nextPlayerTeam,
+            nextAllyBotCount,
+          );
         },
         togglePause: () => {
           controllerRef.current?.togglePause();
@@ -117,34 +120,19 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
           controllerRef.current?.setShowHitboxes(value);
         },
         setFxQuality: (mode) => {
-          const ctrl = controllerRef.current;
-          if (ctrl && 'setFxQuality' in ctrl) {
-            ctrl.setFxQuality(mode);
-          }
+          controllerRef.current?.setFxQuality(mode);
         },
         setSoundEnabled: (enabled) => {
-          const ctrl = controllerRef.current;
-          if (ctrl && 'setSoundEnabled' in ctrl) {
-            ctrl.setSoundEnabled(enabled);
-          }
+          controllerRef.current?.setSoundEnabled(enabled);
         },
         setMusicEnabled: (enabled) => {
-          const ctrl = controllerRef.current;
-          if (ctrl && 'setMusicEnabled' in ctrl) {
-            ctrl.setMusicEnabled(enabled);
-          }
+          controllerRef.current?.setMusicEnabled(enabled);
         },
         unlockAudio: () => {
-          const ctrl = controllerRef.current;
-          if (ctrl && 'unlockAudio' in ctrl) {
-            ctrl.unlockAudio();
-          }
+          controllerRef.current?.unlockAudio();
         },
         setControlSettings: (next) => {
-          const ctrl = controllerRef.current;
-          if (ctrl && 'setControlSettings' in ctrl) {
-            ctrl.setControlSettings(next);
-          }
+          controllerRef.current?.setControlSettings(next);
         },
       }),
       [],
@@ -155,8 +143,7 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
       if (!container) return;
 
       let cancelled = false;
-      let activeCtrl: ActiveController | null = null;
-      let fellBack = false;
+      let activeCtrl: PhaserArenaController | null = null;
       const init = initialPropsRef.current;
 
       const createCanvas = (): HTMLCanvasElement => {
@@ -177,27 +164,15 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
         toDestroy.destroy();
       };
 
-      const switchToCanvasFallback = (reason: unknown) => {
-        if (cancelled || fellBack || !containerRef.current) return;
-        fellBack = true;
-        console.warn('Phaser 4 renderer failed, falling back to Canvas 2D:', reason);
+      const handleFatalError = (reason: unknown) => {
+        if (cancelled) return;
+        console.error('Phaser 4 renderer failed:', reason);
         disposeLocal();
-        const fallbackCanvas = createCanvas();
-        const fallback = new DebugArenaController({
-          canvas: fallbackCanvas,
-          settings: init.settings,
-          nick: init.nick,
-          colorIndex: init.colorIndex,
-          playerTeam: init.playerTeam,
-          allyBotCount: init.allyBotCount,
-          botLevel: init.botLevel,
-          onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
-        });
-        fallback.setShowHitboxes(init.showHitboxes);
-        activeCtrl = fallback;
-        controllerRef.current = fallback;
-        fallback.start();
-        setReady(true);
+        const msg =
+          reason instanceof Error && reason.message
+            ? reason.message
+            : 'Render initialization failed';
+        setRenderError(msg);
       };
 
       const mount = async () => {
@@ -223,13 +198,13 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
             touchInput: init.touchInputRef?.current,
             online: init.online,
             onHudUpdate: (snapshot) => onHudUpdateRef.current(snapshot),
-            onFatalRenderError: (err) => switchToCanvasFallback(err),
+            onFatalRenderError: (err) => handleFatalError(err),
           });
           ctrl.setShowHitboxes(init.showHitboxes);
           activeCtrl = ctrl;
           controllerRef.current = ctrl;
           await ctrl.start();
-          if (cancelled || fellBack) {
+          if (cancelled) {
             if (activeCtrl === ctrl) {
               disposeLocal();
             }
@@ -241,7 +216,7 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
             disposeLocal();
             return;
           }
-          switchToCanvasFallback(err);
+          handleFatalError(err);
         }
       };
 
@@ -252,49 +227,55 @@ export const PhaserArenaView = forwardRef<PhaserArenaHandle, PhaserArenaViewProp
         disposeLocal();
         container.replaceChildren();
       };
-    }, []);
+    }, [attempt]);
 
     useEffect(() => {
       controllerRef.current?.setShowHitboxes(showHitboxes);
     }, [showHitboxes]);
 
     useEffect(() => {
-      const ctrl = controllerRef.current;
-      if (ctrl && 'setFxQuality' in ctrl) {
-        ctrl.setFxQuality(fxQuality);
-      }
+      controllerRef.current?.setFxQuality(fxQuality);
     }, [fxQuality]);
 
     useEffect(() => {
-      const ctrl = controllerRef.current;
-      if (ctrl && 'setSoundEnabled' in ctrl) {
-        ctrl.setSoundEnabled(soundEnabled);
-      }
+      controllerRef.current?.setSoundEnabled(soundEnabled);
     }, [soundEnabled]);
 
     useEffect(() => {
-      const ctrl = controllerRef.current;
-      if (ctrl && 'setMusicEnabled' in ctrl) {
-        ctrl.setMusicEnabled(musicEnabled);
-      }
+      controllerRef.current?.setMusicEnabled(musicEnabled);
     }, [musicEnabled]);
 
     useEffect(() => {
-      const ctrl = controllerRef.current;
-      if (ctrl && 'setControlSettings' in ctrl) {
-        ctrl.setControlSettings(controlSettings);
-      }
+      controllerRef.current?.setControlSettings(controlSettings);
     }, [controlSettings]);
 
     return (
       <div className="relative h-full w-full overflow-hidden">
         <div ref={containerRef} className="relative h-full w-full overflow-hidden" />
-        {!ready && (
+        {!ready && !renderError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#080b11]">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-[var(--amber)]" />
             <div className="font-display text-xs font-semibold tracking-[0.2em] text-[var(--muted-foreground)] uppercase">
               {loadingLabel}
             </div>
+          </div>
+        )}
+        {renderError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#080b11] px-6 text-center">
+            <div className="font-display text-sm font-bold tracking-[0.16em] text-[var(--amber)] uppercase">
+              {renderError}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRenderError(null);
+                setReady(false);
+                setAttempt((n) => n + 1);
+              }}
+              className="rounded-xl border border-[var(--amber)]/60 bg-[var(--amber)]/15 px-5 py-2 font-display text-xs font-bold tracking-[0.16em] text-[var(--amber)] uppercase transition hover:bg-[var(--amber)]/25"
+            >
+              Tekrar Dene / Retry
+            </button>
           </div>
         )}
       </div>

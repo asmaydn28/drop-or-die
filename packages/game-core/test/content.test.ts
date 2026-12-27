@@ -49,10 +49,9 @@ describe('arena content: weapons and KULE map', () => {
     expect(WEAPONS.sniper).toMatchObject({ dmg: 58, rof: 1.35, ammo: 5, spd: 1580, snd: 'sniper' });
   });
 
-  it('defines 4 distinct closed (pit: false) maps including large KALE arena and keeps barrels away from spawns', () => {
+  it('defines 4 distinct closed maps including large KALE arena and keeps barrels away from spawns', () => {
     expect(MAPS).toHaveLength(4);
     for (const map of MAPS) {
-      expect(map.pit, `${map.name} should have pit disabled`).toBe(false);
       expect(map.preview, `${map.name} should define preview image`).toBeTruthy();
       expect(map.tiles.length).toBeGreaterThanOrEqual(6);
       expect(map.spawns.length).toBeGreaterThanOrEqual(6);

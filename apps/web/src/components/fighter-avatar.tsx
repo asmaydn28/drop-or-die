@@ -16,7 +16,7 @@ interface FighterAvatarProps {
 /**
  * Circular tactical helmet avatar tinted with the player's chosen fighter color.
  */
-export function FighterAvatarCircle({ color, sizeClass = 'h-10 w-10' }: FighterAvatarProps) {
+function FighterAvatarCircle({ color, sizeClass = 'h-10 w-10' }: FighterAvatarProps) {
   return (
     <span
       className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-[#0b111c] shadow-lg ${sizeClass}`}

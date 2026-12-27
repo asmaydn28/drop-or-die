@@ -28,15 +28,13 @@ export interface MapVisualPalette {
   slabTrim: string;
   oneWayTop: string;
   oneWayBody: string;
-  pitColorTop: string;
-  pitColorBot: string;
   ambientTint: number;
   ambientRate: number;
   fogTint: number;
   style: 'foundry' | 'harbor' | 'metro' | 'citadel';
 }
 
-export const MAP_PALETTES: readonly MapVisualPalette[] = [
+const MAP_PALETTES: readonly MapVisualPalette[] = [
   // 0: DÖKÜMHANE — Molten Industrial Foundry
   {
     skyTop: '#110a08',
@@ -56,8 +54,6 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     slabTrim: '#f59e0b',
     oneWayTop: '#647080',
     oneWayBody: '#2b323d',
-    pitColorTop: 'rgba(255,122,24,0)',
-    pitColorBot: 'rgba(255,84,20,0.34)',
     ambientTint: 0xffa62b,
     ambientRate: 16,
     fogTint: 0x3b1b0e,
@@ -82,8 +78,6 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     slabTrim: '#22e0ff',
     oneWayTop: '#4e6073',
     oneWayBody: '#222d3a',
-    pitColorTop: 'rgba(34,224,255,0)',
-    pitColorBot: 'rgba(34,224,255,0.28)',
     ambientTint: 0x67e8f9,
     ambientRate: 18,
     fogTint: 0x102238,
@@ -108,8 +102,6 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     slabTrim: '#eab308',
     oneWayTop: '#597078',
     oneWayBody: '#26343a',
-    pitColorTop: 'rgba(96,165,250,0)',
-    pitColorBot: 'rgba(96,165,250,0.28)',
     ambientTint: 0xbef264,
     ambientRate: 10,
     fogTint: 0x0c242b,
@@ -134,8 +126,6 @@ export const MAP_PALETTES: readonly MapVisualPalette[] = [
     slabTrim: '#facc15',
     oneWayTop: '#636f8c',
     oneWayBody: '#2a3247',
-    pitColorTop: 'rgba(56,189,248,0)',
-    pitColorBot: 'rgba(56,189,248,0.38)',
     ambientTint: 0xfde047,
     ambientRate: 14,
     fogTint: 0x1a203b,
@@ -173,7 +163,6 @@ export const TEXTURE_KEYS = {
   mapBgFar: (idx: number) => `dod_map_far_${idx}`,
   mapBgMid: (idx: number) => `dod_map_mid_${idx}`,
   mapTiles: (idx: number) => `dod_map_tiles_${idx}`,
-  mapPit: (idx: number) => `dod_map_pit_${idx}`,
 } as const;
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -1732,17 +1721,6 @@ function buildMapTiles(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVi
   registerCanvas(scene, TEXTURE_KEYS.mapTiles(idx), cv);
 }
 
-function buildMapPit(scene: Phaser.Scene, idx: number, map: MapDef, pal: MapVisualPalette): void {
-  const mapW = map.w || WW;
-  const [cv, ctx] = makeCanvas(mapW, 220);
-  const g = ctx.createLinearGradient(0, 0, 0, 220);
-  g.addColorStop(0, pal.pitColorTop);
-  g.addColorStop(1, pal.pitColorBot);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, mapW, 220);
-  registerCanvas(scene, TEXTURE_KEYS.mapPit(idx), cv);
-}
-
 /**
  * Generates shared core FX/weapon textures once (tiny memory footprint).
  */
@@ -1773,9 +1751,6 @@ export function ensureMapTextures(scene: Phaser.Scene, mapIdx: number): void {
   }
   if (!scene.textures.exists(TEXTURE_KEYS.mapTiles(idx))) {
     buildMapTiles(scene, idx, map, pal);
-  }
-  if (map.pit && !scene.textures.exists(TEXTURE_KEYS.mapPit(idx))) {
-    buildMapPit(scene, idx, map, pal);
   }
 }
 

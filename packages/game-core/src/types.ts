@@ -110,7 +110,7 @@ export interface BarrelState {
   src: PlayerState | null;
 }
 
-export type DamageKind = 'gun' | 'punch' | 'boom' | 'sudden' | 'pit';
+export type DamageKind = 'gun' | 'punch' | 'boom' | 'sudden';
 
 export type GameEvent =
   | { t: 'round'; n: number }

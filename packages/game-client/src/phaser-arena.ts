@@ -4,7 +4,6 @@ import {
   BARREL_HP,
   FIXED_STEP,
   HIT_H,
-  MAPS,
   Match,
   PH,
   PW,
@@ -25,7 +24,6 @@ import {
   PCOLORS,
   TEAMS,
   applyDeltaSnapshot,
-  createDefaultInput,
   getTeamWinnerKey,
   parseTeamWinnerKey,
   type BotLevel,
@@ -39,17 +37,18 @@ import {
 } from '@drop-or-die/shared';
 import type { HudPlayerSummary, HudSnapshot, KillFeedEntry } from './index';
 import type { Transport } from './net/transport';
-import { PredictionBuffer, RemoteInterpolator } from './net/reconciliation';
+import { PredictionBuffer, RemoteInterpolator, pruneDisconnectedPlayers } from './net/reconciliation';
 import { PerfMonitor, type FxQualityMode } from './perf-monitor';
 import { getSharedSoundEngine, type SoundEngine } from './sound';
 import {
   DEFAULT_CONTROL_SETTINGS,
-  computeTouchInput,
   resetTouchInputSource,
   triggerHaptic,
   type ControlSettings,
   type TouchInputSource,
 } from './controls';
+import { computeArenaCameraTarget } from './arena/camera';
+import { clearTouchSourceEdges, resolveLocalInput } from './arena/input';
 import {
   TEXTURE_KEYS,
   buildCorePhaserTextures,
@@ -260,7 +259,6 @@ export class PhaserArenaController {
   private bgFar: Phaser.GameObjects.Image | null = null;
   private bgMid: Phaser.GameObjects.Image | null = null;
   private tileImg: Phaser.GameObjects.Image | null = null;
-  private pitImg: Phaser.GameObjects.Image | null = null;
   private ambientEmitter: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
   private sparkEmitter: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
   private smokeEmitter: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
@@ -863,8 +861,6 @@ export class PhaserArenaController {
     this.bgMid = null;
     this.tileImg?.destroy();
     this.tileImg = null;
-    this.pitImg?.destroy();
-    this.pitImg = null;
     this.ambientEmitter?.destroy();
     this.ambientEmitter = null;
 
@@ -891,14 +887,6 @@ export class PhaserArenaController {
     // Foreground static platform artwork
     this.tileImg = scene.add.image(mapW / 2, mapH / 2, TEXTURE_KEYS.mapTiles(mapIdx)).setDepth(10);
     this.worldLayer.add(this.tileImg);
-
-    // Abyss hazard glow on pit maps (none by default on the 4 solid arenas)
-    if (MAPS[mapIdx]?.pit) {
-      this.pitImg = scene.add
-        .image(mapW / 2, mapH + 90, TEXTURE_KEYS.mapPit(mapIdx))
-        .setDepth(8);
-      this.worldLayer.add(this.pitImg);
-    }
 
     // Dynamic weather / atmospheric particles matched to arena biome
     if (pal.style === 'harbor' || pal.style === 'citadel') {
@@ -1154,127 +1142,28 @@ export class PhaserArenaController {
   }
 
   private buildLocalInput(): InputState {
-    const inp = createDefaultInput();
-    const me = this.match.byId(this.localId);
-
-    // Keyboard movement
-    const left =
-      this.keys.has('a') ||
-      this.codes.has('KeyA') ||
-      this.keys.has('arrowleft') ||
-      this.codes.has('ArrowLeft');
-    const right =
-      this.keys.has('d') ||
-      this.codes.has('KeyD') ||
-      this.keys.has('arrowright') ||
-      this.codes.has('ArrowRight');
-    const downKey =
-      this.keys.has('s') ||
-      this.codes.has('KeyS') ||
-      this.keys.has('arrowdown') ||
-      this.codes.has('ArrowDown');
-    const jumpHeld =
-      this.codes.has('Space') ||
-      this.keys.has(' ') ||
-      this.codes.has('KeyW') ||
-      this.keys.has('w') ||
-      this.codes.has('ArrowUp') ||
-      this.codes.has('arrowup');
-
-    inp.mx = (left ? -1 : 0) + (right ? 1 : 0);
-    inp.down = downKey;
-    inp.fire = this.mouseDown || this.mouseRightDown || this.keys.has('j') || this.codes.has('KeyJ');
-    inp.jump = this.edges.jump || (jumpHeld && !downKey && Boolean(me?.onGround));
-    inp.punch = this.edges.punch;
-    inp.pick = this.edges.pick;
-    inp.roll = this.edges.roll;
-
-    // Touch override
-    let touchAimUsed = false;
-    if (this.touchInput) {
-      const hasTouchActive =
-        this.touchInput.moveActive ||
-        this.touchInput.aimActive ||
-        this.touchInput.edgeJump ||
-        this.touchInput.edgePunch ||
-        this.touchInput.edgePick ||
-        this.touchInput.edgeRoll;
-      if (hasTouchActive) {
-        const ti = computeTouchInput(this.touchInput, this.controlSettings);
-        inp.mx = ti.mx;
-        inp.down = ti.down;
-        if (ti.jump) inp.jump = true;
-        if (ti.punch) inp.punch = true;
-        if (ti.pick) inp.pick = true;
-        if (ti.roll) inp.roll = true;
-        if (ti.aimMode === 'stick') {
-          let aimAngle = ti.aim;
-          if (this.controlSettings.aimAssist && me) {
-            const maxCone = 0.24; // ~14° gentle cone
-            const maxDist = me.weapon ? WEAPONS[me.weapon].range * 1.15 : 320;
-            let bestDiff = maxCone;
-            let bestAngle: number | null = null;
-            for (const o of this.match.players) {
-              if (o === me || !o.alive || this.match.areTeammates(me, o)) continue;
-              const dx = o.x - me.x;
-              const dy = o.y - AIM_Y - (me.y - AIM_Y);
-              const dist = Math.hypot(dx, dy);
-              if (dist > maxDist) continue;
-              const targetAngle = Math.atan2(dy, dx);
-              let diff = targetAngle - aimAngle;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
-              if (
-                Math.abs(diff) < Math.abs(bestDiff) &&
-                this.match.los(me.x, me.y - AIM_Y, o.x, o.y - AIM_Y)
-              ) {
-                bestDiff = diff;
-                bestAngle = targetAngle;
-              }
-            }
-            if (bestAngle !== null) {
-              aimAngle = aimAngle + bestDiff * 0.55;
-            }
-          }
-          inp.aim = aimAngle;
-          inp.aimMode = 'stick';
-          if (ti.fire) inp.fire = true;
-          this.mouseActive = false;
-          touchAimUsed = true;
-        } else if (ti.aimMode === 'auto') {
-          inp.aimMode = 'auto';
-          this.mouseActive = false;
-          if (ti.fire) inp.fire = true;
-          touchAimUsed = true;
-        }
-      }
-    }
-
-    // PC controls:
-    // - Right-click held (without left-click): auto-aim nearest enemy in weapon range & fire!
-    // - Left-click or moving mouse: manual cursor aim & fire
-    if (!touchAimUsed) {
-      if (this.mouseRightDown && !this.mouseDown) {
-        inp.aimMode = 'auto';
-        inp.fire = true;
-      } else if (this.mouseActive && me && this.scene) {
-        const worldPt = this.scene.cameras.main.getWorldPoint(this.mouseX, this.mouseY);
-        inp.ax = worldPt.x;
-        inp.ay = worldPt.y;
-        inp.aimMode = 'mouse';
-        inp.aim = Math.atan2(worldPt.y - (me.y - AIM_Y), worldPt.x - me.x);
-      }
-    }
-
-    return inp;
+    const cam = this.scene?.cameras.main;
+    const resolved = resolveLocalInput({
+      match: this.match,
+      localId: this.localId,
+      keys: this.keys,
+      codes: this.codes,
+      edges: this.edges,
+      mouseDown: this.mouseDown,
+      mouseRightDown: this.mouseRightDown,
+      mouseActive: this.mouseActive,
+      mouseX: this.mouseX,
+      mouseY: this.mouseY,
+      touchInput: this.touchInput,
+      controlSettings: this.controlSettings,
+      screenToWorld: cam ? (x, y) => cam.getWorldPoint(x, y) : null,
+    });
+    this.mouseActive = resolved.mouseActive;
+    return resolved.input;
   }
 
   private clearTouchEdges(): void {
-    if (!this.touchInput) return;
-    this.touchInput.edgeJump = false;
-    this.touchInput.edgePunch = false;
-    this.touchInput.edgePick = false;
-    this.touchInput.edgeRoll = false;
+    clearTouchSourceEdges(this.touchInput);
   }
 
   private soundPanFor(x: number): number {
@@ -1673,11 +1562,6 @@ export class PhaserArenaController {
       }
     }
 
-    // Subtle pulsing pit glow
-    if (this.pitImg) {
-      this.pitImg.setAlpha(0.78 + Math.sin(this.clockT * 3.6) * 0.16);
-    }
-
     // Screen-space feedback rectangles
     if (this.lightningOverlay) {
       this.lightningOverlay.setFillStyle(0xe0f2fe, clamp(this.lightningT * 0.72, 0, 0.22));
@@ -1705,88 +1589,20 @@ export class PhaserArenaController {
 
     const mapW = this.match.mapW;
     const mapH = this.match.mapH;
-    const isLargeMap = mapW >= 2000;
-    const alive = this.match.players.filter((p) => p.alive);
     const me = this.match.byId(this.localId);
-    let tx = mapW / 2;
-    let ty = mapH / 2;
-    let needW = isLargeMap ? 1680 : 1120;
-    let needH = isLargeMap ? 880 : 660;
-
-    if (me && me.alive) {
-      const rx = me.x + this.predictor.corrX;
-      const ry = me.y + this.predictor.corrY;
-      // Compute bounding spread of all alive players so both mobile and PC dynamically
-      // zoom out when battles stretch across the arena and zoom in when fighters cluster close.
-      let x1 = rx;
-      let x2 = rx;
-      let y1 = ry;
-      let y2 = ry;
-      for (const p of alive) {
-        if (p === me) continue;
-        x1 = Math.min(x1, p.x);
-        x2 = Math.max(x2, p.x);
-        y1 = Math.min(y1, p.y);
-        y2 = Math.max(y2, p.y);
-      }
-
-      const spreadW = x2 - x1;
-      const spreadH = y2 - y1;
-      const groupMidX = (x1 + x2) / 2;
-      const groupMidY = (y1 + y2) / 2;
-
-      // Subtle mouse look-ahead gives better tactical sightlines on desktop
-      let lookX = 0;
-      let lookY = 0;
-      if (this.mouseActive) {
-        const pt = cam.getWorldPoint(this.mouseX, this.mouseY);
-        lookX = clamp((pt.x - rx) * 0.14, -120, 120);
-        lookY = clamp((pt.y - (ry - AIM_Y)) * 0.11, -75, 75);
-      }
-
-      // Blend smoothly between player center and combat group center so you always track your fighter AND the fight
-      tx = lerp(rx, groupMidX, alive.length > 1 ? 0.55 : 0) + lookX;
-      ty = lerp(ry, groupMidY, alive.length > 1 ? 0.45 : 0) - 44 + lookY;
-      needW = clamp(
-        spreadW + (isLargeMap ? 680 : 540),
-        isLargeMap ? 1180 : 820,
-        Math.max(isLargeMap ? 2480 : 1680, mapW + 80),
-      );
-      needH = clamp(
-        spreadH + (isLargeMap ? 560 : 460),
-        isLargeMap ? 640 : 470,
-        Math.max(isLargeMap ? 1140 : 940, mapH + 80),
-      );
-    } else if (alive.length > 0) {
-      let x1 = Infinity;
-      let x2 = -Infinity;
-      let y1 = Infinity;
-      let y2 = -Infinity;
-      for (const p of alive) {
-        x1 = Math.min(x1, p.x);
-        x2 = Math.max(x2, p.x);
-        y1 = Math.min(y1, p.y);
-        y2 = Math.max(y2, p.y);
-      }
-      tx = (x1 + x2) / 2;
-      ty = (y1 + y2) / 2 - 42;
-      needW = clamp(x2 - x1 + 640, isLargeMap ? 1200 : 860, Math.max(1680, mapW + 80));
-      needH = clamp(y2 - y1 + 500, isLargeMap ? 660 : 500, Math.max(940, mapH + 80));
-    }
-
-    // Unified dynamic zoom on both mobile and PC (no mobile FOV handicap)
-    const maxZoom = isLargeMap ? 1.12 : 1.48;
-    const minZoom = isLargeMap ? 0.28 : 0.34;
-    const scale = clamp(
-      Math.min(this.viewW / needW, this.viewH / needH),
-      minZoom,
-      maxZoom,
-    );
-    const halfW = this.viewW / (2 * scale);
-    const halfH = this.viewH / (2 * scale);
-    const maxY = mapH + (this.match.map.pit ? 150 : 40);
-    tx = mapW > halfW * 2 ? clamp(tx, halfW, mapW - halfW) : mapW / 2;
-    ty = maxY > halfH * 2 ? clamp(ty, halfH, maxY - halfH) : maxY / 2;
+    const lookAheadWorld =
+      this.mouseActive && me && me.alive ? cam.getWorldPoint(this.mouseX, this.mouseY) : null;
+    const { tx, ty, scale } = computeArenaCameraTarget({
+      mapW,
+      mapH,
+      viewW: this.viewW,
+      viewH: this.viewH,
+      players: this.match.players,
+      localPlayer: me,
+      corrX: this.predictor.corrX,
+      corrY: this.predictor.corrY,
+      lookAheadWorld,
+    });
 
     const k = 1 - Math.pow(0.002, dt);
     this.camX = lerp(this.camX, tx, k);
@@ -2527,6 +2343,16 @@ export class PhaserArenaController {
 
     const nowMs = performance.now();
     const ackSeq = msg.ack[this.localId] ?? 0;
+
+    // Remove players who left the room on the server so no ghost fighter lingers on screen
+    const presentIds = new Set(reconstructed.p.map((sp) => sp.i));
+    pruneDisconnectedPlayers(this.match, this.interpolator, presentIds, this.localId, (id) => {
+      const rig = this.fighters.get(id);
+      if (rig) {
+        rig.root.destroy();
+        this.fighters.delete(id);
+      }
+    });
 
     for (const sp of reconstructed.p) {
       const p = this.match.byId(sp.i);

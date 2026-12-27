@@ -19,7 +19,6 @@ export interface MapDef {
   readonly name: string;
   readonly w: number;
   readonly h: number;
-  readonly pit: boolean;
   readonly preview: string;
   readonly barrelCount: number;
   readonly theme: MapTheme;
@@ -49,17 +48,16 @@ function T(x: number, y: number, w: number, h: number, solid: boolean): TileDef 
 }
 
 /**
- * 4 tamamen bağımsız, çukursuz (pit: false), gerçekçi arena.
+ * 4 tamamen bağımsız, kapalı ve gerçekçi arena.
  * Her haritanın kendi boyutları (KALE 2400×1080 geniş arena) ve
  * her tur rastgele seçilen varil aday noktaları vardır.
  */
 export const MAPS: readonly MapDef[] = [
-  // 0: DÖKÜMHANE — Endüstriyel çelik & eritme ocağı (1600×900, pit: false)
+  // 0: DÖKÜMHANE — Endüstriyel çelik & eritme ocağı (1600×900)
   {
     name: 'DÖKÜMHANE',
     w: 1600,
     h: 900,
-    pit: false,
     preview: '/maps/foundry.jpg',
     barrelCount: 3,
     theme: {
@@ -122,12 +120,11 @@ export const MAPS: readonly MapDef[] = [
     ],
   },
 
-  // 1: LİMAN — Yağmurlu gece konteyner iskelesi (1600×900, pit: false)
+  // 1: LİMAN — Yağmurlu gece konteyner iskelesi (1600×900)
   {
     name: 'LİMAN',
     w: 1600,
     h: 900,
-    pit: false,
     preview: '/maps/harbor.jpg',
     barrelCount: 3,
     theme: {
@@ -191,12 +188,11 @@ export const MAPS: readonly MapDef[] = [
     ],
   },
 
-  // 2: METRO — Yeraltı tren istasyonu ve park etmiş vagon (1600×900, pit: false)
+  // 2: METRO — Yeraltı tren istasyonu ve park etmiş vagon (1600×900)
   {
     name: 'METRO',
     w: 1600,
     h: 900,
-    pit: false,
     preview: '/maps/metro.jpg',
     barrelCount: 3,
     theme: {
@@ -256,12 +252,11 @@ export const MAPS: readonly MapDef[] = [
     ],
   },
 
-  // 3: KALE — DEV GENİŞLETİLMİŞ fırtınalı kale avlusu (2400×1080, pit: false, kamera uzaklaşır!)
+  // 3: KALE — DEV GENİŞLETİLMİŞ fırtınalı kale avlusu (2400×1080, kamera uzaklaşır!)
   {
     name: 'KALE',
     w: 2400,
     h: 1080,
-    pit: false,
     preview: '/maps/citadel.jpg',
     barrelCount: 5,
     theme: {

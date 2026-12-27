@@ -14,7 +14,7 @@ interface MapStats {
   rounds: number;
   durations: number[];
   suddenRounds: number;
-  causes: Record<DamageKind | 'pit-push' | 'pit-self', number>;
+  causes: Record<DamageKind, number>;
   weaponKills: Record<string, number>;
 }
 
@@ -70,9 +70,6 @@ function runMapSimulation(mapIdx: number, level: BotLevel, targetRounds: number)
       punch: 0,
       boom: 0,
       sudden: 0,
-      pit: 0,
-      'pit-push': 0,
-      'pit-self': 0,
     },
     weaponKills: {},
   };
@@ -100,13 +97,7 @@ function runMapSimulation(mapIdx: number, level: BotLevel, targetRounds: number)
 
     for (const ev of match.events) {
       if (ev.t === 'kill') {
-        if (ev.kind === 'pit') {
-          if (ev.k) stats.causes['pit-push'] += 1;
-          else stats.causes['pit-self'] += 1;
-          stats.causes.pit += 1;
-        } else {
-          stats.causes[ev.kind] += 1;
-        }
+        stats.causes[ev.kind] += 1;
         if (ev.kind === 'gun' && ev.k) {
           const killer = match.byId(ev.k);
           const wKey = killer?.weapon ?? 'last-shot';
@@ -147,8 +138,6 @@ const totalCauses: Record<string, number> = {
   punch: 0,
   boom: 0,
   sudden: 0,
-  'pit-push': 0,
-  'pit-self': 0,
 };
 const totalWeapons: Record<string, number> = {};
 const allDurations: number[] = [];
@@ -157,10 +146,9 @@ let totalSudden = 0;
 
 for (let i = 0; i < MAPS.length; i++) {
   const s = runMapSimulation(i, BOT_LEVEL, ROUNDS_PER_MAP);
-  const totalKills =
-    s.causes.gun + s.causes.punch + s.causes.boom + s.causes.sudden + s.causes.pit;
+  const totalKills = s.causes.gun + s.causes.punch + s.causes.boom + s.causes.sudden;
   console.log(
-    `${s.mapName.padEnd(8)} | rounds=${String(s.rounds).padStart(3)} | median=${median(s.durations).toFixed(1).padStart(4)}s | sudden=${pct(s.suddenRounds, s.rounds).padStart(5)} | gun=${pct(s.causes.gun, totalKills).padStart(5)} punch=${pct(s.causes.punch, totalKills).padStart(5)} boom=${pct(s.causes.boom, totalKills).padStart(5)} pitPush=${pct(s.causes['pit-push'], totalKills).padStart(5)} pitSelf=${pct(s.causes['pit-self'], totalKills).padStart(5)}`,
+    `${s.mapName.padEnd(8)} | rounds=${String(s.rounds).padStart(3)} | median=${median(s.durations).toFixed(1).padStart(4)}s | sudden=${pct(s.suddenRounds, s.rounds).padStart(5)} | gun=${pct(s.causes.gun, totalKills).padStart(5)} punch=${pct(s.causes.punch, totalKills).padStart(5)} boom=${pct(s.causes.boom, totalKills).padStart(5)}`,
   );
   totalRounds += s.rounds;
   totalSudden += s.suddenRounds;
@@ -176,7 +164,7 @@ for (let i = 0; i < MAPS.length; i++) {
 const grandKills = Object.values(totalCauses).reduce((a, b) => a + b, 0);
 console.log('-'.repeat(78));
 console.log(
-  `OVERALL  | rounds=${totalRounds} | median=${median(allDurations).toFixed(1)}s | sudden=${pct(totalSudden, totalRounds)} | gun=${pct(totalCauses.gun!, grandKills)} punch=${pct(totalCauses.punch!, grandKills)} boom=${pct(totalCauses.boom!, grandKills)} pitPush=${pct(totalCauses['pit-push']!, grandKills)} pitSelf=${pct(totalCauses['pit-self']!, grandKills)}`,
+  `OVERALL  | rounds=${totalRounds} | median=${median(allDurations).toFixed(1)}s | sudden=${pct(totalSudden, totalRounds)} | gun=${pct(totalCauses.gun!, grandKills)} punch=${pct(totalCauses.punch!, grandKills)} boom=${pct(totalCauses.boom!, grandKills)}`,
 );
 const sortedWeapons = Object.entries(totalWeapons).sort((a, b) => b[1] - a[1]);
 console.log(

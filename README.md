@@ -1,39 +1,46 @@
 # DROP OR DIE — 2D Online Arena
 
-Üyelik gerektirmeyen, masaüstü ve mobilde tarayıcı üzerinden oynanan **2–6 oyunculu** 2D çok oyunculu arena dövüşü. **Phaser 4.3** tabanlı WebGL/Canvas motoru, yetkili 60 Hz Node.js/WebSocket sunucusu ve PWA desteğiyle tek portta çalışır.
+Üyelik gerektirmeyen, masaüstü ve mobilde oynanan **2–6 oyunculu** 2D çok oyunculu arena dövüşü. **Phaser 4.3** tabanlı WebGL/Canvas motoru, yetkili 60 Hz Node.js/WebSocket sunucusu, tam PWA desteği ve isteğe bağlı Capacitor Android paketi hazırlığı ile gelir.
 
 ## Öne Çıkan Özellikler
 
-- **Phaser 4.3 Oyun Motoru:** Otomatik WebGL / Canvas 2D seçimi, hata durumunda hafif Canvas 2D yedek moduna geçiş.
-- **2× Cel-Shaded Karakter Sprite'ları:** Hareketli bacaklar, akan taktik atkı, geri tepme, ezilme/uzama (squash & stretch), yuvarlanma gölgesi, kalkan halkası ve ragdoll parçaları.
-- **4 Atmosferik Arena (Lazy Yükleme):**
-  - `FABRİKA` — Endüstriyel dökümhane ve yükselen kor parçacıkları
-  - `ÇATILAR` — Yağmurlu gece çatısı ve çukur tehlikesi
-  - `METRO` — Yeraltı istasyonu ve süzülen toz zerrecikleri
-  - `KULE` — Fırtınalı yüksek kule, yağmur, şimşek ve çukur tehlikesi
-- **6 Silah + Yakın Dövüş:** Tabanca (`TABANCA`), Makineli Tabanca (`M. TABANCA`), Pompalı (`POMPALI`), Tüfek (`TÜFEK`), Roketatar (`ROKETATAR`), Keskin Nişancı (`KESKİN`), yumruk/silah düşürme ve can paketi (`+38`).
-- **Oyun His & Görsel Geri Bildirim:** Fare yönüne kamera öncülüğü (look-ahead), yakınlaştırma vurgusu (zoom punch), kısa hitstop, hitmarker `X`, `[E]` alma rozeti, kill feed, seri afişleri ve ani ölüm (Sudden Death) modu.
-- **Ses & Müzik:** Ortak WebAudio motoruyla prosedürel silah/patlama/hareket efektleri ve yoğunluğa göre dinamik değişen 128 BPM synth müzik.
+- **2A Studio Giriş & Minimalist Ana Menü:** Canlı Phaser 4 arka plan efektleri (kor parçacıkları & yağmur/ışık), sol üst dairesel avatar + rastgele oyuncu adı, sağ üst `?` Nasıl Oynanır penceresi ve ayrı tam ekran kurulum sayfaları (`Hızlı Oyun`, `Botlarla Maç`, `Online Oda`).
+- **4 Bağımsız Kapalı Arena:**
+  - `DÖKÜMHANE` — Endüstriyel çelik & eritme ocağı
+  - `LİMAN` — Yağmurlu gece konteyner iskelesi
+  - `METRO` — Yeraltı tren istasyonu ve park etmiş vagon
+  - `KALE` — Genişletilmiş fırtınalı kale avlusu (dinamik kamera uzaklaşır)
+- **Rastgele Patlayıcı Variller:** Her tur farklı aday noktalarda doğar; doğma alanlarından güvenli mesafededir.
+- **6 Silah + Yakın Dövüş:** `TABANCA`, `M. TABANCA`, `POMPALI`, `TÜFEK`, `ROKETATAR`, `KESKİN`, yönsel yumruk / silah düşürme ve can paketi (`+38`). Mermisi biten silah elden otomatik atılıp kaybolur.
+- **İnsanlaştırılmış Bot Yapay Zekâsı (`packages/game-core/src/bot.ts`):** `Kolay`, `Normal` ve `Zor` seviyelerinde silaha özel çatışma mesafesi, roket yerçekimi ve hız öngörüsü, rakip yakınındaki varilleri güvenli mesafeden patlatma, takım dost ateşi farkındalığı ve takılma/al-at döngüsü koruması.
+- **Taktiksel Savaş Müziği & Ses:** Ortak WebAudio motoruyla prosedürel silah/patlama efektleri ve 136 BPM tempolu D-Phrygian savaş müziği (yoğunluğa göre değişen taiko davulları, trampet rolları, Drop-D bas ve bakır üflemeli vuruşlar).
 - **Oyun Modları:**
   - **Herkes Tek (FFA) & Takımlı Mod (`MAVİ` / `KIRMIZI`):** 2v2, 3v3, 1v2 gibi eşleşmeler; dost ateşi kapalıdır.
-  - **Hızlı Maç:** Online eşleşme kuyruğu (maks. 6 oyuncu; 2+ kişide sayaç, tek kalındığında 15 sn sonra botlarla başlama).
-  - **Botlara Karşı (Offline):** 1–5 bot, kolay/normal/zor seviye, takım arkadaşı bot seçimi.
-  - **Özel Oda (Online):** Oda kodu oluşturma/paylaşma, hazır sistemi, takım değiştirme ve host ayarları.
-- **Mobil & PWA Desteği:** Çift analog yüzen dokunmatik kontroller (sol hareket, sağ nişan + %35 itiş eşikli otomatik ateş, ayarlanabilir yumuşak nişan desteği, yakın yay dizilimli `AL`/`AT` · `YUVARLAN` · `ZIPLA` · `YUMRUK` tuşları), kompakt mobil HUD, mobil için ~%22 daha yakın kamera, sol el modu, dikey ekran döndürme uyarısı, güvenli alan (`safe-area-inset`) uyumu, iOS otomatik zoom koruması ve yüklenebilir PWA desteği.
-- **Çoklu Dil & Ayarlar:** TR/EN arayüz, ses/müzik açma-kapama, nişan desteği aç/kapa, FX kalite seçimi (`Oto` / `Yüksek` / `Düşük`), `F3` performans katmanı.
+  - **Hızlı Oyun:** Harita ve mod seçilebilir online kuyruk (maks. 6 oyuncu).
+  - **Botlarla Maç (Offline):** 1–5 rakip bot, kolay/normal/zor seviye, takım arkadaşı bot seçimi.
+  - **Online Oda:** Oda kodu oluşturma/paylaşma, hazır sistemi, takım değiştirme ve host ayarları.
+- **Mobil & PWA Desteği:**
+  - PC ve mobilde **eşitlenmiş dinamik kamera** (uzaktaki çatışmada uzaklaşır, yakınlaşınca odaklanır).
+  - Mobilde sol hareket analoğu, sağ nişan analoğu (menzilde dokununca otomatik ateş, çekerek manuel ateş; silahsızken yumruk), yakın yay dizilimli `ZIPLA`/`YUVARLAN`/`AL` butonları ve **buton yeri/boyut/şeffaflık düzenleyicisi**.
+  - Tam PWA paketi: `sw.js`, `manifest.webmanifest`, `icon.svg`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `apple-touch-icon.png`.
+  - Arka plana atınca sesi otomatik durdurma ve isteğe bağlı Capacitor Android yaşam döngüsü köprüsü.
 
 ## Mimari ve Klasör Düzeni
 
 ```text
 apps/web/                 Next.js 16 (App Router), React 19, Tailwind CSS 4, PWA, TR/EN i18n
-  src/app/                layout, page, error, manifest, globals.css
-  src/components/         offline-arena, online-lobby, phaser-arena-view, touch-controls,
-                          settings-drawer, rotate-blocker, arena-preview, pwa-controls, ui/
-packages/game-core/       Saf TypeScript 60 Hz simülasyon, fizik, silahlar, haritalar, bot AI
-packages/game-client/     Phaser 4.3 render (phaser-arena.ts, phaser-textures.ts), WebAudio ses
-                          motoru, dokunmatik kontroller, performans izleme, WebSocket/tahmin katmanı
+  public/                 sw.js, icon.svg, PNG PWA ikonları, /maps/*.jpg, /menu/hero.jpg
+  src/app/                layout, page, error, manifest (force-static), globals.css
+  src/components/         offline-arena, mode-setup-views, online-lobby, phaser-arena-view,
+                          phaser-menu-backdrop, studio-splash, fighter-avatar,
+                          how-to-play-modal, touch-controls, settings-drawer, pwa-controls, ui/
+  src/lib/                mobile-lifecycle, random-nick, utils
+packages/game-core/       Saf TypeScript 60 Hz simülasyon, fizik, silahlar, haritalar, bot.ts
+packages/game-client/     Phaser 4.3 render (phaser-arena.ts, phaser-textures.ts, phaser-menu-bg.ts),
+                          WebAudio ses motoru, dokunmatik kontroller, WebSocket/tahmin/temizlik katmanı
 packages/shared/          Ortak tipler, Zod doğrulayıcılar, delta snapshot protokolü
 server.ts & server/       Tek port HTTP + Next.js + WebSocket (/ws) yetkili oda sunucusu
+capacitor.config.ts       Android APK/AAB paketleme ayarları (webDir: apps/web/out)
 ```
 
 ## Kontroller
@@ -44,9 +51,9 @@ server.ts & server/       Tek port HTTP + Next.js + WebSocket (/ws) yetkili oda 
 | --- | --- |
 | `A` / `D` veya `←` / `→` | Hareket |
 | `W`, `Space` veya `↑` | Zıpla |
-| `S` veya `↓` | Platformdan in |
-| Fare + Sol Tık (veya `J`) | Nişan al / Ateş et |
-| Sağ Tık (veya `F`) | Yumruk / yakın dövüş |
+| `S` veya `↓` | Tek yönlü platformdan in |
+| Fare + Sol Tık | Manuel nişan ve ateş (silahsızken yumruk) |
+| Sağ Tık | Menzildeki en yakın rakibe otomatik nişan ve ateş |
 | `E` | Silah/can al veya elindeki silahı fırlat |
 | `Shift` | Yuvarlan (roll) |
 | `Esc` | Duraklat |
@@ -55,9 +62,9 @@ server.ts & server/       Tek port HTTP + Next.js + WebSocket (/ws) yetkili oda 
 
 ### Mobil (Dokunmatik — Yatay Ekran)
 
-- **Sol alan (%42):** Yüzen hareket analoğu (aşağı itince platformdan inme).
-- **Sağ alan (%42):** Yüzen nişan analoğu (%35 itiş eşiğinde otomatik ateş; ölü bölgede kazara ateş etmez).
-- **Sağ kenar butonları:** `AL`/`AT`, `YUVARLAN`, `ZIPLA` ve silah varken de kullanılabilen `YUMRUK` (Ayarlar'dan sol el modu, boyut, opaklık, ölü bölge, hassasiyet ve nişan desteği düzenlenebilir).
+- **Sol analog:** Hareket (aşağı itince tek yönlü platformdan inme).
+- **Sağ analog:** Dokununca menzildeki rakibe otomatik nişan/ateş; sürükleyince manuel yönlü ateş. Silahsızken dokunarak veya yön vererek yumruk atılır.
+- **Sağ kenar butonları:** `AL`/`AT`, `YUVARLAN`, `ZIPLA` (Ayarlar içinden konum, boyut, şeffaflık ve sol el modu özelleştirilebilir).
 
 ## Yerel Kurulum ve Komutlar
 
@@ -65,26 +72,25 @@ Gereksinim: **Node.js `>=20`** ve **npm**.
 
 ```bash
 npm install
-npm run dev         # HTTP + Next.js + WebSocket (/ws) birlikte (port 3000)
+npm run dev           # HTTP + Next.js + WebSocket (/ws) birlikte (port 3000)
 ```
 
 Diğer komutlar:
 
 ```bash
-npm run typecheck   # Tüm çalışma alanları için TypeScript strict kontrolü
-npm run test        # Vitest birim, içerik, kontrol ve ağ/oda testleri
-npm run lint        # ESLint kontrolü
-npm run build       # Üretim derlemesi (apps/web)
-npm run start       # Üretim HTTP + WebSocket sunucusu (tsx server.ts)
+npm run typecheck     # Tüm çalışma alanları için TypeScript strict kontrolü
+npm run test          # Vitest birim, bot AI, statik dosya ve ağ/oda testleri
+npm run lint          # ESLint kontrolü
+npm run build         # Render / Node.js üretim derlemesi (apps/web)
+npm run build:mobile  # Statik dışa aktarma (MOBILE_EXPORT=1 -> apps/web/out)
+npm run start         # Üretim HTTP + WebSocket sunucusu (tsx server.ts)
 ```
 
 ## Render.com Deploy Ayarları
 
-Proje, tek bir Render Web Service üzerinde hem arayüzü hem de `/ws` WebSocket oda sunucusunu birlikte yayınlamak üzere yapılandırılmıştır:
-
 | Ayar | Değer |
 | --- | --- |
-| **Runtime / Environment** | `Node` (Node.js `>=20` — `package.json` `engines` alanında tanımlı) |
+| **Runtime / Environment** | `Node` (Node.js `>=20`) |
 | **Region** | `Frankfurt` (EU Central) |
 | **Build Command** | `npm install && npm run build` |
 | **Start Command** | `npm run start` |
@@ -92,26 +98,22 @@ Proje, tek bir Render Web Service üzerinde hem arayüzü hem de `/ws` WebSocket
 
 ### Ortam Değişkenleri
 
-Örnek dosya: `.env.example`
-
 - `PORT`: Render tarafından otomatik atanır (yerelde varsayılan `3000`).
-- `NEXT_PUBLIC_WS_URL`: Ön yüz ve oyun sunucusu aynı Render servisinde çalışıyorsa **boş bırakın** (istemci otomatik olarak aynı domain üzerindeki `/ws` yoluna bağlanır). Ön yüz ayrı bir yerde yayınlanıyorsa `wss://<servis>.onrender.com/ws` adresini girin.
-- `NG_ALLOWED_HOSTS`: İsteğe bağlı geliştirme/proxy host izin listesi (virgülle ayrılmış).
+- `NEXT_PUBLIC_WS_URL`: Ön yüz ve sunucu aynı Render servisindeyse **boş bırakın**. Ayrı barındırmada veya Capacitor mobil derlemede `wss://<servis>.onrender.com/ws` girin.
+- `MOBILE_EXPORT`: Yalnızca Capacitor statik derlemede `1` olarak verilir (`npm run build:mobile`).
 
-### Sağlık Kontrolleri
+## Capacitor Android Kurulumu (Kendi Bilgisayarında)
 
-- `GET /healthz`
-- `GET /api/rooms/health`
-
-Her iki uç nokta da `{ ok: true, rooms, clients, activeMatches, ticks, stepAvgMs, stepP95Ms, stepMaxMs }` JSON yanıtı döndürür. Sunucu 60 Hz simülasyon adım süresini (son 120 tick ortalaması, P95 ve maksimum ms) canlı olarak raporlar.
-
-## Yeni Silah veya Harita Ekleme
-
-- **Silah:** `packages/game-core/src/balance.ts` içindeki `WEAPONS` ve `DROP_WEIGHTS` listelerine veri ekle; `packages/shared` tiplerini ve gerekirse istemci tarafı metin/ikonları güncelle. Ardından `packages/game-client/src/phaser-textures.ts` dosyasına silah çizimini ekle.
-- **Harita:** `packages/game-core/src/maps.ts` içindeki `MAPS` dizisine karo, spawn, silah doğma, varil ve tema tanımını ekle. Çukurlu haritalarda `pit: true` ayarlanır ve tüm varillerin doğma noktalarından en az `80px` uzakta olması otomatik testle doğrulanır. Harita paleti/atmosferi `packages/game-client/src/phaser-textures.ts` üzerinden özelleştirilebilir.
+```bash
+NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws npm run build:mobile
+npm install @capacitor/core @capacitor/cli @capacitor/android
+npx cap add android
+npx cap sync android
+npx cap open android
+```
 
 ## Gerçek Cihaz Mobil Test Listesi (Android & iPhone)
 
-- **Android (Chrome):** Yatay ekranda tam ekran kilidini (offline ve online başlangıçta), sol analog + `ZIPLA` aynı anda kullanımını, `AL`/`YUVARLAN`/`ZIPLA`/`YUMRUK` buton erişimini, Wi-Fi → mobil veri geçişinde otomatik yeniden bağlanmayı ve dokunmatik titreşimi kontrol et.
-- **iPhone (Safari & Ana Ekrana Ekle):** Çentik (`safe-area-inset`) hizasını, üst-sol kompakt HUD okunurluğunu, çift dokunmada zoom olmamasını, ses/müziğin ilk dokunuşta açılmasını ve sağ analog ölü bölgesinde kazara ateş etmemesini doğrula.
-- **Denge Simülasyonu:** `npx tsx scripts/sim.ts` komutu 4 bot × harita başına 200 tur çalıştırıp medyan tur süresi, ölüm nedenleri (`gun`, `punch`, `boom`, `pitPush`, `pitSelf`, `sudden`) ve silah dağılımını raporlar.
+- **Android (Chrome & Capacitor):** Yatay ekran kilidi, tam ekran, geri tuşu, arka plana atınca sesin durması, dinamik kamera uzaklaşma/yakınlaşma ve Wi-Fi → mobil veri geçişinde otomatik yeniden bağlanmayı kontrol et.
+- **iPhone (Safari & Ana Ekrana Ekle):** `apple-touch-icon.png` (180×180), `manifest.webmanifest`, çentik (`safe-area-inset`) hizası, çift dokunmada zoom olmaması ve ilk dokunuşta ses/müziğin açılmasını doğrula.
+- **Denge Simülasyonu:** `npx tsx scripts/sim.ts` komutu 4 bot × harita başına 200 tur çalıştırıp istatistik raporlar.

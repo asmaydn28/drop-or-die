@@ -13,6 +13,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "npm run build --workspace=@drop-or-die/web",
+    "build:mobile": "MOBILE_EXPORT=1 npm run build --workspace=@drop-or-die/web",
     "start": "NODE_ENV=production tsx server.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p packages/shared/tsconfig.json --noEmit && tsc -p packages/game-core/tsconfig.json --noEmit && tsc -p packages/game-client/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",

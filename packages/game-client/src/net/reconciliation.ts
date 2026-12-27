@@ -197,7 +197,57 @@ export class RemoteInterpolator {
     return { x: newest.x, y: newest.y, aim: newest.aim };
   }
 
+  remove(id: string): void {
+    this.buffers.delete(id);
+  }
+
+  prune(activeIds: ReadonlySet<string>): string[] {
+    const removed: string[] = [];
+    for (const id of this.buffers.keys()) {
+      if (!activeIds.has(id)) {
+        this.buffers.delete(id);
+        removed.push(id);
+      }
+    }
+    return removed;
+  }
+
   clear(): void {
     this.buffers.clear();
   }
 }
+
+export interface PrunePlayersTarget {
+  players: readonly { id: string }[];
+  removePlayer(id: string): boolean;
+}
+
+/**
+ * Removes players absent from the latest authoritative snapshot from match state,
+ * interpolation buffers, and optional fighter rig map.
+ */
+export function pruneDisconnectedPlayers(
+  match: PrunePlayersTarget,
+  interpolator: RemoteInterpolator,
+  presentIds: ReadonlySet<string>,
+  localId: string,
+  onRemove?: (id: string) => void,
+): string[] {
+  const removed: string[] = [];
+  const staleIds: string[] = [];
+  for (const p of match.players) {
+    if (!presentIds.has(p.id) && p.id !== localId) {
+      staleIds.push(p.id);
+    }
+  }
+  for (const id of staleIds) {
+    if (match.removePlayer(id)) {
+      removed.push(id);
+    }
+    interpolator.remove(id);
+    onRemove?.(id);
+  }
+  interpolator.prune(presentIds);
+  return removed;
+}
+

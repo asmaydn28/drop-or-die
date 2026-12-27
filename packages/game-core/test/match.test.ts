@@ -17,7 +17,6 @@ import {
   ROUND_END_DELAY,
   SUDDEN_DEATH_DPS,
   WEAPONS,
-  WH,
   createManualClock,
   createSeededRng,
 } from '@drop-or-die/game-core';
@@ -341,18 +340,6 @@ describe('Match combat, explosions, and round flow', () => {
     free.step(0.05);
     expect(free.sudden).toBe(true);
   });
-
-  it('kills players who fall below pit threshold when map pit flag is enabled', () => {
-    const { match } = makePlayingMatch(1, 17);
-    (match as unknown as { map: typeof match.map }).map = { ...match.map, pit: true };
-    (match as unknown as { groundY: number | null }).groundY = null;
-    const p1 = placePlayer(match, 'p1', 400, 660);
-    placePlayer(match, 'p2', 1400, 700);
-    p1.y = WH + PHYSICS.pitKillOffsetY + 20;
-    match.step(FIXED_STEP);
-    expect(p1.alive).toBe(false);
-    expect(p1.deaths).toBe(1);
-  });
 });
 
 describe('Determinism & snapshot/view roundtrip', () => {
@@ -674,26 +661,6 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
     expect(p1.weapon).toBeNull();
     expect(match.events.some((ev) => ev.t === 'throw')).toBe(true);
     expect(match.events.some((ev) => ev.t === 'heal')).toBe(false);
-  });
-
-  it('attributes pit fall kills to the last attacker within 4 seconds when pit flag is enabled', () => {
-    const { match, clock } = makePlayingMatch(1, 65, { barrels: false });
-    (match as unknown as { map: typeof match.map }).map = { ...match.map, pit: true };
-    (match as unknown as { groundY: number | null }).groundY = null;
-    const attacker = placePlayer(match, 'p1', 200, 660);
-    const victim = placePlayer(match, 'p2', 395, 660);
-    victim.invT = 0;
-
-    match.damage(victim, 10, attacker, 0, 'punch');
-    clock.advance(2500);
-    victim.y = 1200; // below WH + pitKillOffsetY
-    match.events = [];
-
-    match.step(FIXED_STEP);
-    const killEv = match.events.find((ev) => ev.t === 'kill');
-    expect(killEv?.t === 'kill' && killEv.kind).toBe('pit');
-    expect(killEv?.t === 'kill' && killEv.k).toBe(attacker.id);
-    expect(attacker.kills).toBe(1);
   });
 
   it('reduces damage with distance falloff on close-range weapons', () => {
