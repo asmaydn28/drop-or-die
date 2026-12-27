@@ -257,6 +257,40 @@ export function SettingsDrawer({
 
             <button
               type="button"
+              onClick={() => update('screenShake', !controlSettings.screenShake)}
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-white/10 bg-[#080b11] px-3 font-semibold text-white cursor-pointer"
+            >
+              <span>{t.screenShake}</span>
+              <span
+                className={`rounded px-2 py-0.5 font-display text-[11px] font-bold ${
+                  controlSettings.screenShake
+                    ? 'bg-[var(--amber)]/20 text-[var(--amber)]'
+                    : 'bg-white/10 text-[var(--muted-foreground)]'
+                }`}
+              >
+                {controlSettings.screenShake ? t.soundOn : t.soundOff}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => update('screenFlash', !controlSettings.screenFlash)}
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-white/10 bg-[#080b11] px-3 font-semibold text-white cursor-pointer"
+            >
+              <span>{t.screenFlash}</span>
+              <span
+                className={`rounded px-2 py-0.5 font-display text-[11px] font-bold ${
+                  controlSettings.screenFlash
+                    ? 'bg-[var(--amber)]/20 text-[var(--amber)]'
+                    : 'bg-white/10 text-[var(--muted-foreground)]'
+                }`}
+              >
+                {controlSettings.screenFlash ? t.soundOn : t.soundOff}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleSound}
               className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-white/10 bg-[#080b11] px-3 font-semibold text-white cursor-pointer"
             >

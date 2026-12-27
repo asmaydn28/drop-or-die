@@ -85,7 +85,7 @@ interface QueueBucket {
 }
 
 const MAX_ROOMS = 200;
-const SNAPSHOT_INTERVAL_SEC = 1 / 20; // 20 Hz delta snapshots
+const SNAPSHOT_INTERVAL_SEC = 1 / 30; // 30 Hz delta snapshots
 const URGENT_FLUSH_MIN_SEC = 1 / 60; // Flush combat/audio events immediately (16ms guard)
 const MAX_PENDING_EVENTS = 64;
 const URGENT_EVENT_TYPES = new Set([

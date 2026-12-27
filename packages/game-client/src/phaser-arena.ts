@@ -7,10 +7,8 @@ import {
   Match,
   PH,
   PW,
-  ROCKET_GRAVITY,
   ROLLD,
   WEAPONS,
-  WKEYS,
   WH,
   WW,
   clamp,
@@ -23,9 +21,7 @@ import {
   BOTNAMES,
   PCOLORS,
   TEAMS,
-  applyDeltaSnapshot,
   getTeamWinnerKey,
-  parseTeamWinnerKey,
   type BotLevel,
   type InputState,
   type MatchSettings,
@@ -35,13 +31,14 @@ import {
   type ServerMessage,
   type TeamId,
 } from '@drop-or-die/shared';
-import type { HudPlayerSummary, HudSnapshot, KillFeedEntry } from './index';
+import type { HudSnapshot, KillFeedEntry } from './index';
 import type { Transport } from './net/transport';
-import { PredictionBuffer, RemoteInterpolator, pruneDisconnectedPlayers } from './net/reconciliation';
+import { PredictionBuffer, RemoteInterpolator } from './net/reconciliation';
 import { PerfMonitor, type FxQualityMode } from './perf-monitor';
 import { getSharedSoundEngine, type SoundEngine } from './sound';
 import {
   DEFAULT_CONTROL_SETTINGS,
+  detectTouchDevice,
   resetTouchInputSource,
   triggerHaptic,
   type ControlSettings,
@@ -49,6 +46,19 @@ import {
 } from './controls';
 import { computeArenaCameraTarget } from './arena/camera';
 import { clearTouchSourceEdges, resolveLocalInput } from './arena/input';
+import {
+  computeAttackerAngle,
+  computeLowHpPulse,
+  darkenColor,
+  drawDirectionalHitIndicator,
+  drawLowHpEdgeVignette,
+  drawOffscreenEnemyArrows,
+  drawRocketLockWarning,
+  hexToNum,
+  lightenColor,
+} from './arena/fx';
+import { buildHudSnapshot } from './arena/hud';
+import { applyAuthoritativeSnapshot, extrapolateProjectiles } from './arena/net';
 import {
   TEXTURE_KEYS,
   buildCorePhaserTextures,
@@ -58,26 +68,6 @@ import {
   type FighterTextureSet,
 } from './phaser-textures';
 export { PhaserMenuBgController, type PhaserMenuBgOptions } from './phaser-menu-bg';
-
-function hexToNum(hex: string): number {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  const n = Number.parseInt(clean, 16);
-  return Number.isFinite(n) ? n : 0xffffff;
-}
-
-function darkenColor(hex: number, factor = 0.6): number {
-  const r = Math.max(0, Math.min(255, Math.round(((hex >> 16) & 255) * factor)));
-  const g = Math.max(0, Math.min(255, Math.round(((hex >> 8) & 255) * factor)));
-  const b = Math.max(0, Math.min(255, Math.round((hex & 255) * factor)));
-  return (r << 16) | (g << 8) | b;
-}
-
-function lightenColor(hex: number, factor = 0.35): number {
-  const r = Math.min(255, Math.round(((hex >> 16) & 255) + (255 - ((hex >> 16) & 255)) * factor));
-  const g = Math.min(255, Math.round(((hex >> 8) & 255) + (255 - ((hex >> 8) & 255)) * factor));
-  const b = Math.min(255, Math.round((hex & 255) + (255 - (hex & 255)) * factor));
-  return (r << 16) | (g << 8) | b;
-}
 
 /**
  * Phaser 4 throws "Must set explicit renderType in custom environment" if a custom
@@ -272,6 +262,8 @@ export class PhaserArenaController {
   private sightGfx: Phaser.GameObjects.Graphics | null = null;
   private hitboxGfx: Phaser.GameObjects.Graphics | null = null;
   private hitmarkerGfx: Phaser.GameObjects.Graphics | null = null;
+  private lockWarnGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudFxGfx: Phaser.GameObjects.Graphics | null = null;
   private pickupBadge: Phaser.GameObjects.Text | null = null;
   private vignetteImg: Phaser.GameObjects.Image | null = null;
   private lightningOverlay: Phaser.GameObjects.Rectangle | null = null;
@@ -322,6 +314,9 @@ export class PhaserArenaController {
   private hitmarkerKill = false;
   private hurtFlash = 0;
   private screenFlash = 0;
+  private hitIndicatorT = 0;
+  private hitIndicatorAngle = 0;
+  private lastLockBeepAt = 0;
   private lightningT = 0;
   private nextLightning = 8;
   private hitstopT = 0;
@@ -677,7 +672,8 @@ export class PhaserArenaController {
     this.fxLayer.add(this.hitboxGfx);
 
     this.hitmarkerGfx = scene.add.graphics().setDepth(92);
-    this.fxLayer.add(this.hitmarkerGfx);
+    this.lockWarnGfx = scene.add.graphics().setDepth(93);
+    this.fxLayer.add([this.hitmarkerGfx, this.lockWarnGfx]);
 
     // World-space floating pickup action badge (high-DPI crisp text)
     this.pickupBadge = scene.add
@@ -800,7 +796,14 @@ export class PhaserArenaController {
       .rectangle(this.viewW / 2, this.viewH / 2, this.viewW, this.viewH, 0xffffff, 0)
       .setScrollFactor(0)
       .setDepth(81);
-    this.uiLayer.add([this.vignetteImg, this.lightningOverlay, this.hurtOverlay, this.flashOverlay]);
+    this.hudFxGfx = scene.add.graphics().setScrollFactor(0).setDepth(82);
+    this.uiLayer.add([
+      this.vignetteImg,
+      this.lightningOverlay,
+      this.hurtOverlay,
+      this.flashOverlay,
+      this.hudFxGfx,
+    ]);
 
     // Crosshair reticle (world space)
     this.crosshairImg = scene.add
@@ -1014,17 +1017,22 @@ export class PhaserArenaController {
     this.perf.recordFrame(dt);
     this.clockT += dt;
 
-    // Brief hitstop freeze-frame on explosions / kills for juicy combat impact
+    const isOnline = Boolean(this.onlineTransport && this.onlineRoomCode);
+    // Hitstop: offline pauses sim briefly; online NEVER blocks input, prediction, interpolation, or bullets
+    let fxPaused = false;
     if (this.hitstopT > 0) {
       this.hitstopT = Math.max(0, this.hitstopT - dt);
-      this.updateCamera(dt * 0.25);
-      return;
+      if (!isOnline) {
+        this.updateCamera(dt * 0.25);
+        return;
+      }
+      fxPaused = true;
     }
 
     if (!this.paused) {
       const inp = this.buildLocalInput();
 
-      if (this.onlineTransport && this.onlineRoomCode) {
+      if (isOnline && this.onlineTransport && this.onlineRoomCode) {
         this.netInputAcc += dt;
         const me = this.match.byId(this.localId);
         if (this.match.phase === 'playing' && me && me.alive) {
@@ -1068,10 +1076,9 @@ export class PhaserArenaController {
           this.onlineTransport.send({ t: 'input', seq: 0, input: { ...inp } });
         }
 
-        // Smooth remote players
+        // Smooth remote players using adaptive interval + jitter delay (~100ms target at 30 Hz)
         const nowMs = performance.now();
-        const rtt = this.onlineTransport.getRttMs();
-        const delayMs = clamp(rtt * 0.8 + 80, 85, 210);
+        const delayMs = this.interpolator.getAdaptiveDelayMs();
         for (const p of this.match.players) {
           if (p.id === this.localId || !p.alive) continue;
           const pose = this.interpolator.sample(p.id, nowMs, delayMs);
@@ -1081,12 +1088,8 @@ export class PhaserArenaController {
             p.aim = pose.aim;
           }
         }
-        // Extrapolate projectiles gently between snapshots
-        for (const b of this.match.bullets) {
-          b.x += b.vx * dt;
-          b.y += b.vy * dt;
-          if (b.type === 'rocket') b.vy += (b.gravity ?? ROCKET_GRAVITY) * dt;
-        }
+        // Smooth projectile extrapolation (locked rockets turn smoothly without jitter)
+        extrapolateProjectiles(this.match.bullets, (id) => this.match.byId(id), dt);
       } else {
         // Offline 60 Hz authoritative match simulation
         this.acc += dt;
@@ -1124,13 +1127,13 @@ export class PhaserArenaController {
       this.sound.setIntensity(0.2);
     }
 
-    // Update timers & visual systems
-    this.updateCamera(dt);
-    this.updateEffects(dt);
+    // Update timers & visual systems (only pause FX decay during online hitstop)
+    this.updateCamera(fxPaused ? dt * 0.25 : dt);
+    this.updateEffects(fxPaused ? 0 : dt);
     this.renderBarrels();
     this.renderPickups();
-    this.renderFighters(dt);
-    this.renderBulletsAndSights(dt);
+    this.renderFighters(fxPaused ? 0 : dt);
+    this.renderBulletsAndSights(fxPaused ? 0 : dt);
     this.renderHitboxes();
 
     // Update HUD at ~10 Hz (zero React overhead during 60fps loop)
@@ -1175,7 +1178,15 @@ export class PhaserArenaController {
     return clamp(1.15 - d / 1180, 0.16, 1);
   }
 
+  private isTouchCameraMode(): boolean {
+    if (this.controlSettings.touchMode === 'on') return true;
+    if (this.controlSettings.touchMode === 'off') return false;
+    if (this.touchInput && performance.now() - this.touchInput.lastTouchAt < 15_000) return true;
+    return detectTouchDevice();
+  }
+
   private addShake(amount: number, dirX = 0, dirY = 0): void {
+    if (!this.controlSettings.screenShake) return;
     this.shake = Math.min(1.5, this.shake + amount);
     if (dirX !== 0 || dirY !== 0) {
       const len = Math.hypot(dirX, dirY) || 1;
@@ -1318,6 +1329,8 @@ export class PhaserArenaController {
             me && Math.hypot(ev.x - me.x, ev.y - (me.y - 24)) < 56;
           if (hitMe) {
             this.hurtFlash = Math.min(0.68, this.hurtFlash + 0.36);
+            this.hitIndicatorAngle = computeAttackerAngle(ev.dir);
+            this.hitIndicatorT = 0.65;
             this.addShake(0.2, ev.dir, -0.3);
             triggerHaptic('medium', this.controlSettings.haptics);
           } else {
@@ -1338,7 +1351,9 @@ export class PhaserArenaController {
           this.smokeEmitter?.explode(lowFx ? 8 : 20, ev.x, ev.y);
           this.addShake(0.92);
           this.zoomPunch = Math.max(this.zoomPunch, 0.06);
-          this.screenFlash = Math.min(0.34, this.screenFlash + 0.22);
+          if (this.controlSettings.screenFlash) {
+            this.screenFlash = Math.min(0.34, this.screenFlash + 0.22);
+          }
           this.hitstopT = Math.max(this.hitstopT, 0.048);
           triggerHaptic('heavy', this.controlSettings.haptics);
           break;
@@ -1346,10 +1361,12 @@ export class PhaserArenaController {
           this.sound.play('death', this.soundVolFor(ev.x, ev.y), this.soundPanFor(ev.x), true);
           this.spawnRagdoll(ev.x, ev.y - 26, hexToNum(ev.vc), ev.kb);
           this.smokeEmitter?.setParticleTint(hexToNum(ev.vc));
-          this.smokeEmitter?.explode(lowFx ? 6 : 15, ev.x, ev.y - 20);
+          this.smokeEmitter?.explode(lowFx ? 8 : 20, ev.x, ev.y - 20);
+          this.sparkEmitter?.setParticleTint(hexToNum(ev.vc));
+          this.sparkEmitter?.explode(lowFx ? 10 : 22, ev.x, ev.y - 20);
           this.sparkEmitter?.setParticleTint(0xffffff);
-          this.sparkEmitter?.explode(lowFx ? 8 : 18, ev.x, ev.y - 20);
-          this.addShake(0.5);
+          this.sparkEmitter?.explode(lowFx ? 6 : 14, ev.x, ev.y - 20);
+          this.addShake(0.56);
           this.zoomPunch = Math.max(this.zoomPunch, 0.052);
           this.hitstopT = Math.max(this.hitstopT, 0.058);
           this.killFeed.unshift({
@@ -1426,10 +1443,10 @@ export class PhaserArenaController {
   private spawnRagdoll(x: number, y: number, color: number, kb: number): void {
     const scene = this.scene;
     if (!scene || !this.fxLayer) return;
-    const pieces = 6;
+    const pieces = this.perf.lowFx ? 6 : 10;
     for (let i = 0; i < pieces; i++) {
       const g = scene.add.graphics();
-      const fill = i === 0 ? 0xf1c27d : i % 2 === 0 ? color : darkenColor(color, 0.7);
+      const fill = i === 0 ? 0xf1c27d : i % 2 === 0 ? color : darkenColor(color, 0.68);
       g.fillStyle(fill, 1);
       g.lineStyle(2, 0x090d14, 1);
       if (i === 0) {
@@ -1438,6 +1455,10 @@ export class PhaserArenaController {
         // Helmet fragment
         g.fillStyle(0x1e2636, 1);
         g.fillRoundedRect(-9, -9, 18, 8, 3);
+      } else if (i >= 6) {
+        // Small sharp shatter shards for stronger knockout impact
+        g.fillTriangle(-5, 4, 0, -7, 5, 4);
+        g.strokeTriangle(-5, 4, 0, -7, 5, 4);
       } else {
         g.fillRoundedRect(-6.5, -8.5, 13, 17, 3);
         g.strokeRoundedRect(-6.5, -8.5, 13, 17, 3);
@@ -1448,12 +1469,12 @@ export class PhaserArenaController {
         gfx: g,
         x,
         y,
-        vx: (kb || 0) * 0.45 + (Math.random() - 0.5) * 360,
-        vy: -240 - Math.random() * 260,
+        vx: (kb || 0) * 0.52 + (Math.random() - 0.5) * 440,
+        vy: -280 - Math.random() * 310,
         rot: Math.random() * Math.PI * 2,
-        vr: (Math.random() - 0.5) * 18,
-        life: 1.9 + Math.random() * 0.8,
-        maxLife: 2.5,
+        vr: (Math.random() - 0.5) * 22,
+        life: 1.9 + Math.random() * 0.9,
+        maxLife: 2.6,
         grounded: false,
       });
     }
@@ -1483,6 +1504,7 @@ export class PhaserArenaController {
     this.crosshairBloom = Math.max(0, this.crosshairBloom - dt * 4.5);
     this.hitmarkerT = Math.max(0, this.hitmarkerT - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
+    this.hitIndicatorT = Math.max(0, this.hitIndicatorT - dt);
     this.screenFlash = Math.max(0, this.screenFlash - dt * 2.8);
     this.lightningT = Math.max(0, this.lightningT - dt * 3.8);
 
@@ -1562,16 +1584,51 @@ export class PhaserArenaController {
       }
     }
 
-    // Screen-space feedback rectangles
+    // Screen-space feedback rectangles (respects Flash toggle)
     if (this.lightningOverlay) {
-      this.lightningOverlay.setFillStyle(0xe0f2fe, clamp(this.lightningT * 0.72, 0, 0.22));
+      const a = this.controlSettings.screenFlash ? clamp(this.lightningT * 0.72, 0, 0.22) : 0;
+      this.lightningOverlay.setFillStyle(0xe0f2fe, a);
     }
     if (this.hurtOverlay) {
       const suddenPulse = this.match.sudden ? 0.08 + Math.sin(this.clockT * 8) * 0.05 : 0;
-      this.hurtOverlay.setFillStyle(0xff2a2a, clamp(this.hurtFlash * 0.45 + suddenPulse, 0, 0.42));
+      this.hurtOverlay.setFillStyle(0xff2a2a, clamp(this.hurtFlash * 0.34 + suddenPulse, 0, 0.36));
     }
     if (this.flashOverlay) {
-      this.flashOverlay.setFillStyle(0xfff4d6, clamp(this.screenFlash, 0, 0.35));
+      const a = this.controlSettings.screenFlash ? clamp(this.screenFlash, 0, 0.35) : 0;
+      this.flashOverlay.setFillStyle(0xfff4d6, a);
+    }
+
+    // Crisp vector screen-space HUD effects: low-HP pulse, directional hit arc, off-screen enemy arrows
+    if (this.hudFxGfx) {
+      this.hudFxGfx.clear();
+      const me = this.match.byId(this.localId);
+      if (me) {
+        const lowHpAlpha = computeLowHpPulse(me.hp, me.alive, this.clockT);
+        if (lowHpAlpha > 0) {
+          drawLowHpEdgeVignette(this.hudFxGfx, this.viewW, this.viewH, this.camScale, lowHpAlpha);
+        }
+      }
+      if (this.hitIndicatorT > 0) {
+        drawDirectionalHitIndicator(
+          this.hudFxGfx,
+          this.viewW,
+          this.viewH,
+          this.camScale,
+          this.hitIndicatorAngle,
+          clamp(this.hitIndicatorT / 0.65, 0, 1),
+        );
+      }
+      drawOffscreenEnemyArrows(
+        this.hudFxGfx,
+        this.viewW,
+        this.viewH,
+        this.camScale,
+        this.camX,
+        this.camY,
+        this.match.players,
+        me,
+        Boolean(this.match.settings.teamMode),
+      );
     }
 
     // Approximate particle count for F3 perf monitor
@@ -1602,6 +1659,7 @@ export class PhaserArenaController {
       corrX: this.predictor.corrX,
       corrY: this.predictor.corrY,
       lookAheadWorld,
+      isTouch: this.isTouchCameraMode(),
     });
 
     const k = 1 - Math.pow(0.002, dt);
@@ -1609,8 +1667,13 @@ export class PhaserArenaController {
     this.camY = lerp(this.camY, ty, k);
     this.camScale = lerp(this.camScale, scale + this.zoomPunch, 1 - Math.pow(0.02, dt));
 
-    const sx = (this.shake > 0 ? (Math.random() * 2 - 1) * this.shake * 12 : 0) + this.shakeDirX;
-    const sy = (this.shake > 0 ? (Math.random() * 2 - 1) * this.shake * 12 : 0) + this.shakeDirY;
+    const shakeOn = this.controlSettings.screenShake;
+    const sx = shakeOn
+      ? (this.shake > 0 ? (Math.random() * 2 - 1) * this.shake * 12 : 0) + this.shakeDirX
+      : 0;
+    const sy = shakeOn
+      ? (this.shake > 0 ? (Math.random() * 2 - 1) * this.shake * 12 : 0) + this.shakeDirY
+      : 0;
     cam.setZoom(this.camScale);
     cam.centerOn(this.camX + sx, this.camY + sy);
 
@@ -2082,7 +2145,7 @@ export class PhaserArenaController {
     if (!scene || !this.pickupLayer) return;
 
     const me = this.match.byId(this.localId);
-    const isTouchRecent = Boolean(this.touchInput && performance.now() - this.touchInput.lastTouchAt < 15_000);
+    const isTouchUi = this.isTouchCameraMode();
     let nearestId = -1;
     let nearestLabel = '';
     let nearestX = 0;
@@ -2150,7 +2213,7 @@ export class PhaserArenaController {
         if (d < bestDist) {
           bestDist = d;
           nearestId = k.id;
-          nearestLabel = isTouchRecent ? `AL · ${labelStr}` : `[E] ${labelStr}`;
+          nearestLabel = isTouchUi ? labelStr : `[E] ${labelStr}`;
           nearestX = k.x;
           nearestY = k.y - 26 + bob;
         }
@@ -2204,10 +2267,16 @@ export class PhaserArenaController {
       sg.fillCircle(ex, ey, 3.2);
     }
 
-    // Update rocket sprite pool
+    // Update rocket sprite pool & track homing lock targets
+    const lockedIds = new Set<string>();
+    const lockGfx = this.lockWarnGfx;
+    if (lockGfx) lockGfx.clear();
+
     let rocketIdx = 0;
     for (const b of this.match.bullets) {
       if (b.type === 'rocket') {
+        const isLocked = Boolean(b.targetId);
+        if (b.targetId) lockedIds.add(b.targetId);
         let rnode = this.rockets[rocketIdx];
         if (!rnode) {
           const sprite = scene.add.image(b.x, b.y, TEXTURE_KEYS.rocketProj).setScale(0.86);
@@ -2225,11 +2294,14 @@ export class PhaserArenaController {
         rnode.sprite.setVisible(true).setPosition(b.x, b.y).setRotation(ang);
         rnode.glow
           .setVisible(true)
+          .setTint(isLocked ? 0xff3b30 : 0xff6b2c)
+          .setScale(isLocked ? 0.56 : 0.46)
           .setPosition(b.x - Math.cos(ang) * 16, b.y - Math.sin(ang) * 16);
         rnode.smokeAcc += dt;
-        if (rnode.smokeAcc >= 0.03 && !this.perf.lowFx) {
+        const smokeInterval = isLocked ? 0.022 : 0.032;
+        if (rnode.smokeAcc >= smokeInterval && !this.perf.lowFx) {
           rnode.smokeAcc = 0;
-          this.smokeEmitter?.setParticleTint(0x94a3b8);
+          this.smokeEmitter?.setParticleTint(isLocked ? 0xcbd5e1 : 0x94a3b8);
           this.smokeEmitter?.explode(1, b.x - Math.cos(ang) * 18, b.y - Math.sin(ang) * 18);
         }
         rocketIdx += 1;
@@ -2258,6 +2330,27 @@ export class PhaserArenaController {
       const rnode = this.rockets[i]!;
       rnode.sprite.setVisible(false);
       rnode.glow.setVisible(false);
+    }
+
+    // Draw pulsing red `!` lock warning above targeted fighters & beep when local player is locked
+    if (lockedIds.size > 0) {
+      const pulse = 0.5 + Math.sin(this.clockT * 18) * 0.5;
+      if (lockGfx) {
+        for (const id of lockedIds) {
+          const target = this.match.byId(id);
+          if (!target || !target.alive) continue;
+          const ox = id === this.localId ? this.predictor.corrX : 0;
+          const oy = id === this.localId ? this.predictor.corrY : 0;
+          drawRocketLockWarning(lockGfx, target.x + ox, target.y + oy - PH - 42, pulse);
+        }
+      }
+      if (lockedIds.has(this.localId)) {
+        const nowMs = performance.now();
+        if (nowMs - this.lastLockBeepAt >= 480) {
+          this.lastLockBeepAt = nowMs;
+          this.sound.play('lock', 0.9, 0, true);
+        }
+      }
     }
 
     // Dynamic world-space crosshair reticle + crisp hitmarker X flash!
@@ -2328,138 +2421,25 @@ export class PhaserArenaController {
   }
 
   private applyServerSnapshot(msg: NetSnapshotMessage, isInitial: boolean): void {
-    const reconstructed = applyDeltaSnapshot(this.lastNetSnap, msg);
-    if (!reconstructed) return;
-    this.lastNetSnap = reconstructed;
-
-    const prevPhase = this.match.phase;
-    this.match.phase = reconstructed.ph;
-    this.match.phaseT = reconstructed.pt;
-    this.match.roundTime = reconstructed.rt;
-    this.match.round = reconstructed.rn;
-    this.match.sudden = reconstructed.sd === 1;
-    this.match.winner = reconstructed.wn;
-    this.match.matchWinner = reconstructed.mw;
-
-    const nowMs = performance.now();
-    const ackSeq = msg.ack[this.localId] ?? 0;
-
-    // Remove players who left the room on the server so no ghost fighter lingers on screen
-    const presentIds = new Set(reconstructed.p.map((sp) => sp.i));
-    pruneDisconnectedPlayers(this.match, this.interpolator, presentIds, this.localId, (id) => {
-      const rig = this.fighters.get(id);
-      if (rig) {
-        rig.root.destroy();
-        this.fighters.delete(id);
-      }
+    const reconstructed = applyAuthoritativeSnapshot({
+      match: this.match,
+      localId: this.localId,
+      lastNetSnap: this.lastNetSnap,
+      msg,
+      isInitial,
+      nowMs: performance.now(),
+      predictor: this.predictor,
+      interpolator: this.interpolator,
+      onPlayerRemoved: (id) => {
+        const rig = this.fighters.get(id);
+        if (rig) {
+          rig.root.destroy();
+          this.fighters.delete(id);
+        }
+      },
     });
-
-    for (const sp of reconstructed.p) {
-      const p = this.match.byId(sp.i);
-      if (!p) continue;
-
-      if (sp.i === this.localId && !isInitial && this.match.phase === 'playing') {
-        const predX = p.x;
-        const predY = p.y;
-
-        p.x = sp.x;
-        p.y = sp.y;
-        p.vx = sp.vx;
-        p.vy = sp.vy;
-        p.hp = sp.hp;
-        p.alive = sp.al === 1;
-        p.facing = sp.f;
-        p.aim = sp.a;
-        p.weapon = sp.w >= 0 && sp.w < WKEYS.length ? (WKEYS[sp.w] ?? null) : null;
-        p.ammo = sp.am;
-        p.rollT = sp.rl;
-        p.hurtT = sp.hu;
-        p.punchT = sp.pu;
-        p.onGround = sp.og === 1;
-        p.kills = sp.k;
-        p.deaths = sp.d;
-        p.score = sp.sc;
-        p.dmg = sp.dm;
-
-        if (p.alive) {
-          const pending = this.predictor.ack(ackSeq);
-          for (let i = 0; i < pending.length; i++) {
-            const item = pending[i]!;
-            this.match.control(p, item.input, item.dt);
-            this.match.physics(p, item.dt);
-          }
-          if (prevPhase === 'playing') {
-            this.predictor.applyCorrection(predX, predY, p.x, p.y);
-          }
-        } else {
-          this.predictor.clear();
-        }
-      } else {
-        p.x = sp.x;
-        p.y = sp.y;
-        p.vx = sp.vx;
-        p.vy = sp.vy;
-        p.hp = sp.hp;
-        p.alive = sp.al === 1;
-        p.facing = sp.f;
-        p.aim = sp.a;
-        p.weapon = sp.w >= 0 && sp.w < WKEYS.length ? (WKEYS[sp.w] ?? null) : null;
-        p.ammo = sp.am;
-        p.rollT = sp.rl;
-        p.hurtT = sp.hu;
-        p.punchT = sp.pu;
-        p.onGround = sp.og === 1;
-        p.kills = sp.k;
-        p.deaths = sp.d;
-        p.score = sp.sc;
-        p.dmg = sp.dm;
-        if (sp.i !== this.localId) {
-          this.interpolator.push(sp, nowMs);
-        }
-      }
-    }
-
-    this.match.bullets = reconstructed.b.map((b) => ({
-      x: b[0],
-      y: b[1],
-      vx: b[2],
-      vy: b[3],
-      dmg: 0,
-      own: '',
-      life: 1,
-      type: b[4] === 1 ? 'rocket' : 'bullet',
-      c: b[6] || '#ffb020',
-      ci: b[5],
-    }));
-
-    if (reconstructed.k) {
-      const prevBob = new Map<number, number>();
-      for (const old of this.match.pickups) prevBob.set(old.id, old.bob);
-      this.match.pickups = reconstructed.k.map((k) => ({
-        id: k.i,
-        x: k.x,
-        y: k.y,
-        vx: 0,
-        vy: 0,
-        kind: k.kd === 1 ? 'health' : 'weapon',
-        w: k.w >= 0 && k.w < WKEYS.length ? (WKEYS[k.w] ?? 'pistol') : 'pistol',
-        ammo: k.am,
-        life: 30,
-        bob: prevBob.get(k.i) ?? 0,
-      }));
-    }
-
-    if (reconstructed.r) {
-      const nextBarrels = reconstructed.r.map((br) => ({
-        id: br[0],
-        hp: br[1],
-        alive: br[2] === 1,
-        x: br[3] ?? this.match.barrels[br[0]]?.x ?? 0,
-        y: br[4] ?? this.match.barrels[br[0]]?.y ?? 0,
-        fuse: br[2] === 1 ? 0 : -1,
-        src: null,
-      }));
-      this.match.barrels = nextBarrels;
+    if (reconstructed) {
+      this.lastNetSnap = reconstructed;
     }
   }
 
@@ -2500,7 +2480,9 @@ export class PhaserArenaController {
     this.shakeDirY = 0;
     this.zoomPunch = 0;
     this.hurtFlash = 0;
+    this.hitIndicatorT = 0;
     this.screenFlash = 0;
+    this.lastLockBeepAt = 0;
     this.paused = false;
     this.acc = 0;
     this.killFeed = [];
@@ -2572,77 +2554,19 @@ export class PhaserArenaController {
   }
 
   private emitHud(): void {
-    const players: HudPlayerSummary[] = this.match.players.map((p) => ({
-      id: p.id,
-      name: p.name,
-      color: p.color,
-      hp: Math.max(0, Math.round(p.hp)),
-      alive: p.alive,
-      score: p.score,
-      kills: p.kills,
-      deaths: p.deaths,
-      dmg: Math.round(p.dmg),
-      weapon: p.weapon,
-      ammo: p.ammo,
-      maxAmmo: p.weapon ? WEAPONS[p.weapon].ammo : 0,
-      bot: p.bot,
-      ...(p.team === 0 || p.team === 1 ? { team: p.team } : {}),
-    }));
-
-    const me = players.find((p) => p.id === this.localId) ?? null;
-    const rawMe = this.match.byId(this.localId);
-    let nearPickupLabel: string | null = null;
-    if (rawMe && rawMe.alive) {
-      for (const k of this.match.pickups) {
-        if (k.kind === 'weapon' && k.ammo <= 0) continue;
-        if (Math.hypot(k.x - rawMe.x, k.y - (rawMe.y - 26)) < 58) {
-          nearPickupLabel = k.kind === 'health' ? 'CAN +38' : WEAPONS[k.w].n;
-          break;
-        }
-      }
-    }
-
-    const winnerTeam = parseTeamWinnerKey(this.match.winner);
-    const matchWinnerTeam = parseTeamWinnerKey(this.match.matchWinner);
-    const winnerPlayer =
-      this.match.winner && winnerTeam === null ? this.match.byId(this.match.winner) : undefined;
-    const matchWinnerPlayer =
-      this.match.matchWinner && matchWinnerTeam === null
-        ? this.match.byId(this.match.matchWinner)
-        : undefined;
-
-    this.onHudUpdate({
-      phase: this.match.phase,
-      phaseT: this.match.phaseT,
-      round: this.match.round,
-      wins: this.match.settings.wins,
-      roundTime: this.match.roundTime,
-      sudden: this.match.sudden,
-      winnerName:
-        winnerTeam !== null ? `${TEAMS[winnerTeam].name} TAKIM` : (winnerPlayer?.name ?? null),
-      matchWinnerName:
-        matchWinnerTeam !== null
-          ? `${TEAMS[matchWinnerTeam].name} TAKIM`
-          : (matchWinnerPlayer?.name ?? null),
-      mapName: this.match.map.name,
-      localId: this.localId,
-      me,
-      players,
-      fps: this.perf.fps,
-      frameMs: this.perf.frameMs,
-      resolutionScale: this.perf.resolutionScale,
-      lowFx: this.perf.lowFx,
-      activeParticles: this.activeParticleCount,
-      paused: this.paused,
-      nearPickupLabel,
-      banner: this.bannerText,
-      killFeed: [...this.killFeed],
-      online: Boolean(this.onlineTransport),
-      roomCode: this.onlineRoomCode ?? undefined,
-      pingMs: this.onlineTransport?.getRttMs() ?? undefined,
-      teamMode: Boolean(this.match.settings.teamMode),
-      winnerTeam,
-      matchWinnerTeam,
-    });
+    this.onHudUpdate(
+      buildHudSnapshot({
+        match: this.match,
+        localId: this.localId,
+        perf: this.perf,
+        activeParticles: this.activeParticleCount,
+        paused: this.paused,
+        banner: this.bannerText,
+        killFeed: this.killFeed,
+        online: Boolean(this.onlineTransport),
+        roomCode: this.onlineRoomCode ?? undefined,
+        pingMs: this.onlineTransport?.getRttMs() ?? undefined,
+      }),
+    );
   }
 }

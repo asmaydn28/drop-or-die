@@ -16,6 +16,7 @@ interface MapStats {
   suddenRounds: number;
   causes: Record<DamageKind, number>;
   weaponKills: Record<string, number>;
+  weaponShots: Record<string, number>;
 }
 
 const ROUNDS_PER_MAP = Number(process.env.SIM_ROUNDS || '200');
@@ -72,6 +73,7 @@ function runMapSimulation(mapIdx: number, level: BotLevel, targetRounds: number)
       sudden: 0,
     },
     weaponKills: {},
+    weaponShots: {},
   };
 
   let inActiveRound = false;
@@ -96,18 +98,18 @@ function runMapSimulation(mapIdx: number, level: BotLevel, targetRounds: number)
     }
 
     for (const ev of match.events) {
-      if (ev.t === 'kill') {
+      if (ev.t === 'shot') {
+        stats.weaponShots[ev.w] = (stats.weaponShots[ev.w] ?? 0) + 1;
+      } else if (ev.t === 'kill') {
         stats.causes[ev.kind] += 1;
-        if (ev.kind === 'gun' && ev.k) {
-          const killer = match.byId(ev.k);
-          const wKey = killer?.weapon ?? 'last-shot';
-          stats.weaponKills[wKey] = (stats.weaponKills[wKey] ?? 0) + 1;
-        } else if (ev.kind === 'boom') {
-          const killer = ev.k ? match.byId(ev.k) : undefined;
-          const bKey = killer?.weapon === 'rocket' ? 'rocket-boom' : 'boom';
-          stats.weaponKills[bKey] = (stats.weaponKills[bKey] ?? 0) + 1;
+        if (ev.w === 'barrel') {
+          stats.weaponKills.barrel = (stats.weaponKills.barrel ?? 0) + 1;
+        } else if (ev.w) {
+          stats.weaponKills[ev.w] = (stats.weaponKills[ev.w] ?? 0) + 1;
         } else if (ev.kind === 'punch') {
           stats.weaponKills.punch = (stats.weaponKills.punch ?? 0) + 1;
+        } else if (ev.kind === 'sudden') {
+          stats.weaponKills.sudden = (stats.weaponKills.sudden ?? 0) + 1;
         }
       } else if (ev.t === 'roundwin' || ev.t === 'draw') {
         if (inActiveRound) {
@@ -140,6 +142,7 @@ const totalCauses: Record<string, number> = {
   sudden: 0,
 };
 const totalWeapons: Record<string, number> = {};
+const totalShots: Record<string, number> = {};
 const allDurations: number[] = [];
 let totalRounds = 0;
 let totalSudden = 0;
@@ -159,6 +162,9 @@ for (let i = 0; i < MAPS.length; i++) {
   for (const [wk, cnt] of Object.entries(s.weaponKills)) {
     totalWeapons[wk] = (totalWeapons[wk] ?? 0) + cnt;
   }
+  for (const [wk, cnt] of Object.entries(s.weaponShots)) {
+    totalShots[wk] = (totalShots[wk] ?? 0) + cnt;
+  }
 }
 
 const grandKills = Object.values(totalCauses).reduce((a, b) => a + b, 0);
@@ -169,5 +175,10 @@ console.log(
 const sortedWeapons = Object.entries(totalWeapons).sort((a, b) => b[1] - a[1]);
 console.log(
   'Weapons  | ' + sortedWeapons.map(([k, v]) => `${k}:${v} (${pct(v, grandKills)})`).join('  '),
+);
+const rShots = totalShots.rocket ?? 0;
+const rKills = totalWeapons.rocket ?? 0;
+console.log(
+  `Rocket   | shots=${rShots} kills=${rKills} kills/shot=${rShots > 0 ? (rKills / rShots).toFixed(3) : '0.000'}`,
 );
 console.log(`Elapsed  | ${((performance.now() - t0) / 1000).toFixed(2)}s`);

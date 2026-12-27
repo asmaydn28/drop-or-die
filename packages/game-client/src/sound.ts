@@ -19,7 +19,8 @@ export type SoundName =
   | 'tick'
   | 'round'
   | 'win'
-  | 'lose';
+  | 'lose'
+  | 'lock';
 
 function clampNum(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -588,6 +589,11 @@ export class SoundEngine {
             this.tone(f, f * 0.92, 0.32, 'sawtooth', 0.2, 0, 0, 0.3),
           ),
         );
+        break;
+
+      case 'lock':
+        this.tone(1180, 1420, 0.055, 'square', 0.14 * v, pan);
+        this.tone(1520, 1760, 0.06, 'triangle', 0.16 * v, pan, 0.07);
         break;
     }
   }

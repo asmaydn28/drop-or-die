@@ -95,6 +95,10 @@ export const ROCKET_GRAVITY = 220;
 export const ROCKET_HIT_PAD = 12;
 export const ROCKET_BLAST_RADIUS = 138;
 export const ROCKET_BLAST_DAMAGE = 40;
+export const ROCKET_HOMING_DELAY = 0.15;
+export const ROCKET_HOMING_RANGE = 700;
+export const ROCKET_HOMING_CONE_RAD = Math.PI / 3; // ±60°
+export const ROCKET_TURN_RATE = 3.5; // rad/s
 export const BARREL_HP = 34;
 export const BARREL_BLAST_RADIUS = 140;
 export const BARREL_BLAST_DAMAGE = 38;
@@ -102,7 +106,8 @@ export const BARREL_FUSE = 0.15;
 export const BARREL_CHAIN_DAMAGE = 40;
 export const BARREL_CHAIN_RADIUS_MULT = 1.05;
 
-/** Eşya (pickup) sabitleri */
+/** Eşya (pickup) ve yerleşim sabitleri */
+export const MIN_SPAWN_CLEARANCE = 80;
 export const MAX_PICKUPS = 7;
 export const HEALTH_DROP_CHANCE = 0.17;
 export const HEALTH_PACK_HEAL = 38;

@@ -61,10 +61,29 @@ export {
   type ResolvedLocalInput,
 } from './arena/input';
 export {
+  MOBILE_CAMERA_MIN_ZOOM,
   computeArenaCameraTarget,
   type ArenaCameraInput,
   type ArenaCameraTarget,
 } from './arena/camera';
+export {
+  computeAttackerAngle,
+  computeLowHpPulse,
+  darkenColor,
+  drawDirectionalHitIndicator,
+  drawLowHpEdgeVignette,
+  drawOffscreenEnemyArrows,
+  drawRocketLockWarning,
+  hexToNum,
+  lightenColor,
+} from './arena/fx';
+export { buildHudSnapshot, type BuildHudSnapshotInput } from './arena/hud';
+export {
+  applyAuthoritativeSnapshot,
+  extrapolateProjectiles,
+  mapSnapshotBullet,
+  type ApplySnapshotParams,
+} from './arena/net';
 
 export interface HudPlayerSummary {
   id: string;

@@ -8,10 +8,13 @@ import {
   GRAV,
   HIT_H,
   JUMPV,
+  MIN_SPAWN_CLEARANCE,
   Match,
   PHYSICS,
   PUNCH_DAMAGE,
   REGRAB,
+  ROCKET_HOMING_DELAY,
+  ROCKET_TURN_RATE,
   ROLLV,
   ROUND_COUNTDOWN,
   ROUND_END_DELAY,
@@ -839,5 +842,145 @@ describe('Weapon auto-discard, rocket airborne hits, and team mode', () => {
     expect(bot.input.fire).toBe(true);
     // Aim vector should point right toward the barrel slightly left of enemy
     expect(Math.cos(bot.input.aim)).toBeGreaterThan(0.95);
+  });
+});
+
+describe('Homing rocket & runtime spawn clearance', () => {
+  it('locks onto closest alive enemy within cone, obeys turn-rate cap, and permanently breaks lock on roll', () => {
+    const { match } = makePlayingMatch(0, 901, { barrels: false });
+    const shooter = placePlayer(match, 'p1', 260, 500);
+    const enemy = placePlayer(match, 'p2', 640, 420);
+    shooter.weapon = 'rocket';
+    shooter.ammo = 2;
+
+    match.bullets.push({
+      x: 280,
+      y: 472,
+      vx: 680,
+      vy: 0,
+      dmg: WEAPONS.rocket.dmg,
+      own: shooter.id,
+      weapon: 'rocket',
+      life: 2.0,
+      age: ROCKET_HOMING_DELAY + 0.01,
+      type: 'rocket',
+      c: '#ff5a3c',
+      ci: 0,
+      targetId: null,
+      lockBroken: false,
+    });
+
+    // Step 1: acquires lock and starts curving upward toward enemy with turn rate <= ROCKET_TURN_RATE * dt
+    const angleBefore = Math.atan2(match.bullets[0]!.vy, match.bullets[0]!.vx);
+    match.stepBullets(FIXED_STEP);
+    const rocket = match.bullets[0]!;
+    expect(rocket.targetId).toBe(enemy.id);
+    const angleAfter = Math.atan2(rocket.vy, rocket.vx);
+    expect(angleAfter).toBeLessThan(angleBefore);
+    expect(Math.abs(angleAfter - angleBefore)).toBeLessThanOrEqual(ROCKET_TURN_RATE * FIXED_STEP + 1e-4);
+
+    // Roll breaks lock permanently — flies straight even after roll ends
+    enemy.rollT = 0.25;
+    match.stepBullets(FIXED_STEP);
+    expect(rocket.targetId).toBeNull();
+    expect(rocket.lockBroken).toBe(true);
+
+    const lockedOffAngle = Math.atan2(rocket.vy, rocket.vx);
+    enemy.rollT = 0;
+    enemy.y = 600;
+    match.stepBullets(FIXED_STEP);
+    expect(rocket.targetId).toBeNull();
+    expect(rocket.lockBroken).toBe(true);
+    // Gravity resumes when unlocked, so it does NOT curve upward toward enemy at y=600
+    expect(Math.atan2(rocket.vy, rocket.vx)).toBeGreaterThanOrEqual(lockedOffAngle);
+  });
+
+  it('never targets teammates in team mode', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(902);
+    const roster: RosterEntry[] = [
+      { id: 'b1', name: 'Blue1', color: '#22e0ff', ci: 0, bot: false, team: 0 },
+      { id: 'b2', name: 'Blue2', color: '#5b8cff', ci: 1, bot: false, team: 0 },
+      { id: 'r1', name: 'Red1', color: '#ff2e88', ci: 2, bot: false, team: 1 },
+    ];
+    const match = new Match(0, safeSettings({ map: 0, barrels: false, teamMode: true }), roster, {
+      rng,
+      clock,
+    });
+    match.phase = 'playing';
+    placePlayer(match, 'b1', 260, 820);
+    placePlayer(match, 'b2', 520, 770); // closer teammate inside cone
+    placePlayer(match, 'r1', 1200, 820); // farther enemy outside 700px range
+
+    match.bullets.push({
+      x: 280,
+      y: 790,
+      vx: 680,
+      vy: 0,
+      dmg: WEAPONS.rocket.dmg,
+      own: 'b1',
+      weapon: 'rocket',
+      life: 2.0,
+      age: ROCKET_HOMING_DELAY + 0.02,
+      type: 'rocket',
+      c: '#ff5a3c',
+      ci: 0,
+      targetId: null,
+      lockBroken: false,
+    });
+
+    match.stepBullets(FIXED_STEP);
+    expect(match.bullets[0]!.targetId).toBeNull();
+  });
+
+  it('permanently breaks lock when passing the target and never turns back or re-locks', () => {
+    const { match } = makePlayingMatch(0, 903, { barrels: false });
+    placePlayer(match, 'p1', 200, 820);
+    const target = placePlayer(match, 'p2', 500, 620);
+
+    match.bullets.push({
+      x: 540, // clearly past target hitbox (500 + PW/2 = 516), moving right
+      y: 620 - 28,
+      vx: 680,
+      vy: 0,
+      dmg: WEAPONS.rocket.dmg,
+      own: 'p1',
+      weapon: 'rocket',
+      life: 2.0,
+      age: ROCKET_HOMING_DELAY + 0.05,
+      type: 'rocket',
+      c: '#ff5a3c',
+      ci: 0,
+      targetId: target.id,
+      lockBroken: false,
+    });
+
+    match.stepBullets(FIXED_STEP);
+    const rocket = match.bullets[0]!;
+    expect(rocket.targetId).toBeNull();
+    expect(rocket.lockBroken).toBe(true);
+    expect(rocket.vx).toBeGreaterThan(0);
+
+    // Subsequent ticks must never re-lock or reverse
+    for (let i = 0; i < 6; i++) {
+      match.stepBullets(FIXED_STEP);
+    }
+    expect(rocket.targetId).toBeNull();
+    expect(rocket.vx).toBeGreaterThan(0);
+  });
+
+  it('maintains >= MIN_SPAWN_CLEARANCE (80px) between spawned barrels, pickups, and spawns', () => {
+    for (let mapIdx = 0; mapIdx < 4; mapIdx++) {
+      const { match } = makePlayingMatch(mapIdx, 31415 + mapIdx, { barrels: true });
+      for (const b of match.barrels) {
+        if (!b.alive) continue;
+        for (const [sx, sy] of match.map.spawns) {
+          expect(Math.hypot(b.x - sx, b.y - sy)).toBeGreaterThanOrEqual(MIN_SPAWN_CLEARANCE);
+        }
+        for (const p of match.pickups) {
+          expect(Math.hypot(b.x - p.x, b.y - p.y)).toBeGreaterThanOrEqual(MIN_SPAWN_CLEARANCE);
+        }
+      }
+    }
   });
 });

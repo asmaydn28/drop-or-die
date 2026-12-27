@@ -21,6 +21,8 @@ export interface ControlSettings {
   autoFire: boolean;
   aimAssist: boolean;
   haptics: boolean;
+  screenShake: boolean;
+  screenFlash: boolean;
   layoutOffsets?: ControlLayoutOffsets;
 }
 
@@ -34,6 +36,8 @@ export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
   autoFire: true,
   aimAssist: true,
   haptics: true,
+  screenShake: true,
+  screenFlash: true,
 };
 
 const CONTROL_KEYS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump'];
@@ -93,6 +97,10 @@ export function sanitizeControlSettings(raw: Partial<ControlSettings> | null | u
     autoFire: typeof raw.autoFire === 'boolean' ? raw.autoFire : DEFAULT_CONTROL_SETTINGS.autoFire,
     aimAssist: typeof raw.aimAssist === 'boolean' ? raw.aimAssist : DEFAULT_CONTROL_SETTINGS.aimAssist,
     haptics: typeof raw.haptics === 'boolean' ? raw.haptics : DEFAULT_CONTROL_SETTINGS.haptics,
+    screenShake:
+      typeof raw.screenShake === 'boolean' ? raw.screenShake : DEFAULT_CONTROL_SETTINGS.screenShake,
+    screenFlash:
+      typeof raw.screenFlash === 'boolean' ? raw.screenFlash : DEFAULT_CONTROL_SETTINGS.screenFlash,
   };
   if (layoutOffsets) clean.layoutOffsets = layoutOffsets;
   return clean;

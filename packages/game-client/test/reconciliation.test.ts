@@ -3,8 +3,10 @@ import { Match } from '@drop-or-die/game-core';
 import {
   PredictionBuffer,
   RemoteInterpolator,
+  extrapolateProjectiles,
   pruneDisconnectedPlayers,
 } from '@drop-or-die/game-client';
+import type { BulletState } from '@drop-or-die/game-core';
 import { createDefaultInput, safeSettings, type RosterEntry, type SnapshotPlayer } from '@drop-or-die/shared';
 
 function makeSnapPlayer(x: number, y: number, vx = 0, aim = 0, id = 'r1'): SnapshotPlayer {
@@ -76,6 +78,77 @@ describe('prediction buffer & remote interpolation', () => {
     const jumped = interp.sample('r1', 1250, 100);
     expect(jumped?.x).toBe(900);
     expect(jumped?.y).toBe(200);
+  });
+
+  it('adapts interpolation delay near ~100ms under 80ms latency and 20ms jitter at 30 Hz', () => {
+    const interp = new RemoteInterpolator();
+    const jitterOffsets = [0, 18, -14, 20, -16, 12, -18, 19, -15, 16, -20, 14, -10, 18, -16, 20];
+    const baseLatency = 80;
+    const speedPxPerSec = 300;
+    const startX = 200;
+
+    for (let i = 0; i < jitterOffsets.length; i++) {
+      const serverTime = i * (1000 / 30);
+      const arrivalTime = serverTime + baseLatency + jitterOffsets[i]!;
+      const x = startX + (serverTime / 1000) * speedPxPerSec;
+      interp.push(makeSnapPlayer(x, 600, speedPxPerSec, 0, 'r1'), arrivalTime);
+    }
+
+    const delayMs = interp.getAdaptiveDelayMs();
+    expect(delayMs).toBeGreaterThanOrEqual(75);
+    expect(delayMs).toBeLessThanOrEqual(130);
+
+    // Verify smooth monotonic forward rendering across 60 Hz client frames without backward jitter
+    const startRender = 420;
+    let prevX = -Infinity;
+    for (let frame = 0; frame < 10; frame++) {
+      const sample = interp.sample('r1', startRender + frame * 16.67);
+      expect(sample).not.toBeNull();
+      expect(sample!.x).toBeGreaterThanOrEqual(prevX - 0.5);
+      prevX = sample!.x;
+    }
+  });
+
+  it('extrapolates online homing rockets smoothly toward target with zero gravity', () => {
+    const roster: RosterEntry[] = [
+      { id: 'me', name: 'Local', color: '#ffb020', ci: 0, bot: false },
+      { id: 'en', name: 'Enemy', color: '#22e0ff', ci: 1, bot: false },
+    ];
+    const match = new Match(0, safeSettings({ map: 0 }), roster);
+    const enemy = match.byId('en')!;
+    enemy.alive = true;
+    enemy.rollT = 0;
+    enemy.x = 640;
+    enemy.y = 660;
+
+    const rocket: BulletState = {
+      x: 240,
+      y: 700,
+      vx: 680,
+      vy: 0,
+      dmg: 0,
+      own: '',
+      life: 1,
+      type: 'rocket',
+      c: '#ff5a3c',
+      ci: 0,
+      targetId: 'en',
+      lockBroken: false,
+    };
+    const bullets = [rocket];
+
+    let prevAngle = Math.atan2(rocket.vy, rocket.vx);
+    // Simulate 80ms of client frames (5 x 16ms) between snapshots
+    for (let i = 0; i < 5; i++) {
+      extrapolateProjectiles(bullets, (id) => match.byId(id), 0.016);
+      const nextAngle = Math.atan2(rocket.vy, rocket.vx);
+      // Should turn smoothly upward (negative angle) with monotonic steps and zero gravity drop
+      expect(nextAngle).toBeLessThan(prevAngle);
+      expect(Math.abs(nextAngle - prevAngle)).toBeLessThanOrEqual(3.5 * 0.016 + 0.001);
+      prevAngle = nextAngle;
+    }
+    expect(rocket.vy).toBeLessThan(0);
+    expect(rocket.x).toBeGreaterThan(280);
   });
 
   it('removes players absent from server snapshots across match state, interpolator, and rigs', () => {

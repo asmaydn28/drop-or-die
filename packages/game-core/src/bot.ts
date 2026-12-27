@@ -260,6 +260,23 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     }
   }
 
+  // Dodge locked-on homing rockets (easy: rare, normal: moderate, hard: frequent)
+  const dodgeChance = isEasy ? 0.08 : isHard ? 0.72 : 0.34;
+  for (const b of ctx.bullets) {
+    if (b.type !== 'rocket' || b.targetId !== p.id) continue;
+    const distR = Math.hypot(p.x - b.x, p.y - AIM_Y - b.y);
+    if (distR < 340 && p.onGround && p.rollCd <= 0 && ctx.rng.next() < dodgeChance) {
+      inp.roll = true;
+      mx = p.x >= b.x ? 1 : -1;
+      break;
+    }
+    if (distR < 260 && p.onGround && p.ai.jumpT <= 0 && ctx.rng.next() < dodgeChance * 0.6) {
+      inp.jump = true;
+      p.ai.jumpT = 0.55;
+      break;
+    }
+  }
+
   if (p.ai.turnT > 0) mx = p.ai.strafe;
 
   inp.mx = mx;

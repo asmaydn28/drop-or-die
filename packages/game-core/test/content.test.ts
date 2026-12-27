@@ -63,6 +63,16 @@ describe('arena content: weapons and KULE map', () => {
           const dist = Math.hypot(bx - sx, by - sy);
           expect(dist, `${map.name} barrel (${bx},${by}) too close to spawn (${sx},${sy})`).toBeGreaterThanOrEqual(80);
         }
+        for (const [wx, wy] of map.wspawn) {
+          const dist = Math.hypot(bx - wx, by - wy);
+          expect(dist, `${map.name} barrel (${bx},${by}) too close to wspawn (${wx},${wy})`).toBeGreaterThanOrEqual(80);
+        }
+      }
+      for (const [wx, wy] of map.wspawn) {
+        for (const [sx, sy] of map.spawns) {
+          const dist = Math.hypot(wx - sx, wy - sy);
+          expect(dist, `${map.name} wspawn (${wx},${wy}) too close to spawn (${sx},${sy})`).toBeGreaterThanOrEqual(80);
+        }
       }
     }
 

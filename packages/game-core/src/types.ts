@@ -85,6 +85,10 @@ export interface BulletState {
   startY?: number;
   falloffStart?: number;
   minDmgMult?: number;
+  weapon?: WeaponKey;
+  age?: number;
+  targetId?: string | null;
+  lockBroken?: boolean;
 }
 
 export interface PickupState {
@@ -142,6 +146,7 @@ export type GameEvent =
       y: number;
       kind: DamageKind;
       kb: number;
+      w?: WeaponKey | 'barrel';
     }
   | { t: 'boom'; x: number; y: number; r: number; c: string }
   | { t: 'roundwin'; id: string; n: string; c: string }

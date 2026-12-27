@@ -68,8 +68,8 @@ export interface SnapshotPlayer {
   dm: number;
 }
 
-/** [x, y, vx, vy, isRocket(0|1), colorIndex, colorHex] */
-export type SnapshotBullet = [number, number, number, number, 0 | 1, number, string];
+/** [x, y, vx, vy, isRocket(0|1), colorIndex, colorHex, lockTargetId?] */
+export type SnapshotBullet = [number, number, number, number, 0 | 1, number, string, (string | null)?];
 
 export interface SnapshotPickup {
   i: number;

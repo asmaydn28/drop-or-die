@@ -115,13 +115,47 @@ function lerpAngle(a: number, b: number, t: number): number {
 
 /**
  * Buffers timestamped remote player snapshots and renders them slightly in the past
- * (adaptive delay based on RTT) for jitter-free movement across mobile networks.
+ * (adaptive delay based on measured snapshot interval + jitter) for jitter-free movement
+ * across mobile networks targeting ~100ms delay at 30 Hz.
  */
 export class RemoteInterpolator {
   private readonly buffers = new Map<string, RemoteSample[]>();
   private readonly maxSamples = 16;
+  private lastArrivalMs = -1;
+  private avgIntervalMs = 33.3; // 30 Hz server default
+  private jitterMs = 8;
+
+  recordArrival(timeMs: number): void {
+    if (this.lastArrivalMs >= 0 && timeMs > this.lastArrivalMs) {
+      const dt = timeMs - this.lastArrivalMs;
+      // Ignore long pauses / tab switches when tracking network cadence
+      if (dt >= 8 && dt <= 220) {
+        const diff = Math.abs(dt - this.avgIntervalMs);
+        this.avgIntervalMs = this.avgIntervalMs * 0.85 + dt * 0.15;
+        this.jitterMs = this.jitterMs * 0.8 + diff * 0.2;
+      }
+    }
+    if (timeMs > this.lastArrivalMs) {
+      this.lastArrivalMs = timeMs;
+    }
+  }
+
+  getAdaptiveDelayMs(): number {
+    // Target ~100ms at 30 Hz + 20ms jitter; tighter (~72ms) on clean connections
+    const raw = this.avgIntervalMs * 1.8 + Math.max(12, this.jitterMs * 1.8);
+    return Math.round(clamp(raw, 65, 160));
+  }
+
+  getStats(): { avgIntervalMs: number; jitterMs: number; delayMs: number } {
+    return {
+      avgIntervalMs: this.avgIntervalMs,
+      jitterMs: this.jitterMs,
+      delayMs: this.getAdaptiveDelayMs(),
+    };
+  }
 
   push(player: SnapshotPlayer, timeMs: number): void {
+    this.recordArrival(timeMs);
     let list = this.buffers.get(player.i);
     if (!list) {
       list = [];
@@ -149,7 +183,7 @@ export class RemoteInterpolator {
     }
   }
 
-  sample(id: string, renderNowMs: number, delayMs: number): InterpolatedPose | null {
+  sample(id: string, renderNowMs: number, delayMs?: number): InterpolatedPose | null {
     const list = this.buffers.get(id);
     if (!list || list.length === 0) return null;
     if (list.length === 1) {
@@ -157,7 +191,8 @@ export class RemoteInterpolator {
       return { x: only.x, y: only.y, aim: only.aim };
     }
 
-    const targetTime = renderNowMs - clamp(delayMs, 50, 220);
+    const effectiveDelay = delayMs !== undefined ? delayMs : this.getAdaptiveDelayMs();
+    const targetTime = renderNowMs - clamp(effectiveDelay, 50, 220);
 
     // Older than oldest sample
     if (targetTime <= list[0]!.timeMs) {
@@ -214,6 +249,9 @@ export class RemoteInterpolator {
 
   clear(): void {
     this.buffers.clear();
+    this.lastArrivalMs = -1;
+    this.avgIntervalMs = 33.3;
+    this.jitterMs = 8;
   }
 }
 

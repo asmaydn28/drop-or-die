@@ -91,6 +91,8 @@ export const tr = {
   autoFire: 'Otomatik Ateş',
   aimAssist: 'Nişan Desteği',
   haptics: 'Titreşim (Haptic)',
+  screenShake: 'Ekran Sarsıntısı',
+  screenFlash: 'Ekran Flaşı',
   editLayout: 'Buton Yerlerini Düzenle',
   editLayoutTitle: 'Dokunmatik Düzen',
   editLayoutHint: 'Kontrolleri sürükleyerek istediğin yere taşı. Boyut ve şeffaflığı aşağıdan canlı ayarla.',

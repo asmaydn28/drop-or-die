@@ -32,6 +32,7 @@ import {
   INPUT_STALE_TIMEOUT_MS,
   JUMPV,
   MAX_PICKUPS,
+  MIN_SPAWN_CLEARANCE,
   MOVE,
   PH,
   PHYSICS,
@@ -49,6 +50,10 @@ import {
   ROCKET_BLAST_RADIUS,
   ROCKET_GRAVITY,
   ROCKET_HIT_PAD,
+  ROCKET_HOMING_CONE_RAD,
+  ROCKET_HOMING_DELAY,
+  ROCKET_HOMING_RANGE,
+  ROCKET_TURN_RATE,
   ROLLD,
   ROLLV,
   ROUND_COUNTDOWN,
@@ -516,12 +521,15 @@ export class Match {
         (t) => Math.abs(t.y - by) <= 4 && jx >= t.x + 22 && jx <= t.x + t.w - 22,
       );
       const clearOfSpawns = this.map.spawns.every(
-        (sp) => Math.hypot(jx - sp[0], by - sp[1]) >= 90,
+        (sp) => Math.hypot(jx - sp[0], by - sp[1]) >= MIN_SPAWN_CLEARANCE,
       );
       const clearOfOthers = chosen.every(
-        (other) => Math.hypot(other.x - jx, other.y - by) >= 88,
+        (other) => Math.hypot(other.x - jx, other.y - by) >= MIN_SPAWN_CLEARANCE,
       );
-      const fx = onSurface && clearOfSpawns && clearOfOthers ? jx : bx;
+      const clearOfPickups = this.pickups.every(
+        (pk) => Math.hypot(pk.x - jx, pk.y + 18 - by) >= MIN_SPAWN_CLEARANCE,
+      );
+      const fx = onSurface && clearOfSpawns && clearOfOthers && clearOfPickups ? jx : bx;
       chosen.push({
         id: chosen.length,
         x: fx,
@@ -612,9 +620,12 @@ export class Match {
 
   spawnPickup(): void {
     if (this.pickups.length >= MAX_PICKUPS) return;
-    const free = this.map.wspawn.filter(
-      (s) => !this.pickups.some((k) => Math.abs(k.x - s[0]) < 40 && Math.abs(k.y - s[1]) < 40),
-    );
+    const isClear = (s: readonly [number, number], minDist: number): boolean =>
+      this.pickups.every((k) => Math.hypot(k.x - s[0], k.y - (s[1] - 18)) >= minDist) &&
+      this.barrels.every((b) => !b.alive || Math.hypot(b.x - s[0], b.y - s[1]) >= minDist) &&
+      this.map.spawns.every((sp) => Math.hypot(sp[0] - s[0], sp[1] - s[1]) >= minDist);
+    // Strict >= 80px rule between pickups, barrels, and spawn points.
+    const free = this.map.wspawn.filter((s) => isClear(s, MIN_SPAWN_CLEARANCE));
     if (!free.length) return;
     const s = pickOne(this.rng, free);
     const health = this.rng.next() < HEALTH_DROP_CHANCE;
@@ -1026,6 +1037,7 @@ export class Match {
           w.blastDamage ?? ROCKET_BLAST_DAMAGE,
           p,
           w.c,
+          'rocket',
         );
       } else {
         this.events.push({ t: 'spark', x: ox, y: oy, c: w.c });
@@ -1051,6 +1063,10 @@ export class Match {
           startY: oy,
           falloffStart: w.falloffStart,
           minDmgMult: w.minDmgMult,
+          weapon: p.weapon,
+          age: 0,
+          targetId: null,
+          lockBroken: false,
         });
       }
     }
@@ -1177,7 +1193,14 @@ export class Match {
     }
   }
 
-  damage(o: PlayerState, amount: number, src: PlayerState | null, dir: number, kind: DamageKind): void {
+  damage(
+    o: PlayerState,
+    amount: number,
+    src: PlayerState | null,
+    dir: number,
+    kind: DamageKind,
+    weaponSource?: WeaponKey | 'barrel',
+  ): void {
     if (!o.alive || o.invT > 0 || this.areTeammates(src, o)) return;
     let dmg = amount;
     if (!Number.isFinite(dmg) || dmg <= 0) return;
@@ -1203,11 +1226,16 @@ export class Match {
     }
     this.events.push({ t: 'hit', x: o.x, y: o.y - 28, d: Math.round(dmg), c: o.color, dir, kind });
     if (o.hp <= 0) {
-      this.kill(o, src, kind);
+      this.kill(o, src, kind, weaponSource);
     }
   }
 
-  kill(o: PlayerState, src: PlayerState | null, kind: DamageKind): void {
+  kill(
+    o: PlayerState,
+    src: PlayerState | null,
+    kind: DamageKind,
+    weaponSource?: WeaponKey | 'barrel',
+  ): void {
     if (!o.alive) return;
     o.alive = false;
     o.hp = 0;
@@ -1232,6 +1260,7 @@ export class Match {
       y: o.y - 26,
       kind,
       kb,
+      ...(weaponSource ? { w: weaponSource } : {}),
     });
   }
 
@@ -1245,7 +1274,15 @@ export class Match {
     }
   }
 
-  explode(x: number, y: number, radius: number, dmg: number, src: PlayerState | null, col?: string): void {
+  explode(
+    x: number,
+    y: number,
+    radius: number,
+    dmg: number,
+    src: PlayerState | null,
+    col?: string,
+    weaponSource: WeaponKey | 'barrel' = 'barrel',
+  ): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     this.events.push({ t: 'boom', x, y, r: radius, c: col ?? '#ff7a18' });
 
@@ -1257,7 +1294,7 @@ export class Match {
         const fall = 1 - d / radius;
         const f = fall * 0.8 + 0.2;
         const a = ang(x, y, o.x, o.y - 26);
-        this.damage(o, dmg * f, src, a, 'boom');
+        this.damage(o, dmg * f, src, a, 'boom', weaponSource);
         if (src && src !== o) {
           o.lastHitBy = src.id;
           o.lastHitAt = now;
@@ -1283,6 +1320,7 @@ export class Match {
       const b = this.bullets[i];
       if (!b) continue;
       b.life -= dt;
+      b.age = (b.age ?? 0) + dt;
       if (b.life <= 0 || !Number.isFinite(b.x) || !Number.isFinite(b.y)) {
         if (b.type === 'rocket' && Number.isFinite(b.x) && Number.isFinite(b.y)) {
           this.explode(
@@ -1292,6 +1330,7 @@ export class Match {
             b.blastDamage ?? ROCKET_BLAST_DAMAGE,
             this.byId(b.own) ?? null,
             b.c,
+            'rocket',
           );
         }
         this.bullets.splice(i, 1);
@@ -1299,6 +1338,70 @@ export class Match {
       }
 
       const owner = this.byId(b.own) ?? null;
+
+      // Homing rocket guidance (server-authoritative lock target)
+      if (b.type === 'rocket' && b.age >= ROCKET_HOMING_DELAY && !b.lockBroken) {
+        const curSpd = Math.hypot(b.vx, b.vy);
+        if (curSpd > 1) {
+          const curAng = Math.atan2(b.vy, b.vx);
+          if (!b.targetId) {
+            let bestId: string | null = null;
+            let bestDist = ROCKET_HOMING_RANGE;
+            for (const candidate of this.players) {
+              if (
+                !candidate.alive ||
+                candidate.id === b.own ||
+                candidate.rollT > 0 ||
+                this.areTeammates(owner, candidate)
+              ) {
+                continue;
+              }
+              const tx = candidate.x - b.x;
+              const ty = candidate.y - AIM_Y - b.y;
+              const dist = Math.hypot(tx, ty);
+              if (dist > bestDist) continue;
+              let diff = Math.atan2(ty, tx) - curAng;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (Math.abs(diff) > ROCKET_HOMING_CONE_RAD) continue;
+              if (!this.los(b.x, b.y, candidate.x, candidate.y - AIM_Y)) continue;
+              bestDist = dist;
+              bestId = candidate.id;
+            }
+            if (bestId) b.targetId = bestId;
+          }
+
+          if (b.targetId) {
+            const tg = this.byId(b.targetId);
+            if (!tg || !tg.alive || this.areTeammates(owner, tg)) {
+              b.targetId = null;
+              b.lockBroken = true;
+            } else if (tg.rollT > 0) {
+              // Escape (a): rolling permanently breaks lock
+              b.targetId = null;
+              b.lockBroken = true;
+            } else {
+              const dx = tg.x - b.x;
+              const dy = tg.y - AIM_Y - b.y;
+              // Escape (b): once the rocket passes the target, never turn back or re-lock
+              if (dx * b.vx + dy * b.vy <= 0) {
+                b.targetId = null;
+                b.lockBroken = true;
+              } else {
+                const desired = Math.atan2(dy, dx);
+                let diff = desired - curAng;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                const maxTurn = ROCKET_TURN_RATE * dt;
+                const nextAng = curAng + clamp(diff, -maxTurn, maxTurn);
+                b.vx = Math.cos(nextAng) * curSpd;
+                b.vy = Math.sin(nextAng) * curSpd;
+              }
+            }
+          }
+        }
+      }
+
       const pad =
         owner && !owner.bot && owner.id !== this.localId
           ? clamp((owner.rtt / 2 / 1000) * 300, 0, 14)
@@ -1313,7 +1416,8 @@ export class Match {
         const prevY = b.y;
         b.x += (b.vx * dt) / steps;
         b.y += (b.vy * dt) / steps;
-        if (b.type === 'rocket') {
+        // Gravity disabled while rocket is locked onto a target
+        if (b.type === 'rocket' && !b.targetId) {
           b.vy += ((b.gravity ?? ROCKET_GRAVITY) * dt) / steps;
         }
         if (b.x < -60 || b.x > this.mapW + 60 || b.y > this.mapH + 220 || b.y < -300) {
@@ -1359,6 +1463,7 @@ export class Match {
                 b.blastDamage ?? ROCKET_BLAST_DAMAGE,
                 owner,
                 b.c,
+                'rocket',
               );
               exploded = true;
             } else {
@@ -1375,7 +1480,14 @@ export class Match {
                   dmg = b.dmg * (1 - t * (1 - b.minDmgMult));
                 }
               }
-              this.damage(p, dmg, owner, ang(b.x - b.vx, b.y - b.vy, b.x, b.y), 'gun');
+              this.damage(
+                p,
+                dmg,
+                owner,
+                ang(b.x - b.vx, b.y - b.vy, b.x, b.y),
+                'gun',
+                b.weapon,
+              );
               p.vx += Math.sign(b.vx) * 72;
             }
             dead = true;
@@ -1395,6 +1507,7 @@ export class Match {
                 b.blastDamage ?? ROCKET_BLAST_DAMAGE,
                 owner,
                 b.c,
+                'rocket',
               );
               exploded = true;
             } else {
@@ -1416,6 +1529,7 @@ export class Match {
             b.blastDamage ?? ROCKET_BLAST_DAMAGE,
             owner,
             b.c,
+            'rocket',
           );
         }
         this.bullets.splice(i, 1);
@@ -1567,15 +1681,28 @@ export class Match {
           dm: Math.round(p.dmg),
         };
       }),
-      b: this.bullets.map((b) => [
-        Math.round(b.x),
-        Math.round(b.y),
-        Math.round(b.vx),
-        Math.round(b.vy),
-        b.type === 'rocket' ? 1 : 0,
-        b.ci,
-        b.c || '',
-      ]),
+      b: this.bullets.map((b) =>
+        b.type === 'rocket' && b.targetId
+          ? [
+              Math.round(b.x),
+              Math.round(b.y),
+              Math.round(b.vx),
+              Math.round(b.vy),
+              1,
+              b.ci,
+              b.c || '',
+              b.targetId,
+            ]
+          : [
+              Math.round(b.x),
+              Math.round(b.y),
+              Math.round(b.vx),
+              Math.round(b.vy),
+              b.type === 'rocket' ? 1 : 0,
+              b.ci,
+              b.c || '',
+            ],
+      ),
     };
 
     const ks = this.pickups

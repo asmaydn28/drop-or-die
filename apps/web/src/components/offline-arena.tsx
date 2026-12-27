@@ -963,16 +963,16 @@ export function OfflineArena() {
         )}
 
       {/* Üst HUD (güvenli alan uyumlu, mobilde kompakt görünüm) */}
-      <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2">
+      <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1 sm:gap-2">
         {/* Sol: Can + Silah + Tur/Harita */}
         <div className="flex min-w-0 items-center gap-1 sm:gap-2">
           {hud?.me && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/18 bg-[#06090f]/88 px-2 py-1 backdrop-blur-sm sm:gap-2.5 sm:rounded-xl sm:px-3 sm:py-1.5">
+            <div className="flex items-center gap-1 rounded-md border border-white/18 bg-[#06090f]/82 px-1.5 py-0.5 backdrop-blur-sm sm:gap-2.5 sm:rounded-xl sm:px-3 sm:py-1.5">
               <div className="flex flex-col">
-                <span className="font-display text-xs font-bold leading-none tabular-nums text-white sm:text-base">
+                <span className="font-display text-[11px] font-bold leading-none tabular-nums text-white sm:text-base">
                   {hud.me.hp}
                 </span>
-                <div className="mt-0.5 h-1.5 w-10 overflow-hidden rounded-full bg-white/15 sm:mt-1 sm:h-2 sm:w-20">
+                <div className="mt-0.5 h-1 w-8 overflow-hidden rounded-full bg-white/15 sm:mt-1 sm:h-2 sm:w-20">
                   <div
                     className="h-full transition-all"
                     style={{
@@ -983,17 +983,17 @@ export function OfflineArena() {
                   />
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 border-l border-white/15 pl-1.5 sm:gap-2 sm:pl-2.5">
+              <div className="flex items-center gap-1 border-l border-white/15 pl-1 sm:gap-2 sm:pl-2.5">
                 <WeaponSilhouette
                   weapon={hud.me.weapon}
                   color={hud.me.weapon ? WEAPONS[hud.me.weapon].c : '#f4ece1'}
                   className="hidden h-4 w-9 sm:block"
                 />
                 <div>
-                  <div className="font-display text-[9px] font-bold leading-tight tracking-wide text-white/95 sm:text-xs">
+                  <div className="font-display text-[8px] font-bold leading-tight tracking-wide text-white/95 sm:text-xs">
                     {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
                   </div>
-                  <div className="font-display text-[10px] font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
+                  <div className="font-display text-[9px] font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
                     {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
                   </div>
                 </div>
@@ -1001,7 +1001,7 @@ export function OfflineArena() {
             </div>
           )}
 
-          <div className="rounded-lg border border-white/10 bg-[#080b11]/68 px-1.5 py-1 font-display text-[9px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-[11px]">
+          <div className="rounded-md border border-white/10 bg-[#080b11]/64 px-1.5 py-0.5 font-display text-[8px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-[11px]">
             {hud?.online && hud.roomCode ? (
               <span className="hidden text-[var(--cyan)] md:inline">
                 {hud.roomCode} · {hud.pingMs ?? pingMs}ms ·{' '}
@@ -1024,10 +1024,10 @@ export function OfflineArena() {
         {/* Orta: Sayaç */}
         {isMatchLike && (
           <div
-            className={`rounded-lg border px-2 py-0.5 font-display text-xs font-bold tabular-nums backdrop-blur-sm sm:rounded-xl sm:px-5 sm:py-1.5 sm:text-lg ${
+            className={`rounded-md border px-1.5 py-0.5 font-display text-[11px] font-bold tabular-nums backdrop-blur-sm sm:rounded-xl sm:px-5 sm:py-1.5 sm:text-lg ${
               hud?.sudden
                 ? 'border-[var(--flame)] bg-[var(--flame)]/22 text-[var(--flame)]'
-                : 'border-white/12 bg-[#080b11]/78 text-white'
+                : 'border-white/12 bg-[#080b11]/76 text-white'
             }`}
           >
             {hud?.sudden ? t.suddenDeath : formatTimer(hud?.roundTime ?? 90)}

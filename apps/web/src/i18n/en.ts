@@ -93,6 +93,8 @@ export const en: TranslationDict = {
   autoFire: 'Auto-Fire',
   aimAssist: 'Aim Assist',
   haptics: 'Haptics',
+  screenShake: 'Screen Shake',
+  screenFlash: 'Screen Flash',
   editLayout: 'Customize Button Layout',
   editLayoutTitle: 'Touch Layout',
   editLayoutHint: 'Drag sticks and buttons anywhere you like. Adjust size and opacity live below.',

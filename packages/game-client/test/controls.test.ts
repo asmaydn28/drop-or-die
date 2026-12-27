@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CONTROL_SETTINGS,
+  MOBILE_CAMERA_MIN_ZOOM,
+  computeArenaCameraTarget,
+  computeLowHpPulse,
   computeTouchInput,
   createTouchInputSource,
   getActionButtonSizePx,
@@ -9,6 +12,8 @@ import {
   sanitizeControlSettings,
   updateMoveStickState,
 } from '@drop-or-die/game-client';
+import { Match } from '@drop-or-die/game-core';
+import { safeSettings } from '@drop-or-die/shared';
 
 describe('sanitizeControlSettings', () => {
   it('returns defaults for invalid or empty input', () => {
@@ -165,5 +170,66 @@ describe('responsive touch control sizing', () => {
       expect(smBtn).toBeGreaterThanOrEqual(46);
       expect(lgBtn).toBeGreaterThanOrEqual(smBtn);
     }
+  });
+});
+
+describe('mobile camera framing & low-HP pulse FX', () => {
+  it('follows local player at minZoom >= 0.65 on touch (844x390) while keeping PC framing unchanged', () => {
+    const match = new Match(3, safeSettings({ map: 3 }), [
+      { id: 'me', name: 'Local', color: '#ffb020', ci: 0, bot: false },
+      { id: 'far', name: 'Far', color: '#22e0ff', ci: 1, bot: false },
+    ]);
+    const me = match.byId('me')!;
+    const far = match.byId('far')!;
+    me.x = 400;
+    me.y = 850;
+    me.alive = true;
+    far.x = 2200;
+    far.y = 850;
+    far.alive = true;
+
+    const mobileCam = computeArenaCameraTarget({
+      mapW: match.mapW,
+      mapH: match.mapH,
+      viewW: 844,
+      viewH: 390,
+      players: match.players,
+      localPlayer: me,
+      corrX: 0,
+      corrY: 0,
+      lookAheadWorld: null,
+      isTouch: true,
+    });
+    expect(mobileCam.scale).toBeGreaterThanOrEqual(MOBILE_CAMERA_MIN_ZOOM);
+    expect(mobileCam.tx).toBeLessThan(900); // stays centered near local player
+
+    const pcCam = computeArenaCameraTarget({
+      mapW: match.mapW,
+      mapH: match.mapH,
+      viewW: 1280,
+      viewH: 720,
+      players: match.players,
+      localPlayer: me,
+      corrX: 0,
+      corrY: 0,
+      lookAheadWorld: null,
+      isTouch: false,
+    });
+    // PC zooms out to frame both far fighters across KALE
+    expect(pcCam.scale).toBeLessThan(mobileCam.scale);
+    expect(pcCam.tx).toBeGreaterThan(mobileCam.tx);
+  });
+
+  it('sanitizes screenShake/screenFlash toggles and pulses low-HP vignette only when hp <= 30', () => {
+    const clean = sanitizeControlSettings({ screenShake: false, screenFlash: false });
+    expect(clean.screenShake).toBe(false);
+    expect(clean.screenFlash).toBe(false);
+    expect(DEFAULT_CONTROL_SETTINGS.screenShake).toBe(true);
+    expect(DEFAULT_CONTROL_SETTINGS.screenFlash).toBe(true);
+
+    expect(computeLowHpPulse(100, true, 1.0)).toBe(0);
+    expect(computeLowHpPulse(31, true, 1.0)).toBe(0);
+    expect(computeLowHpPulse(20, false, 1.0)).toBe(0);
+    expect(computeLowHpPulse(15, true, 1.0)).toBeGreaterThan(0);
   });
 });

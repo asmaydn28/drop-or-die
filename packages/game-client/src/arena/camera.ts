@@ -10,6 +10,7 @@ export interface ArenaCameraInput {
   corrX: number;
   corrY: number;
   lookAheadWorld: { x: number; y: number } | null;
+  isTouch?: boolean;
 }
 
 export interface ArenaCameraTarget {
@@ -18,12 +19,27 @@ export interface ArenaCameraTarget {
   scale: number;
 }
 
+export const MOBILE_CAMERA_MIN_ZOOM = 0.65;
+
 /**
- * Unified dynamic camera framing used identically on mobile and PC:
- * zooms out smoothly as fighters spread across the arena and zooms in when close.
+ * Dynamic camera framing:
+ * - On PC: zooms out smoothly as fighters spread across the arena and zooms in when close.
+ * - On touch/mobile: enforces minZoom = 0.65 and follows the local fighter so characters remain
+ *   crisp and readable on phone screens (off-screen enemies use edge arrows).
  */
 export function computeArenaCameraTarget(input: ArenaCameraInput): ArenaCameraTarget {
-  const { mapW, mapH, viewW, viewH, players, localPlayer: me, corrX, corrY, lookAheadWorld } = input;
+  const {
+    mapW,
+    mapH,
+    viewW,
+    viewH,
+    players,
+    localPlayer: me,
+    corrX,
+    corrY,
+    lookAheadWorld,
+    isTouch = false,
+  } = input;
   const isLargeMap = mapW >= 2000;
   const alive = players.filter((p) => p.alive);
 
@@ -32,7 +48,20 @@ export function computeArenaCameraTarget(input: ArenaCameraInput): ArenaCameraTa
   let needW = isLargeMap ? 1680 : 1120;
   let needH = isLargeMap ? 880 : 660;
 
-  if (me && me.alive) {
+  if (isTouch && me && me.alive) {
+    const rx = me.x + corrX;
+    const ry = me.y + corrY;
+    let lookX = 0;
+    let lookY = 0;
+    if (lookAheadWorld) {
+      lookX = clamp((lookAheadWorld.x - rx) * 0.16, -96, 96);
+      lookY = clamp((lookAheadWorld.y - (ry - AIM_Y)) * 0.12, -56, 56);
+    }
+    tx = rx + lookX;
+    ty = ry - 48 + lookY;
+    needW = isLargeMap ? 1040 : 980;
+    needH = isLargeMap ? 560 : 520;
+  } else if (me && me.alive) {
     const rx = me.x + corrX;
     const ry = me.y + corrY;
     let x1 = rx;
@@ -88,8 +117,8 @@ export function computeArenaCameraTarget(input: ArenaCameraInput): ArenaCameraTa
     needH = clamp(y2 - y1 + 500, isLargeMap ? 660 : 500, Math.max(940, mapH + 80));
   }
 
-  const maxZoom = isLargeMap ? 1.12 : 1.48;
-  const minZoom = isLargeMap ? 0.28 : 0.34;
+  const maxZoom = isTouch ? (isLargeMap ? 1.05 : 1.24) : isLargeMap ? 1.12 : 1.48;
+  const minZoom = isTouch ? MOBILE_CAMERA_MIN_ZOOM : isLargeMap ? 0.28 : 0.34;
   const scale = clamp(Math.min(viewW / needW, viewH / needH), minZoom, maxZoom);
   const halfW = viewW / (2 * scale);
   const halfH = viewH / (2 * scale);
