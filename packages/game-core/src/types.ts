@@ -16,6 +16,7 @@ export interface PlayerAiState {
   patrolX: number;
   swapCd: number;
   lastDroppedPickupId: number;
+  decidedRockets?: WeakMap<BulletState, boolean>;
 }
 
 export interface PlayerState {

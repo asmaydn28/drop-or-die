@@ -983,4 +983,73 @@ describe('Homing rocket & runtime spawn clearance', () => {
       }
     }
   });
+
+  it('decides locked homing rocket dodge strictly once per rocket at easy ~8%, normal ~34%, hard ~72%', () => {
+    const trials = 1000;
+    const ticksPerTrial = 20;
+    const expected: Record<'easy' | 'normal' | 'hard', [number, number]> = {
+      easy: [0.05, 0.12],
+      normal: [0.28, 0.40],
+      hard: [0.66, 0.78],
+    };
+
+    for (const botLevel of ['easy', 'normal', 'hard'] as const) {
+      const clock = createManualClock(1000);
+      const rng = createSeededRng(botLevel === 'easy' ? 111 : botLevel === 'normal' ? 222 : 333);
+      const roster: RosterEntry[] = [
+        { id: 'bot1', name: 'Bot', color: '#ffb020', ci: 0, bot: true },
+        { id: 'enemy', name: 'Enemy', color: '#22e0ff', ci: 1, bot: false },
+      ];
+      const match = new Match(0, safeSettings({ map: 0, barrels: false, botLevel }), roster, { rng, clock });
+      match.phase = 'playing';
+
+      let dodged = 0;
+      for (let t = 0; t < trials; t++) {
+        const bot = placePlayer(match, 'bot1', 780, 820);
+        placePlayer(match, 'enemy', 1400, 820);
+        bot.rollCd = 0;
+        bot.rollT = 0;
+        bot.ai.jumpT = 0;
+        bot.ai.stuckT = 0;
+        bot.ai.lastX = bot.x;
+        bot.ai.lastY = bot.y;
+        bot.ai.decidedRockets = undefined;
+        bot.weapon = 'pistol';
+        bot.ammo = 10;
+
+        const rocket = {
+          x: 560,
+          y: 792,
+          vx: 680,
+          vy: 0,
+          dmg: WEAPONS.rocket.dmg,
+          own: 'enemy',
+          weapon: 'rocket' as const,
+          life: 2.0,
+          age: 0.25,
+          type: 'rocket' as const,
+          c: '#ff5a3c',
+          ci: 1,
+          targetId: 'bot1',
+          lockBroken: false,
+        };
+        match.bullets = [rocket];
+
+        let didDodge = false;
+        for (let k = 0; k < ticksPerTrial; k++) {
+          match.botThink(bot, FIXED_STEP, true);
+          if (bot.input.roll || bot.input.jump) {
+            didDodge = true;
+            break;
+          }
+        }
+        if (didDodge) dodged += 1;
+      }
+
+      const rate = dodged / trials;
+      const [lo, hi] = expected[botLevel];
+      expect(rate).toBeGreaterThanOrEqual(lo);
+      expect(rate).toBeLessThanOrEqual(hi);
+    }
+  });
 });

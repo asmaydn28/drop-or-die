@@ -1282,6 +1282,7 @@ export class Match {
     src: PlayerState | null,
     col?: string,
     weaponSource: WeaponKey | 'barrel' = 'barrel',
+    fallbackDir?: number,
   ): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     this.events.push({ t: 'boom', x, y, r: radius, c: col ?? '#ff7a18' });
@@ -1293,7 +1294,7 @@ export class Match {
       if (d < radius && this.los(x, y, o.x, o.y - 26)) {
         const fall = 1 - d / radius;
         const f = fall * 0.8 + 0.2;
-        const a = ang(x, y, o.x, o.y - 26);
+        const a = d < 8 && fallbackDir !== undefined ? fallbackDir : ang(x, y, o.x, o.y - 26);
         this.damage(o, dmg * f, src, a, 'boom', weaponSource);
         if (src && src !== o) {
           o.lastHitBy = src.id;
@@ -1464,6 +1465,7 @@ export class Match {
                 owner,
                 b.c,
                 'rocket',
+                ang(b.x - b.vx, b.y - b.vy, b.x, b.y),
               );
               exploded = true;
             } else {

@@ -193,6 +193,18 @@ export class WebSocketTransport implements Transport {
     this.activeRoomCode = code;
   }
 
+  reconnectNow(): void {
+    if (this.intentionalClose) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.connect();
+  }
+
   private sendImmediate(msg: ClientMessage): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     try {

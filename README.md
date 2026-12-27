@@ -102,18 +102,42 @@ npm run start         # Üretim HTTP + WebSocket sunucusu (tsx server.ts)
 - `NEXT_PUBLIC_WS_URL`: Ön yüz ve sunucu aynı Render servisindeyse **boş bırakın**. Ayrı barındırmada veya Capacitor mobil derlemede `wss://<servis>.onrender.com/ws` girin.
 - `MOBILE_EXPORT`: Yalnızca Capacitor statik derlemede `1` olarak verilir (`npm run build:mobile`).
 
-## Capacitor Android Kurulumu (Kendi Bilgisayarında)
+## Android APK Oluşturma (Capacitor 7 — Node.js `>=20`)
 
-```bash
-NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws npm run build:mobile
-npm install @capacitor/core @capacitor/cli @capacitor/android
-npx cap add android
-npx cap sync android
-npx cap open android
-```
+Proje `android/` klasörüyle hazır gelir (yatay ekran kilidi, tam ekran immersive mod, maç içinde geri tuşuyla duraklat menüsü, arka plana alınca ses durdurma ve öne gelince yeniden bağlanma aktiftir).
 
-## Gerçek Cihaz Mobil Test Listesi (Android & iPhone)
+1. **Bağımlılıkları kur:** `npm install`
+2. **Web paketini mobil için üret** (Render WebSocket adresini mutlaka ver, yoksa komut hata verip durur):
+   - **Windows PowerShell:**
+     ```powershell
+     $env:NEXT_PUBLIC_WS_URL="wss://<servis>.onrender.com/ws"; npm run build:mobile
+     ```
+   - **Windows CMD:**
+     ```cmd
+     set NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws && npm run build:mobile
+     ```
+   - **macOS / Linux:**
+     ```bash
+     NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws npm run build:mobile
+     ```
+3. **Android projesine eşitle ve Android Studio'da aç:**
+   ```bash
+   npx cap sync android
+   npx cap open android
+   ```
+4. **APK / AAB üret:** Android Studio → **Build → Build Bundle(s) / APK(s) → Build APK(s)** (veya Play Store için imzalı **Generate Signed App Bundle / APK**).
+5. **Güvenlik uyarısı:** İmza anahtarlarını (`.jks`, `.keystore`, `keystore.properties`, `key.properties`) ve `android/local.properties` dosyasını **ASLA Git'e ekleme**; bu dosyalar `.gitignore` içinde korunmaktadır.
 
-- **Android (Chrome & Capacitor):** Yatay ekran kilidi, tam ekran, geri tuşu, arka plana atınca sesin durması, dinamik kamera uzaklaşma/yakınlaşma ve Wi-Fi → mobil veri geçişinde otomatik yeniden bağlanmayı kontrol et.
-- **iPhone (Safari & Ana Ekrana Ekle):** `apple-touch-icon.png` (180×180), `manifest.webmanifest`, çentik (`safe-area-inset`) hizası, çift dokunmada zoom olmaması ve ilk dokunuşta ses/müziğin açılmasını doğrula.
+## iPhone Test Adımları (Safari — Ana Ekrana Ekle / PWA)
+
+Şu an yerel iOS (Xcode) projesi yoktur; iPhone'da PWA üzerinden tam ekran çalışır:
+
+1. Canlı Render adresini iPhone'da **Safari** ile aç.
+2. Alt ortadaki **Paylaş** simgesine dokun ve **Ana Ekrana Ekle** seçeneğini seç.
+3. Ana ekrandaki **DROP OR DIE** ikonundan (180×180 `apple-touch-icon.png`) oyunu aç; adres çubuğu olmadan tam ekran başlamalı.
+4. Telefonu yan çevir ve kontrol et: çentik/Dynamic Island hizası (`safe-area-inset`), tek satır kompakt üst HUD, çift dokunmada zoom olmaması, ilk dokunuşta ses/müziğin açılması, arka plana atıp geri dönünce sesin ve online bağlantının toparlanması.
+
+## Denge Simülasyonu ve Diğer Testler
+
+- **Android gerçek cihaz kontrolü:** Yatay kilit, tam ekran, maçta geri tuşuyla duraklatma menüsü, arka planda sesin susması ve Wi-Fi → mobil veri geçişinde otomatik yeniden bağlanma.
 - **Denge Simülasyonu:** `npx tsx scripts/sim.ts` komutu 4 bot × harita başına 200 tur çalıştırıp istatistik raporlar.

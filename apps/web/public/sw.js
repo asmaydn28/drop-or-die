@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drop-or-die-shell-v1';
+const CACHE_NAME = 'drop-or-die-shell-v2';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -59,7 +59,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/ws') ||
     url.pathname.startsWith('/healthz') ||
-    url.pathname.startsWith('/api/')
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/_next/')
   ) {
     return;
   }

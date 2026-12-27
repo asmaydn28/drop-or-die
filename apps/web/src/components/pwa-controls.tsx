@@ -15,6 +15,24 @@ export function PwaRegister() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (process.env.NODE_ENV !== 'production') {
+      void navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) {
+          void reg.unregister();
+        }
+      });
+      if ('caches' in window) {
+        void caches.keys().then((keys) => {
+          for (const key of keys) {
+            if (key.startsWith('drop-or-die-')) {
+              void caches.delete(key);
+            }
+          }
+        });
+      }
+      return;
+    }
+
     let refreshing = false;
     const onControllerChange = () => {
       if (refreshing) return;
@@ -25,7 +43,7 @@ export function PwaRegister() {
 
     const register = () => {
       navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then((reg) => {
           if (reg.waiting) setWaitingWorker(reg.waiting);
           reg.addEventListener('updatefound', () => {

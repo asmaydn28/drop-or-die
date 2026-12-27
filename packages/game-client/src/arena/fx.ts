@@ -33,13 +33,12 @@ export function computeLowHpPulse(hp: number, alive: boolean, clockT: number): n
 }
 
 /**
- * Converts a hit event's knockback direction (`ev.dir`: bullet travel direction) or explicit
- * attacker vector into the screen-space angle pointing TOWARD the attacker.
+ * Converts a hit event's travel angle in radians (`ev.dir`: vector from attacker/explosion/bullet
+ * toward the victim) into the screen-space angle pointing TOWARD the attacker across all 360 degrees.
  */
 export function computeAttackerAngle(dir: number): number {
-  // If projectile traveled right (dir > 0), attacker is to the left (PI).
-  // If projectile traveled left (dir < 0), attacker is to the right (0).
-  return dir >= 0 ? Math.PI : 0;
+  if (!Number.isFinite(dir)) return 0;
+  return Math.atan2(-Math.sin(dir), -Math.cos(dir));
 }
 
 /**

@@ -151,6 +151,7 @@ export function OfflineArena() {
     (controlSettings.touchMode === 'auto' && viewport.detectedTouch);
 
   const showRotateBlocker = inGame && showTouch && viewport.isPortrait;
+  const isCompactPhoneHud = showTouch && viewport.height > 0 && viewport.height < 500;
 
   const matchSettings = useMemo(
     () =>
@@ -263,11 +264,16 @@ export function OfflineArena() {
     return () => window.clearInterval(id);
   }, [mode]);
 
-  // Mobil / PWA / Capacitor yaşam döngüsü: arka plana atınca sesi durdur, geri tuşu desteği
+  // Mobil / PWA / Capacitor yaşam döngüsü: arka plana atınca sesi durdur, öne gelince bağlantıyı tazele, geri tuşu maçta duraklat menüsünü açsın
   useEffect(() => {
     return attachMobileLifecycle({
       soundEnabled,
       musicEnabled,
+      onForeground: () => {
+        if (mode === 'online' || mode === 'lobby' || mode === 'searching') {
+          transportRef.current?.reconnectNow();
+        }
+      },
       onBack: () => {
         if (layoutEditorOpen) {
           setLayoutEditorOpen(false);
@@ -295,14 +301,39 @@ export function OfflineArena() {
           setMode('menu');
           return true;
         }
-        if (mode === 'match') {
+        if (mode === 'match' || mode === 'online') {
+          if (hud?.phase !== 'matchend') {
+            arenaRef.current?.togglePause();
+            return true;
+          }
+          if (mode === 'online') {
+            transportRef.current?.disconnect();
+            transportRef.current = null;
+            setConnStatus('idle');
+            setClientId(null);
+            setRoomState(null);
+            setRoomError(null);
+            setQueueWaiting(0);
+            setQueueCountdownSec(null);
+            setSearchSec(0);
+            setOnlineSession(null);
+          }
           setMode('menu');
           return true;
         }
         return false;
       },
     });
-  }, [howToPlayOpen, layoutEditorOpen, mode, musicEnabled, profileOpen, settingsOpen, soundEnabled]);
+  }, [
+    howToPlayOpen,
+    hud?.phase,
+    layoutEditorOpen,
+    mode,
+    musicEnabled,
+    profileOpen,
+    settingsOpen,
+    soundEnabled,
+  ]);
 
   // Temizlik: bileşen ayrıldığında WebSocket bağlantısını kapat
   useEffect(() => {
@@ -962,124 +993,262 @@ export function OfflineArena() {
           />
         )}
 
-      {/* Üst HUD (güvenli alan uyumlu, mobilde kompakt görünüm) */}
-      <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1 sm:gap-2">
-        {/* Sol: Can + Silah + Tur/Harita */}
-        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-          {hud?.me && (
-            <div className="flex items-center gap-1 rounded-md border border-white/18 bg-[#06090f]/82 px-1.5 py-0.5 backdrop-blur-sm sm:gap-2.5 sm:rounded-xl sm:px-3 sm:py-1.5">
-              <div className="flex flex-col">
-                <span className="font-display text-[11px] font-bold leading-none tabular-nums text-white sm:text-base">
-                  {hud.me.hp}
-                </span>
-                <div className="mt-0.5 h-1 w-8 overflow-hidden rounded-full bg-white/15 sm:mt-1 sm:h-2 sm:w-20">
-                  <div
-                    className="h-full transition-all"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, hud.me.hp))}%`,
-                      backgroundColor:
-                        hud.me.hp > 55 ? '#9dff3c' : hud.me.hp > 26 ? '#ffb020' : '#ff3b30',
-                    }}
+      {/* Üst HUD (güvenli alan uyumlu; telefon yatay modda tek satır kompakt, PC'de değişmez) */}
+      {isCompactPhoneHud ? (
+        <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-nowrap items-center justify-between gap-1">
+          {/* Sol + Skorlar: tek satırda sıkışmadan sığan kompakt blok */}
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden">
+            {hud?.me && (
+              <div className="flex shrink-0 items-center gap-1 rounded-md border border-white/18 bg-[#06090f]/82 px-1.5 py-0.5 backdrop-blur-sm">
+                <div className="flex flex-col">
+                  <span className="font-display text-[10px] font-bold leading-none tabular-nums text-white">
+                    {hud.me.hp}
+                  </span>
+                  <div className="mt-0.5 h-1 w-7 overflow-hidden rounded-full bg-white/15">
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, hud.me.hp))}%`,
+                        backgroundColor:
+                          hud.me.hp > 55 ? '#9dff3c' : hud.me.hp > 26 ? '#ffb020' : '#ff3b30',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-0.5 border-l border-white/15 pl-1">
+                  <div>
+                    <div className="max-w-[44px] truncate font-display text-[7px] font-bold leading-tight tracking-wide text-white/95">
+                      {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
+                    </div>
+                    <div className="font-display text-[8px] font-bold leading-tight tabular-nums text-[var(--amber)]">
+                      {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="shrink-0 rounded-md border border-white/10 bg-[#080b11]/68 px-1.5 py-0.5 font-display text-[8px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm">
+              <span>
+                {hud?.round ?? 1}/{hud?.wins ?? 3}
+              </span>
+              <span className="mx-0.5 opacity-35">·</span>
+              <span className="text-[var(--amber)]">
+                {hud?.players.filter((p) => p.alive).length ?? 0}/{hud?.players.length ?? 0}
+              </span>
+            </div>
+
+            {isMatchLike && hud && (
+              <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-hidden">
+                {hud.players.map((p) => {
+                  const teamInfo = hud.teamMode && p.team !== undefined ? TEAMS[p.team] : null;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex shrink-0 items-center gap-0.5 rounded border bg-[#080b11]/72 px-1 py-0.5 text-[8px] leading-none backdrop-blur-sm ${
+                        p.alive ? 'border-white/12' : 'border-white/5 opacity-45'
+                      }`}
+                      style={teamInfo ? { borderColor: `${teamInfo.color}99` } : undefined}
+                    >
+                      {teamInfo ? (
+                        <span
+                          className="rounded px-0.5 font-display text-[7px] font-bold leading-tight text-[#080b11]"
+                          style={{ backgroundColor: teamInfo.color }}
+                        >
+                          {p.team === 0 ? 'M' : 'K'}
+                        </span>
+                      ) : (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-[1px]"
+                          style={{ backgroundColor: p.color }}
+                        />
+                      )}
+                      <span className="max-w-[26px] truncate font-medium text-white/90">
+                        {p.name.slice(0, 3)}
+                      </span>
+                      <span className="font-display font-bold tabular-nums text-[var(--amber)]">
+                        {p.score}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Sağ: Kompakt Sayaç + ≥40px Dokunma Hedefli Butonlar */}
+          <div className="flex shrink-0 flex-nowrap items-center gap-1">
+            {isMatchLike && (
+              <div
+                className={`shrink-0 rounded-md border px-1.5 py-0.5 font-display text-[10px] font-bold tabular-nums backdrop-blur-sm ${
+                  hud?.sudden
+                    ? 'border-[var(--flame)] bg-[var(--flame)]/22 text-[var(--flame)]'
+                    : 'border-white/12 bg-[#080b11]/76 text-white'
+                }`}
+              >
+                {hud?.sudden ? t.suddenDeath : formatTimer(hud?.roundTime ?? 90)}
+              </div>
+            )}
+
+            <div className="pointer-events-auto flex shrink-0 flex-nowrap items-center gap-1">
+              {!viewport.isIos && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-[40px] min-w-[40px] px-0"
+                  onClick={() => void viewport.requestLandscapeFullscreen()}
+                  title={t.fullscreen}
+                  aria-label={t.fullscreen}
+                >
+                  <Maximize2 className="h-4 w-4" />
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-[40px] min-w-[40px] px-0"
+                onClick={() => setSettingsOpen(true)}
+                title={t.settings}
+                aria-label={t.settings}
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-[40px] min-w-[40px] px-0"
+                onClick={() => arenaRef.current?.togglePause()}
+                title={hud?.paused ? t.resume : t.pause}
+                aria-label={hud?.paused ? t.resume : t.pause}
+              >
+                {hud?.paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="safe-hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1 sm:gap-2">
+          {/* Sol: Can + Silah + Tur/Harita */}
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            {hud?.me && (
+              <div className="flex items-center gap-1 rounded-md border border-white/18 bg-[#06090f]/82 px-1.5 py-0.5 backdrop-blur-sm sm:gap-2.5 sm:rounded-xl sm:px-3 sm:py-1.5">
+                <div className="flex flex-col">
+                  <span className="font-display text-[11px] font-bold leading-none tabular-nums text-white sm:text-base">
+                    {hud.me.hp}
+                  </span>
+                  <div className="mt-0.5 h-1 w-8 overflow-hidden rounded-full bg-white/15 sm:mt-1 sm:h-2 sm:w-20">
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, hud.me.hp))}%`,
+                        backgroundColor:
+                          hud.me.hp > 55 ? '#9dff3c' : hud.me.hp > 26 ? '#ffb020' : '#ff3b30',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 border-l border-white/15 pl-1 sm:gap-2 sm:pl-2.5">
+                  <WeaponSilhouette
+                    weapon={hud.me.weapon}
+                    color={hud.me.weapon ? WEAPONS[hud.me.weapon].c : '#f4ece1'}
+                    className="hidden h-4 w-9 sm:block"
                   />
-                </div>
-              </div>
-              <div className="flex items-center gap-1 border-l border-white/15 pl-1 sm:gap-2 sm:pl-2.5">
-                <WeaponSilhouette
-                  weapon={hud.me.weapon}
-                  color={hud.me.weapon ? WEAPONS[hud.me.weapon].c : '#f4ece1'}
-                  className="hidden h-4 w-9 sm:block"
-                />
-                <div>
-                  <div className="font-display text-[8px] font-bold leading-tight tracking-wide text-white/95 sm:text-xs">
-                    {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
-                  </div>
-                  <div className="font-display text-[9px] font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
-                    {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
+                  <div>
+                    <div className="font-display text-[8px] font-bold leading-tight tracking-wide text-white/95 sm:text-xs">
+                      {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
+                    </div>
+                    <div className="font-display text-[9px] font-bold leading-tight tabular-nums text-[var(--amber)] sm:text-sm">
+                      {hud.me.weapon ? `${hud.me.ammo}/${hud.me.maxAmmo}` : '∞'}
+                    </div>
                   </div>
                 </div>
               </div>
+            )}
+
+            <div className="rounded-md border border-white/10 bg-[#080b11]/64 px-1.5 py-0.5 font-display text-[8px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-[11px]">
+              {hud?.online && hud.roomCode ? (
+                <span className="hidden text-[var(--cyan)] md:inline">
+                  {hud.roomCode} · {hud.pingMs ?? pingMs}ms ·{' '}
+                </span>
+              ) : null}
+              <span>
+                {t.round} {hud?.round ?? 1}/{hud?.wins ?? 3}
+              </span>
+              <span className="mx-1 opacity-35 sm:mx-1.5">·</span>
+              <span className="text-[var(--amber)]">
+                {hud?.players.filter((p) => p.alive).length ?? 0}/{hud?.players.length ?? 0}
+              </span>
+              <span className="hidden md:inline">
+                <span className="mx-1.5 opacity-35">·</span>
+                <span className="text-[var(--amber)]">{hud?.mapName ?? MAPS[mapIdx]?.name}</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Orta: Sayaç */}
+          {isMatchLike && (
+            <div
+              className={`rounded-md border px-1.5 py-0.5 font-display text-[11px] font-bold tabular-nums backdrop-blur-sm sm:rounded-xl sm:px-5 sm:py-1.5 sm:text-lg ${
+                hud?.sudden
+                  ? 'border-[var(--flame)] bg-[var(--flame)]/22 text-[var(--flame)]'
+                  : 'border-white/12 bg-[#080b11]/76 text-white'
+              }`}
+            >
+              {hud?.sudden ? t.suddenDeath : formatTimer(hud?.roundTime ?? 90)}
             </div>
           )}
 
-          <div className="rounded-md border border-white/10 bg-[#080b11]/64 px-1.5 py-0.5 font-display text-[8px] font-bold tracking-wider tabular-nums text-white/85 backdrop-blur-sm sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-[11px]">
-            {hud?.online && hud.roomCode ? (
-              <span className="hidden text-[var(--cyan)] md:inline">
-                {hud.roomCode} · {hud.pingMs ?? pingMs}ms ·{' '}
-              </span>
-            ) : null}
-            <span>
-              {t.round} {hud?.round ?? 1}/{hud?.wins ?? 3}
-            </span>
-            <span className="mx-1 opacity-35 sm:mx-1.5">·</span>
-            <span className="text-[var(--amber)]">
-              {hud?.players.filter((p) => p.alive).length ?? 0}/{hud?.players.length ?? 0}
-            </span>
-            <span className="hidden md:inline">
-              <span className="mx-1.5 opacity-35">·</span>
-              <span className="text-[var(--amber)]">{hud?.mapName ?? MAPS[mapIdx]?.name}</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Orta: Sayaç */}
-        {isMatchLike && (
-          <div
-            className={`rounded-md border px-1.5 py-0.5 font-display text-[11px] font-bold tabular-nums backdrop-blur-sm sm:rounded-xl sm:px-5 sm:py-1.5 sm:text-lg ${
-              hud?.sudden
-                ? 'border-[var(--flame)] bg-[var(--flame)]/22 text-[var(--flame)]'
-                : 'border-white/12 bg-[#080b11]/76 text-white'
-            }`}
-          >
-            {hud?.sudden ? t.suddenDeath : formatTimer(hud?.roundTime ?? 90)}
-          </div>
-        )}
-
-        {/* Sağ: Kompakt kontrol butonları (≥44px dokunma hedefi) */}
-        <div className="pointer-events-auto flex items-center gap-1">
-          {!viewport.isIos && showTouch && (
+          {/* Sağ: Kompakt kontrol butonları (≥44px dokunma hedefi) */}
+          <div className="pointer-events-auto flex items-center gap-1">
+            {!viewport.isIos && showTouch && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-[44px] min-w-[44px] px-2"
+                onClick={() => void viewport.requestLandscapeFullscreen()}
+                title={t.fullscreen}
+              >
+                <Maximize2 className="h-4 w-4" />
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="hidden min-h-[44px] min-w-[44px] px-2 sm:inline-flex"
+              onClick={() => setShowPerf((prev) => !prev)}
+              title={`${t.perf} (F3)`}
+            >
+              <Activity className="h-4 w-4" />
+            </Button>
             <Button
               variant="secondary"
               size="sm"
               className="min-h-[44px] min-w-[44px] px-2"
-              onClick={() => void viewport.requestLandscapeFullscreen()}
-              title={t.fullscreen}
+              onClick={() => setSettingsOpen(true)}
+              title={t.settings}
             >
-              <Maximize2 className="h-4 w-4" />
+              <Settings className="h-4 w-4" />
             </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            className="hidden min-h-[44px] min-w-[44px] px-2 sm:inline-flex"
-            onClick={() => setShowPerf((prev) => !prev)}
-            title={`${t.perf} (F3)`}
-          >
-            <Activity className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-[44px] min-w-[44px] px-2"
-            onClick={() => setSettingsOpen(true)}
-            title={t.settings}
-          >
-            <Settings className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-[44px] min-w-[44px] px-2"
-            onClick={() => arenaRef.current?.togglePause()}
-            title={hud?.paused ? t.resume : t.pause}
-          >
-            {hud?.paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-          </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[44px] min-w-[44px] px-2"
+              onClick={() => arenaRef.current?.togglePause()}
+              title={hud?.paused ? t.resume : t.pause}
+            >
+              {hud?.paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Performans tanı kutusu (F3) */}
       {showPerf && hud && (
-        <div className="pointer-events-none absolute right-2 top-14 z-20 rounded-lg border border-[var(--cyan)]/40 bg-[#080b11]/88 px-3 py-1.5 font-mono text-[10px] leading-relaxed text-[var(--cyan)]">
+        <div
+          className={`pointer-events-none absolute right-2 z-20 rounded-lg border border-[var(--cyan)]/40 bg-[#080b11]/88 px-3 py-1.5 font-mono text-[10px] leading-relaxed text-[var(--cyan)] ${
+            isCompactPhoneHud ? 'top-12' : 'top-14'
+          }`}
+        >
           <div>
             FPS {hud.fps} · {hud.frameMs?.toFixed(1) ?? '16.7'} ms
           </div>
@@ -1101,7 +1270,9 @@ export function OfflineArena() {
         (connStatus === 'waking' || connStatus === 'reconnecting' || pingMs > 140) && (
           <div
             role="status"
-            className="pointer-events-none fixed left-1/2 top-14 z-20 -translate-x-1/2 rounded-lg border border-[var(--amber)]/70 bg-[#0d131d]/92 px-3 py-1 font-display text-[11px] font-bold tracking-wider text-[var(--amber)]"
+            className={`pointer-events-none fixed left-1/2 z-20 -translate-x-1/2 rounded-lg border border-[var(--amber)]/70 bg-[#0d131d]/92 px-3 py-1 font-display text-[11px] font-bold tracking-wider text-[var(--amber)] ${
+              isCompactPhoneHud ? 'top-12' : 'top-14'
+            }`}
           >
             {connStatus === 'waking'
               ? t.connWaking
@@ -1112,7 +1283,7 @@ export function OfflineArena() {
         )}
 
       {/* Öldürme akışı (kill feed — güvenli React çıktısı, üst sağ) */}
-      {isMatchLike && hud?.killFeed && hud.killFeed.length > 0 && !showPerf && (
+      {isMatchLike && !isCompactPhoneHud && hud?.killFeed && hud.killFeed.length > 0 && !showPerf && (
         <div className="safe-hud-top pointer-events-none absolute right-0 top-14 z-10 hidden w-48 flex-col gap-1 sm:flex">
           {hud.killFeed.map((kf) => (
             <div
@@ -1141,13 +1312,17 @@ export function OfflineArena() {
 
       {/* Seri / Çoklu Öldürme / Ani Ölüm afişi */}
       {hud?.banner && isMatchLike && (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2 rounded-xl border border-[var(--amber)]/70 bg-[#080b11]/85 px-4 py-1 font-display text-base font-bold tracking-widest text-[var(--amber)] sm:text-lg">
+        <div
+          className={`pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 rounded-xl border border-[var(--amber)]/70 bg-[#080b11]/85 px-4 py-1 font-display font-bold tracking-widest text-[var(--amber)] ${
+            isCompactPhoneHud ? 'top-12 text-sm' : 'top-14 text-base sm:text-lg'
+          }`}
+        >
           {hud.banner}
         </div>
       )}
 
-      {/* Kompakt skor çipleri (masaüstü / geniş ekranlarda sol üst alt) */}
-      {isMatchLike && (
+      {/* Kompakt skor çipleri (masaüstü / geniş ekranlarda sol üst alt; telefon yatay modda üst satırda) */}
+      {isMatchLike && !isCompactPhoneHud && (
         <div className="safe-hud-top pointer-events-none absolute left-0 top-14 z-10 hidden flex-wrap gap-1 sm:flex">
           {hud?.players.map((p) => {
             const teamInfo = hud.teamMode && p.team !== undefined ? TEAMS[p.team] : null;

@@ -1,7 +1,7 @@
 /**
  * Capacitor configuration for packaging apps/web/out as a native Android APK/AAB.
  * Note: Build web bundle first with:
- *   NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws MOBILE_EXPORT=1 npm run build
+ *   NEXT_PUBLIC_WS_URL=wss://<servis>.onrender.com/ws npm run build:mobile
  */
 const config = {
   appId: 'com.twoastudio.dropordie',

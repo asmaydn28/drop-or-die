@@ -260,20 +260,32 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     }
   }
 
-  // Dodge locked-on homing rockets (easy: rare, normal: moderate, hard: frequent)
+  // Dodge locked-on homing rockets — decided ONCE per rocket (easy: 8%, normal: 34%, hard: 72%)
   const dodgeChance = isEasy ? 0.08 : isHard ? 0.72 : 0.34;
+  let actedOnRocket = false;
   for (const b of ctx.bullets) {
     if (b.type !== 'rocket' || b.targetId !== p.id) continue;
     const distR = Math.hypot(p.x - b.x, p.y - AIM_Y - b.y);
-    if (distR < 340 && p.onGround && p.rollCd <= 0 && ctx.rng.next() < dodgeChance) {
+    if (distR >= 340) continue;
+    let decided = p.ai.decidedRockets;
+    if (!decided) {
+      decided = new WeakMap<BulletState, boolean>();
+      p.ai.decidedRockets = decided;
+    }
+    let shouldDodge = decided.get(b);
+    if (shouldDodge === undefined) {
+      shouldDodge = ctx.rng.next() < dodgeChance;
+      decided.set(b, shouldDodge);
+    }
+    if (!shouldDodge || actedOnRocket) continue;
+    if (p.onGround && p.rollCd <= 0) {
       inp.roll = true;
       mx = p.x >= b.x ? 1 : -1;
-      break;
-    }
-    if (distR < 260 && p.onGround && p.ai.jumpT <= 0 && ctx.rng.next() < dodgeChance * 0.6) {
+      actedOnRocket = true;
+    } else if (distR < 260 && p.onGround && p.rollT <= 0 && p.ai.jumpT <= 0) {
       inp.jump = true;
       p.ai.jumpT = 0.55;
-      break;
+      actedOnRocket = true;
     }
   }
 
@@ -449,6 +461,8 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
       let rocketNear = false;
       for (const b of ctx.bullets) {
         if (b.own === p.id || ctx.areTeammates(p, ctx.byId(b.own))) continue;
+        // Locked homing rockets already made their once-per-rocket dodge decision above
+        if (b.type === 'rocket' && b.targetId === p.id) continue;
         const bx = p.x - b.x;
         const by = p.y - 28 - b.y;
         const bd = Math.hypot(bx, by);

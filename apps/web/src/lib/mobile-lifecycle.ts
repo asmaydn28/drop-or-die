@@ -6,11 +6,13 @@ interface BackHandlerOptions {
   soundEnabled: boolean;
   musicEnabled: boolean;
   onBack?: () => boolean;
+  onForeground?: () => void;
 }
 
 /**
  * Attaches mobile/app lifecycle guards (works identically in PWA, browser, and Capacitor WebView):
  * - Suspends WebAudio immediately when backgrounded/hidden and restores cleanly on return.
+ * - Triggers optional foreground reconnect callback when returning to the app.
  * - Handles optional Android hardware back button if Capacitor App plugin is present at runtime.
  */
 export function attachMobileLifecycle(options: BackHandlerOptions): () => void {
@@ -26,6 +28,7 @@ export function attachMobileLifecycle(options: BackHandlerOptions): () => void {
       engine.setEnabled(options.soundEnabled);
       engine.setMusicEnabled(options.musicEnabled);
       if (options.soundEnabled) engine.unlock();
+      options.onForeground?.();
     }
   };
 

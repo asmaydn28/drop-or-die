@@ -14,3 +14,10 @@ apps/web/out/
 *.log
 *.tsbuildinfo
 .DS_Store
+# Android imzalama ve yerel dosyalar (ASLA git'e ekleme!)
+*.jks
+*.keystore
+keystore.properties
+key.properties
+android/local.properties
+android/app/google-services.json
