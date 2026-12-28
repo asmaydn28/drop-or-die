@@ -75,40 +75,47 @@ function computeTouchGeometry(
 
   let stickRadius = getStickRadiusPx(settings.controlSize, usableW, usableH);
   let btnSize = getActionButtonSizePx(settings.controlSize, usableW, usableH);
-  let fireBtnSize = Math.round(clampVal(btnSize * 0.78, 38, 70));
-  let btnGap = Math.round(clampVal(btnSize * 0.08, 4, 8));
+  let fireBtnSize = Math.round(clampVal(btnSize * 0.72, 36, 56));
+  let btnGap = Math.round(clampVal(btnSize * 0.085, 5, 8));
   const edgeOffsetPx = Math.round(clampVal(usableW * 0.012, 6, 12));
-  const stickBottomPx = Math.round(clampVal(usableH * 0.022, 6, 12));
+  const stickBottomPx = Math.round(clampVal(usableH * 0.016, 6, 9));
   const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.04, 2, 4));
 
-  const calcOrbit = (sR: number, bS: number, gap: number) => {
-    const minArcChordGap = Math.round(clampVal(bS * 0.08, 4, 8));
-    const minOrbitForNoOverlap = (bS + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
-    return Math.max(sR + bS / 2 + gap, minOrbitForNoOverlap);
+  // NİŞAN analoğunu eşit boşlukla oval biçimde saran yay hesabı (ZIPLA alt kenara hizalı -> YUVARLAN -> AL/AT)
+  const solveArc = (sR: number, bS: number, gap: number, bottom: number) => {
+    const orbit = sR + bS / 2 + gap;
+    const step = 2 * Math.asin(Math.min(0.99, (bS + gap) / (2 * orbit)));
+    const aJump = Math.asin(clampVal((bS / 2 - sR) / orbit, -0.5, 0));
+    const aRoll = aJump + step;
+    const aAl = aRoll + step;
+    const rawH = Math.max(
+      bottom + sR * 2,
+      bottom + sR + orbit * Math.sin(aAl) + bS / 2,
+      bottom + sR + orbit * Math.sin(aRoll) + bS / 2,
+    );
+    return { orbit, aJump, aRoll, aAl, rawH };
   };
 
-  // Çok dar/dikey veya çok kısa ekranlarda otomatik sığdırma (çakışma ve taşmayı önler)
-  let orbitRadius = calcOrbit(stickRadius, btnSize, btnGap);
-  const rawClusterH = stickBottomPx + stickRadius + orbitRadius + btnSize / 2;
-  const rawClusterW =
+  let arc = solveArc(stickRadius, btnSize, btnGap, stickBottomPx);
+  const maxAllowedH = usableH * 0.455;
+  const maxAllowedW = usableW * (settings.autoFire ? 0.42 : 0.48);
+  const rawW =
     guideSideOffsetPx +
     stickRadius +
-    orbitRadius +
+    arc.orbit * Math.cos(arc.aJump) +
     btnSize / 2 +
-    (settings.autoFire ? 0 : btnGap + fireBtnSize + 2);
-  const maxClusterH = Math.max(150, usableH - 48);
-  const maxClusterW = Math.max(160, usableW * (settings.autoFire ? 0.5 : 0.49));
+    (settings.autoFire ? 0 : btnGap + fireBtnSize);
   const fitScale = Math.min(
     1,
-    maxClusterH / Math.max(1, rawClusterH),
-    maxClusterW / Math.max(1, rawClusterW),
+    (maxAllowedH - stickBottomPx) / Math.max(1, arc.rawH - stickBottomPx),
+    maxAllowedW / Math.max(1, rawW),
   );
   if (fitScale < 0.999) {
-    stickRadius = Math.max(32, Math.round(stickRadius * fitScale));
-    btnSize = Math.max(38, Math.round(btnSize * fitScale));
-    btnGap = Math.max(3, Math.round(btnGap * fitScale));
-    fireBtnSize = Math.max(32, Math.round(fireBtnSize * fitScale));
-    orbitRadius = calcOrbit(stickRadius, btnSize, btnGap);
+    stickRadius = Math.max(34, Math.round(stickRadius * fitScale));
+    btnSize = Math.max(40, Math.round(btnSize * fitScale));
+    btnGap = Math.max(4, Math.round(btnGap * fitScale));
+    fireBtnSize = Math.max(34, Math.round(fireBtnSize * fitScale));
+    arc = solveArc(stickRadius, btnSize, btnGap, stickBottomPx);
   }
 
   const baseSize = stickRadius * 2;
@@ -118,23 +125,24 @@ function computeTouchGeometry(
   // Pasif rehber ve aktif analog halkası birebir aynı boyutta: dokununca ani büyüme yok.
   const guideSize = baseSize;
 
-  // Sağ analoğu yay şeklinde saran 3 aksiyon butonu (0° ZIPLA, 45° YUVARLAN, 90° AL/AT)
-  const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
-  const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const diag = orbitRadius * Math.SQRT1_2;
+  const centerSidePx = guideSideOffsetPx + stickRadius;
+  const centerBottomPx = stickBottomPx + stickRadius;
 
-  const alSidePx = Math.round(guideCenterSidePx - btnSize / 2);
-  const alBottomPx = Math.round(guideCenterBottomPx + orbitRadius - btnSize / 2);
+  const jumpSidePx = Math.round(centerSidePx + arc.orbit * Math.cos(arc.aJump) - btnSize / 2);
+  const jumpBottomPx = stickBottomPx;
 
-  const rollSidePx = Math.round(guideCenterSidePx + diag - btnSize / 2);
-  const rollBottomPx = Math.round(guideCenterBottomPx + diag - btnSize / 2);
+  const rollSidePx = Math.round(centerSidePx + arc.orbit * Math.cos(arc.aRoll) - btnSize / 2);
+  const rollBottomPx = Math.round(centerBottomPx + arc.orbit * Math.sin(arc.aRoll) - btnSize / 2);
 
-  const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
-  const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
+  const alSidePx = Math.max(
+    edgeOffsetPx,
+    Math.round(centerSidePx + arc.orbit * Math.cos(arc.aAl) - btnSize / 2),
+  );
+  const alBottomPx = Math.round(centerBottomPx + arc.orbit * Math.sin(arc.aAl) - btnSize / 2);
 
-  // Manuel ateş: başparmağın ZIPLA hizasından kolayca erişebileceği alt iç kenarda
-  const fireSidePx = Math.round(jumpSidePx + btnSize + btnGap + 2);
-  const fireBottomPx = Math.round(stickBottomPx + Math.max(0, (btnSize - fireBtnSize) * 0.25));
+  // Manuel ateş (autoFire kapalıyken): alt kenarda ZIPLA'nın hemen solunda
+  const fireSidePx = Math.round(jumpSidePx + btnSize + btnGap);
+  const fireBottomPx = stickBottomPx;
 
   const labelFontPx = Math.round(clampVal(btnSize * 0.195, 10, 16));
   const rollFontPx = Math.round(clampVal(btnSize * 0.145, 8.5, 13));

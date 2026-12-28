@@ -217,38 +217,38 @@ describe('responsive touch control sizing', () => {
       const smStick = getStickRadiusPx('sm', w, h);
       const mdStick = getStickRadiusPx('md', w, h);
       const lgStick = getStickRadiusPx('lg', w, h);
-      expect(smStick).toBeGreaterThanOrEqual(40);
-      expect(lgStick).toBeLessThanOrEqual(82);
+      expect(smStick).toBeGreaterThanOrEqual(38);
+      expect(lgStick).toBeLessThanOrEqual(66);
       expect(mdStick).toBeGreaterThanOrEqual(smStick);
       expect(lgStick).toBeGreaterThanOrEqual(mdStick);
 
       const smBtn = getActionButtonSizePx('sm', w, h);
       const mdBtn = getActionButtonSizePx('md', w, h);
       const lgBtn = getActionButtonSizePx('lg', w, h);
-      expect(smBtn).toBeGreaterThanOrEqual(46);
-      expect(lgBtn).toBeLessThanOrEqual(94);
+      expect(smBtn).toBeGreaterThanOrEqual(48);
+      expect(lgBtn).toBeLessThanOrEqual(86);
       expect(mdBtn).toBeGreaterThanOrEqual(smBtn);
       expect(lgBtn).toBeGreaterThanOrEqual(mdBtn);
     }
 
-    // iPhone 11 (896x414): md and lg are comfortably sized for thumb play
-    expect(getStickRadiusPx('md', 896, 414)).toBe(52);
-    expect(getActionButtonSizePx('md', 896, 414)).toBe(64);
-    expect(getStickRadiusPx('lg', 896, 414)).toBe(64);
-    expect(getActionButtonSizePx('lg', 896, 414)).toBe(82);
+    // iPhone 11 (896x414): md and lg stay comfortably sized in the tight oval arc
+    expect(getStickRadiusPx('md', 896, 414)).toBe(46);
+    expect(getActionButtonSizePx('md', 896, 414)).toBe(61);
+    expect(getStickRadiusPx('lg', 896, 414)).toBe(52);
+    expect(getActionButtonSizePx('lg', 896, 414)).toBe(75);
 
     // Distinct S/M/L separation on both iPhone 11 and iPad
     const phoneSm = getActionButtonSizePx('sm', 896, 414);
     const phoneMd = getActionButtonSizePx('md', 896, 414);
     const phoneLg = getActionButtonSizePx('lg', 896, 414);
     expect(phoneMd - phoneSm).toBeGreaterThanOrEqual(8);
-    expect(phoneLg - phoneMd).toBeGreaterThanOrEqual(14);
+    expect(phoneLg - phoneMd).toBeGreaterThanOrEqual(12);
 
     const padSm = getActionButtonSizePx('sm', 1024, 768);
     const padMd = getActionButtonSizePx('md', 1024, 768);
     const padLg = getActionButtonSizePx('lg', 1024, 768);
     expect(padMd - padSm).toBeGreaterThanOrEqual(10);
-    expect(padLg - padMd).toBeGreaterThanOrEqual(10);
+    expect(padLg - padMd).toBeGreaterThanOrEqual(9);
   });
 });
 
