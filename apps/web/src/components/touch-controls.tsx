@@ -15,6 +15,9 @@ import {
   type TouchInputSource,
 } from '@drop-or-die/game-client';
 import type { TranslationDict } from '@/i18n/tr';
+import type { SafeAreaInsets } from '@/hooks/use-viewport';
+
+const ZERO_INSETS: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 function clampVal(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -23,6 +26,10 @@ function clampVal(v: number, min: number, max: number): number {
 interface TouchGeometry {
   safeW: number;
   safeH: number;
+  insetTop: number;
+  insetRight: number;
+  insetBottom: number;
+  insetLeft: number;
   stickRadius: number;
   baseSize: number;
   knobSize: number;
@@ -48,27 +55,40 @@ interface TouchGeometry {
   anchorLeashPx: number;
 }
 
-function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: number): TouchGeometry {
+function computeTouchGeometry(
+  settings: ControlSettings,
+  viewW: number,
+  viewH: number,
+  insets: SafeAreaInsets = ZERO_INSETS,
+): TouchGeometry {
   const safeW = Math.max(320, viewW || 667);
   const safeH = Math.max(300, viewH || 375);
-  const stickRadius = getStickRadiusPx(settings.controlSize, safeW, safeH);
+  const insetTop = Math.max(0, Math.round(insets.top || 0));
+  const insetRight = Math.max(0, Math.round(insets.right || 0));
+  const insetBottom = Math.max(0, Math.round(insets.bottom || 0));
+  const insetLeft = Math.max(0, Math.round(insets.left || 0));
+
+  const usableW = Math.max(320, safeW - insetLeft - insetRight);
+  const usableH = Math.max(280, safeH - insetTop - insetBottom);
+
+  const stickRadius = getStickRadiusPx(settings.controlSize, usableW, usableH);
   const baseSize = stickRadius * 2;
   const knobSize = Math.round(stickRadius * 0.72);
-  const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
+  const maxTravel = Math.max(18, stickRadius - knobSize * 0.36);
 
   // Pasif rehber ve aktif analog halkası birebir aynı boyutta: dokununca ani büyüme yok.
   const guideSize = baseSize;
-  const btnSize = getActionButtonSizePx(settings.controlSize, safeW, safeH);
-  const fireBtnSize = Math.round(clampVal(btnSize * 0.78, 36, 68));
-  const btnGap = Math.round(clampVal(btnSize * 0.08, 4, 8));
-  const edgeOffsetPx = Math.round(clampVal(safeW * 0.014, 8, 16));
-  const stickBottomPx = Math.round(clampVal(safeH * 0.022, 8, 14));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.04, 2, 5));
+  const btnSize = getActionButtonSizePx(settings.controlSize, usableW, usableH);
+  const fireBtnSize = Math.round(clampVal(btnSize * 0.8, 34, 54));
+  const btnGap = Math.round(clampVal(btnSize * 0.09, 4, 7));
+  const edgeOffsetPx = Math.round(clampVal(usableW * 0.012, 6, 12));
+  const stickBottomPx = Math.round(clampVal(usableH * 0.02, 6, 12));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.04, 2, 4));
 
-  // Sağ analoğu daha kompakt yay şeklinde saran 3 aksiyon butonu (0° ZIPLA, 45° YUVARLAN, 90° AL/AT)
+  // Sağ analoğu kompakt yay şeklinde saran 3 aksiyon butonu (0° ZIPLA, 45° YUVARLAN, 90° AL/AT)
   const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
   const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const minArcChordGap = Math.round(clampVal(btnSize * 0.08, 4, 8));
+  const minArcChordGap = Math.round(clampVal(btnSize * 0.09, 4, 7));
   const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
   const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
   const diag = orbitRadius * Math.SQRT1_2;
@@ -82,13 +102,13 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
   const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
 
-  // Manuel ateş: kompakt (%78), başparmağın ZIPLA hizasından kolayca erişebileceği alt iç kenarda
+  // Manuel ateş: kompakt (%80), başparmağın ZIPLA hizasından kolayca erişebileceği alt iç kenarda
   const fireSidePx = Math.round(jumpSidePx + btnSize + btnGap + 2);
   const fireBottomPx = Math.round(stickBottomPx + Math.max(0, (btnSize - fireBtnSize) * 0.25));
 
-  const labelFontPx = Math.round(clampVal(btnSize * 0.19, 11, 16));
-  const rollFontPx = Math.round(clampVal(btnSize * 0.155, 9, 14));
-  const fireFontPx = Math.round(clampVal(fireBtnSize * 0.23, 9, 14));
+  const labelFontPx = Math.round(clampVal(btnSize * 0.19, 9, 13));
+  const rollFontPx = Math.round(clampVal(btnSize * 0.145, 7.5, 11));
+  const fireFontPx = Math.round(clampVal(fireBtnSize * 0.22, 8, 12));
 
   const zonePadPx = Math.round(stickRadius * 0.72);
   const anchorLeashPx = Math.round(stickRadius * 0.26);
@@ -96,6 +116,10 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   return {
     safeW,
     safeH,
+    insetTop,
+    insetRight,
+    insetBottom,
+    insetLeft,
     stickRadius,
     baseSize,
     knobSize,
@@ -122,7 +146,7 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   };
 }
 
-/** Convert base screen-corner coordinates + user offset into safely clamped screen left/top px. */
+/** Convert base safe-area-aware screen coordinates + user offset into safely clamped screen left/top px. */
 function getElementScreenBox(
   key: ControlElementKey,
   geom: TouchGeometry,
@@ -136,35 +160,44 @@ function getElementScreenBox(
   let baseBottom = geom.stickBottomPx;
   let size = geom.btnSize;
 
+  const leftFromSide = (sideOffset: number, elSize: number, onRight: boolean): number =>
+    onRight
+      ? geom.safeW - geom.insetRight - sideOffset - elSize
+      : geom.insetLeft + sideOffset;
+
   if (key === 'move') {
     size = geom.guideSize;
-    baseLeft = leftIsMove ? geom.guideSideOffsetPx : geom.safeW - geom.guideSideOffsetPx - size;
+    baseLeft = leftFromSide(geom.guideSideOffsetPx, size, !leftIsMove);
     baseBottom = geom.stickBottomPx;
   } else if (key === 'aim') {
     size = geom.guideSize;
-    baseLeft = leftIsMove ? geom.safeW - geom.guideSideOffsetPx - size : geom.guideSideOffsetPx;
+    baseLeft = leftFromSide(geom.guideSideOffsetPx, size, leftIsMove);
     baseBottom = geom.stickBottomPx;
   } else if (key === 'pick') {
     size = geom.btnSize;
-    baseLeft = leftIsMove ? geom.safeW - geom.alSidePx - size : geom.alSidePx;
+    baseLeft = leftFromSide(geom.alSidePx, size, leftIsMove);
     baseBottom = geom.alBottomPx;
   } else if (key === 'roll') {
     size = geom.btnSize;
-    baseLeft = leftIsMove ? geom.safeW - geom.rollSidePx - size : geom.rollSidePx;
+    baseLeft = leftFromSide(geom.rollSidePx, size, leftIsMove);
     baseBottom = geom.rollBottomPx;
   } else if (key === 'fire') {
     size = geom.fireBtnSize;
-    baseLeft = leftIsMove ? geom.safeW - geom.fireSidePx - size : geom.fireSidePx;
+    baseLeft = leftFromSide(geom.fireSidePx, size, leftIsMove);
     baseBottom = geom.fireBottomPx;
   } else {
     size = geom.btnSize;
-    baseLeft = leftIsMove ? geom.safeW - geom.jumpSidePx - size : geom.jumpSidePx;
+    baseLeft = leftFromSide(geom.jumpSidePx, size, leftIsMove);
     baseBottom = geom.jumpBottomPx;
   }
 
-  const baseTop = geom.safeH - baseBottom - size;
-  const left = clampVal(baseLeft + off.x, 6, Math.max(6, geom.safeW - size - 6));
-  const top = clampVal(baseTop + off.y, 48, Math.max(48, geom.safeH - size - 6));
+  const baseTop = geom.safeH - geom.insetBottom - baseBottom - size;
+  const minLeft = geom.insetLeft + 6;
+  const maxLeft = Math.max(minLeft, geom.safeW - geom.insetRight - size - 6);
+  const minTop = geom.insetTop + 44;
+  const maxTop = Math.max(minTop, geom.safeH - geom.insetBottom - size - 6);
+  const left = clampVal(baseLeft + off.x, minLeft, maxLeft);
+  const top = clampVal(baseTop + off.y, minTop, maxTop);
   return { left, top, size };
 }
 
@@ -172,10 +205,14 @@ function getZoneBox(
   guideBox: { left: number; top: number; size: number },
   geom: TouchGeometry,
 ): { left: number; top: number; width: number; height: number } {
-  const left = clampVal(guideBox.left - geom.zonePadPx, 0, Math.max(0, geom.safeW - guideBox.size));
-  const top = clampVal(guideBox.top - geom.zonePadPx, 52, Math.max(52, geom.safeH - guideBox.size));
-  const right = clampVal(guideBox.left + guideBox.size + geom.zonePadPx, left + guideBox.size, geom.safeW);
-  const bottom = clampVal(guideBox.top + guideBox.size + geom.zonePadPx, top + guideBox.size, geom.safeH);
+  const minLeft = geom.insetLeft;
+  const maxRight = geom.safeW - geom.insetRight;
+  const minTop = geom.insetTop + 44;
+  const maxBottom = geom.safeH - geom.insetBottom;
+  const left = clampVal(guideBox.left - geom.zonePadPx, minLeft, Math.max(minLeft, maxRight - guideBox.size));
+  const top = clampVal(guideBox.top - geom.zonePadPx, minTop, Math.max(minTop, maxBottom - guideBox.size));
+  const right = clampVal(guideBox.left + guideBox.size + geom.zonePadPx, left + guideBox.size, maxRight);
+  const bottom = clampVal(guideBox.top + guideBox.size + geom.zonePadPx, top + guideBox.size, maxBottom);
   return {
     left,
     top,
@@ -189,6 +226,7 @@ interface TouchControlsProps {
   settings: ControlSettings;
   viewW: number;
   viewH: number;
+  insets?: SafeAreaInsets;
   hasWeapon: boolean;
   nearPickupLabel: string | null;
   t: TranslationDict;
@@ -196,11 +234,10 @@ interface TouchControlsProps {
 }
 
 /**
- * İki başparmaklı mobil dokunmatik kontrol katmanı:
- * - Sol analog (%42 alan): yalnızca yatay hareket (+ aşağı itip ZIPLA: platformdan inme).
- * - Sağ analog (%42 alan): dokununca otomatik nişan + ateş; sürükleyince manuel nişan + ateş;
- *   silahsızken dokunulduğunda baktığı yöne/en yakın rakibe, sürüklendiğinde sürüklenen yöne yumruk atar.
- * - YUMRUK butonu kaldırıldı: sadece AL/AT, YUVARLAN ve ZIPLA butonları kalır.
+ * İki başparmaklı mobil dokunmatik kontrol katmanı (safe-area uyumlu):
+ * - Sol analog: yalnızca yatay hareket (+ aşağı itip ZIPLA: platformdan inme).
+ * - Sağ analog: sabit odaklı; dokununca otomatik nişan + ateş, sürükleyince manuel nişan.
+ * - Kompakt yay dizilimli AL/AT, YUVARLAN, ZIPLA ve Auto-Fire kapalıyken küçük ATEŞ butonu.
  * - Tüm analog rehber halkaları ve butonlar kullanıcının özel konum/boyut/şeffaflık ayarlarını uygular.
  */
 export function TouchControls({
@@ -208,6 +245,7 @@ export function TouchControls({
   settings,
   viewW,
   viewH,
+  insets = ZERO_INSETS,
   hasWeapon,
   nearPickupLabel,
   t,
@@ -231,7 +269,7 @@ export function TouchControls({
     onUserGestureRef.current = onUserGesture;
   }, [onUserGesture]);
 
-  const geom = computeTouchGeometry(settings, viewW, viewH);
+  const geom = computeTouchGeometry(settings, viewW, viewH, insets);
   const { stickRadius, baseSize, knobSize, maxTravel, anchorLeashPx } = geom;
 
   const moveGuideBox = getElementScreenBox('move', geom, settings.leftHanded, settings.layoutOffsets);
@@ -748,6 +786,7 @@ interface TouchLayoutEditorProps {
   settings: ControlSettings;
   viewW: number;
   viewH: number;
+  insets?: SafeAreaInsets;
   t: TranslationDict;
   onSave: (next: ControlSettings) => void;
   onClose: () => void;
@@ -757,13 +796,14 @@ const EDITOR_ELEMENTS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'r
 
 /**
  * Etkileşimli dokunmatik düzenleyici:
- * Oyuncu HAREKET/NİŞAN analoglarını ve AL/YUVARLAN/ZIPLA butonlarını parmakla veya fareyle sürükler,
+ * Oyuncu HAREKET/NİŞAN analoglarını ve AL/YUVARLAN/ZIPLA/ATEŞ butonlarını parmakla veya fareyle sürükler,
  * boyut (S/M/L) ve şeffaflık (%25-%100) değerlerini canlı olarak görüp kaydeder.
  */
 export function TouchLayoutEditor({
   settings,
   viewW,
   viewH,
+  insets = ZERO_INSETS,
   t,
   onSave,
   onClose,
@@ -782,7 +822,7 @@ export function TouchLayoutEditor({
     origOffY: number;
   } | null>(null);
 
-  const geom = computeTouchGeometry(draft, viewW, viewH);
+  const geom = computeTouchGeometry(draft, viewW, viewH, insets);
 
   const handlePointerDown = (key: ControlElementKey, e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();

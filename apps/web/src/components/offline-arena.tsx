@@ -926,6 +926,7 @@ export function OfflineArena() {
             settings={controlSettings}
             viewW={viewport.width}
             viewH={viewport.height}
+            insets={viewport.insets}
             t={t}
             onSave={handleChangeControls}
             onClose={() => setLayoutEditorOpen(false)}
@@ -974,6 +975,7 @@ export function OfflineArena() {
             settings={controlSettings}
             viewW={viewport.width}
             viewH={viewport.height}
+            insets={viewport.insets}
             hasWeapon={Boolean(hud?.me?.weapon)}
             nearPickupLabel={hud?.nearPickupLabel ?? null}
             t={t}
@@ -1535,6 +1537,7 @@ export function OfflineArena() {
           settings={controlSettings}
           viewW={viewport.width}
           viewH={viewport.height}
+          insets={viewport.insets}
           t={t}
           onSave={handleChangeControls}
           onClose={() => setLayoutEditorOpen(false)}

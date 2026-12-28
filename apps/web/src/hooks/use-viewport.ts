@@ -17,12 +17,22 @@ interface NavigatorWithWakeLock {
   };
 }
 
+export interface SafeAreaInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+const ZERO_INSETS: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
 export interface ViewportInfo {
   width: number;
   height: number;
   isPortrait: boolean;
   isIos: boolean;
   detectedTouch: boolean;
+  insets: SafeAreaInsets;
   requestLandscapeFullscreen: () => Promise<boolean>;
 }
 
@@ -31,11 +41,18 @@ export interface ViewportInfo {
  * tam ekran + yatay kilitleme ve maç sırasında Wake Lock yönetimi.
  */
 export function useViewport(keepAwake: boolean): ViewportInfo {
-  const [info, setInfo] = useState({
+  const [info, setInfo] = useState<{
+    width: number;
+    height: number;
+    isIos: boolean;
+    detectedTouch: boolean;
+    insets: SafeAreaInsets;
+  }>({
     width: 1280,
     height: 720,
     isIos: false,
     detectedTouch: false,
+    insets: ZERO_INSETS,
   });
 
   useEffect(() => {
@@ -46,6 +63,13 @@ export function useViewport(keepAwake: boolean): ViewportInfo {
     let touch = detectTouchDevice();
 
     const root = document.documentElement;
+    const probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText =
+      'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+      'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
+    document.body.appendChild(probe);
+
     let busy = false;
     const sync = () => {
       if (busy) return;
@@ -55,13 +79,31 @@ export function useViewport(keepAwake: boolean): ViewportInfo {
         const w = Math.round(vv ? vv.width : window.innerWidth);
         const h = Math.round(vv ? vv.height : window.innerHeight);
         const t = Math.round(vv ? vv.offsetTop : 0);
+        const cs = getComputedStyle(probe);
+        const top = Math.max(0, Math.round(parseFloat(cs.paddingTop) || 0));
+        const right = Math.max(0, Math.round(parseFloat(cs.paddingRight) || 0));
+        const bottom = Math.max(0, Math.round(parseFloat(cs.paddingBottom) || 0));
+        const left = Math.max(0, Math.round(parseFloat(cs.paddingLeft) || 0));
         root.style.setProperty('--vvw', `${w}px`);
         root.style.setProperty('--vvh', `${h}px`);
         root.style.setProperty('--vvt', `${t}px`);
         setInfo((prev) =>
-          prev.width === w && prev.height === h && prev.isIos === ios && prev.detectedTouch === touch
+          prev.width === w &&
+          prev.height === h &&
+          prev.isIos === ios &&
+          prev.detectedTouch === touch &&
+          prev.insets.top === top &&
+          prev.insets.right === right &&
+          prev.insets.bottom === bottom &&
+          prev.insets.left === left
             ? prev
-            : { width: w, height: h, isIos: ios, detectedTouch: touch },
+            : {
+                width: w,
+                height: h,
+                isIos: ios,
+                detectedTouch: touch,
+                insets: { top, right, bottom, left },
+              },
         );
       } finally {
         busy = false;
@@ -95,6 +137,7 @@ export function useViewport(keepAwake: boolean): ViewportInfo {
       window.removeEventListener('pointerdown', onPointerDown);
       window.visualViewport?.removeEventListener('resize', sync);
       window.visualViewport?.removeEventListener('scroll', sync);
+      probe.remove();
     };
   }, []);
 
@@ -152,6 +195,7 @@ export function useViewport(keepAwake: boolean): ViewportInfo {
     isPortrait: info.height > info.width,
     isIos: info.isIos,
     detectedTouch: info.detectedTouch,
+    insets: info.insets,
     requestLandscapeFullscreen,
   };
 }
