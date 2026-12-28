@@ -18,6 +18,38 @@ function isPickupGoal(goal: PlayerState | PickupState): goal is PickupState {
   return 'kind' in goal;
 }
 
+function wrapAngle(a: number): number {
+  let d = a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function approachAngle(current: number, target: number, maxStep: number): number {
+  const diff = wrapAngle(target - current);
+  if (Math.abs(diff) <= maxStep) return target;
+  return current + Math.sign(diff) * maxStep;
+}
+
+function weaponTier(key: keyof typeof WEAPONS | null | undefined): number {
+  switch (key) {
+    case 'rocket':
+      return 5;
+    case 'sniper':
+      return 4.5;
+    case 'rifle':
+      return 4;
+    case 'shotgun':
+      return 3.2;
+    case 'uzi':
+      return 2.4;
+    case 'pistol':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 export interface BotContext {
   readonly settings: MatchSettings;
   readonly map: MapDef;
@@ -77,7 +109,7 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     p.ai.lastX = p.x;
     p.ai.lastY = p.y;
   }
-  if (p.ai.stuckT > (isHard ? 0.52 : 0.65)) {
+  if (p.ai.stuckT > (isHard ? 0.48 : 0.62)) {
     p.ai.stuckT = 0;
     p.ai.lastX = p.x;
     p.ai.lastY = p.y;
@@ -91,25 +123,33 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
       } else {
         inp.jump = true;
       }
-      p.ai.jumpT = 0.52;
+      p.ai.jumpT = 0.5;
     }
   }
 
   const needsGun = !p.weapon || p.ammo <= 0;
+  const curTier = needsGun ? 0 : weaponTier(p.weapon);
   if (p.ai.t <= 0) {
     p.ai.t = isHard
-      ? 0.14 + ctx.rng.next() * 0.12
+      ? 0.12 + ctx.rng.next() * 0.1
       : isEasy
-        ? 0.38 + ctx.rng.next() * 0.24
-        : 0.22 + ctx.rng.next() * 0.18;
+        ? 0.36 + ctx.rng.next() * 0.24
+        : 0.2 + ctx.rng.next() * 0.16;
 
     let en: PlayerState | null = null;
     let ed = 1e9;
+    let bestScore = 1e9;
     for (const o of ctx.players) {
       if (o === p || !o.alive || ctx.areTeammates(p, o)) continue;
       const rawD = Math.hypot(o.x - p.x, o.y - p.y);
-      const scoreD = isHard ? rawD * (0.72 + (o.hp / PLAYER_MAX_HP) * 0.38) : rawD;
-      if (scoreD < ed) {
+      const hpFactor = isHard
+        ? 0.62 + (o.hp / PLAYER_MAX_HP) * 0.48
+        : !isEasy
+          ? 0.8 + (o.hp / PLAYER_MAX_HP) * 0.25
+          : 1.0;
+      const scoreD = rawD * hpFactor;
+      if (scoreD < bestScore) {
+        bestScore = scoreD;
         ed = rawD;
         en = o;
       }
@@ -117,6 +157,7 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     p.ai.target = en;
 
     let wpk: PickupState | null = null;
+    let wpScore = 1e9;
     let wpd = 1e9;
     let hpk: PickupState | null = null;
     let hpd = 1e9;
@@ -125,12 +166,18 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
       const d = Math.hypot(k.x - p.x, k.y - (p.y - 26));
       if (k.kind === 'weapon' && k.ammo > 0) {
         if (!canSwapUpgrade && k.id === p.ai.lastDroppedPickupId) continue;
-        if (!needsGun && k.ammo <= Math.max(p.ammo + 3, 4)) continue;
-        if (d < wpd) {
+        const pickTier = weaponTier(k.w);
+        const isAmmoUpgrade = k.ammo > Math.max(p.ammo + 3, 4);
+        const isTierUpgrade = !isEasy && pickTier >= curTier + 1.5 && k.ammo >= 3 && d < (isHard ? 280 : 190);
+        if (!needsGun && !isAmmoUpgrade && !isTierUpgrade) continue;
+        // Normal & Hard prefer stronger nearby guns; Easy grabs whatever is closest
+        const weighted = isEasy ? d : d / (1 + pickTier * 0.14);
+        if (weighted < wpScore) {
+          wpScore = weighted;
           wpd = d;
           wpk = k;
         }
-      } else if (k.kind === 'health' && p.hp <= (isHard ? 72 : isEasy ? 50 : 60)) {
+      } else if (k.kind === 'health' && p.hp <= (isHard ? 74 : isEasy ? 50 : 64)) {
         if (d < hpd) {
           hpd = d;
           hpk = k;
@@ -138,11 +185,12 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
       }
     }
 
-    const fleeForHealth = hpk && p.hp < (isHard ? 55 : isEasy ? 30 : 40) && hpd < (isHard ? 640 : 400);
+    const fleeForHealth =
+      hpk && p.hp < (isHard ? 52 : isEasy ? 30 : 44) && hpd < (isHard ? 680 : isEasy ? 380 : 480);
     if (fleeForHealth) {
       p.ai.goal = hpk;
     } else if (needsGun) {
-      const meleeEngageDist = isEasy ? 105 : isHard ? 84 : 94;
+      const meleeEngageDist = isEasy ? 105 : isHard ? 88 : 96;
       if (wpk && (!en || ed > meleeEngageDist)) {
         p.ai.goal = wpk;
       } else if (en && ed <= meleeEngageDist) {
@@ -151,7 +199,16 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
         p.ai.goal = hpk ?? en;
       }
     } else if (en) {
-      if (canSwapUpgrade && p.ammo <= 2 && wpk && wpd < 340 && (!isEasy || ctx.rng.next() < 0.35)) {
+      const wantsUpgradeSwap =
+        canSwapUpgrade &&
+        wpk &&
+        ((p.ammo <= 2 && wpd < 360 && (!isEasy || ctx.rng.next() < 0.35)) ||
+          (!isEasy &&
+            weaponTier(wpk.w) >= curTier + 1.5 &&
+            wpk.ammo >= 3 &&
+            wpd < (isHard ? 260 : 180) &&
+            ed > 180));
+      if (wantsUpgradeSwap) {
         p.ai.goal = wpk;
       } else {
         p.ai.goal = en;
@@ -160,7 +217,7 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
       p.ai.goal = wpk ?? hpk;
     }
 
-    const strafeFlipChance = isHard ? 0.4 : isEasy ? 0.2 : 0.3;
+    const strafeFlipChance = isHard ? 0.44 : isEasy ? 0.18 : 0.32;
     if (ctx.rng.next() < strafeFlipChance) {
       p.ai.strafe = p.ai.strafe > 0 ? -1 : 1;
     }
@@ -202,19 +259,19 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     let wantMax = 340;
     switch (w.key) {
       case 'shotgun':
-        wantMin = 95;
+        wantMin = 92;
         wantMax = 185;
         break;
       case 'uzi':
-        wantMin = 130;
+        wantMin = 128;
         wantMax = 240;
         break;
       case 'pistol':
-        wantMin = 190;
+        wantMin = 185;
         wantMax = 320;
         break;
       case 'rifle':
-        wantMin = 240;
+        wantMin = 230;
         wantMax = 410;
         break;
       case 'rocket':
@@ -225,6 +282,12 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
         wantMin = isHard ? 390 : 320;
         wantMax = 620;
         break;
+    }
+
+    // Hurt Normal/Hard bots keep extra breathing room against armed foes
+    const cautious = !isEasy && p.hp < (isHard ? 42 : 34) && Boolean(en?.weapon);
+    if (cautious && w.key !== 'shotgun') {
+      wantMin += 75;
     }
 
     if (!hasClearToEn) {
@@ -246,14 +309,16 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     }
   }
 
+  let fleeingBarrel = false;
   if (!isEasy) {
     for (const b of ctx.barrels) {
       if (!b.alive && b.fuse > 0) {
         const bd = Math.hypot(p.x - b.x, p.y - b.y);
-        if (bd < BARREL_BLAST_RADIUS + 26) {
+        if (bd < BARREL_BLAST_RADIUS + 28) {
           mx = p.x >= b.x ? 1 : -1;
           p.ai.strafe = mx >= 0 ? 1 : -1;
-          if (p.onGround && p.rollCd <= 0 && bd < BARREL_BLAST_RADIUS * 0.9) inp.roll = true;
+          fleeingBarrel = true;
+          if (p.onGround && p.rollCd <= 0 && bd < BARREL_BLAST_RADIUS * 0.92) inp.roll = true;
           break;
         }
       }
@@ -281,6 +346,7 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     if (p.onGround && p.rollCd <= 0) {
       inp.roll = true;
       mx = p.x >= b.x ? 1 : -1;
+      p.ai.strafe = mx >= 0 ? 1 : -1;
       actedOnRocket = true;
     } else if (distR < 260 && p.onGround && p.rollT <= 0 && p.ai.jumpT <= 0) {
       inp.jump = true;
@@ -289,7 +355,15 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     }
   }
 
-  if (p.ai.turnT > 0) mx = p.ai.strafe;
+  if (p.ai.turnT > 0 && !fleeingBarrel && !actedOnRocket) mx = p.ai.strafe;
+
+  // Hard unarmed bots can roll in to close distance on a gun holder and disarm them
+  if (isHard && !isPick && !w && en?.weapon && dist > 95 && dist < 195 && Math.abs(dy) < 42 && p.onGround && p.rollCd <= 0 && !actedOnRocket) {
+    if (ctx.rng.next() < 0.06) {
+      inp.roll = true;
+      mx = Math.sign(dx || p.facing);
+    }
+  }
 
   inp.mx = mx;
 
@@ -297,13 +371,13 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     if (p.onOneWay && dy > 66 && Math.abs(dx) < 320) {
       inp.down = true;
       inp.jump = true;
-      p.ai.jumpT = 0.62;
+      p.ai.jumpT = 0.6;
     } else {
       let jump = false;
-      let nextCd = 0.72;
-      if (dy < -58 && Math.abs(dx) < 280) {
+      let nextCd = 0.7;
+      if (dy < -58 && Math.abs(dx) < 300) {
         jump = true;
-        nextCd = 0.72 + ctx.rng.next() * 0.25;
+        nextCd = 0.68 + ctx.rng.next() * 0.25;
       } else if (
         w?.key === 'sniper' &&
         !isEasy &&
@@ -316,19 +390,19 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
         !isPick &&
         !hasClearToEn &&
         Math.abs(dx) < 360 &&
-        ctx.rng.next() < (isHard ? 0.09 : 0.03)
+        ctx.rng.next() < (isHard ? 0.1 : 0.03)
       ) {
         jump = true;
-        nextCd = 0.9;
+        nextCd = 0.88;
       } else if (
         isHard &&
         !isPick &&
         hasClearToEn &&
         en?.input.fire &&
-        ctx.rng.next() < 0.025
+        ctx.rng.next() < 0.032
       ) {
         jump = true;
-        nextCd = 1.15;
+        nextCd = 1.05;
       }
 
       const aheadX = p.x + Math.sign(mx || p.facing) * 38;
@@ -346,22 +420,29 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     }
   }
 
+  const turnSpeed = isHard ? 16.5 : isEasy ? 4.8 : 9.2;
+
   if (isPick) {
     const wantsPickup =
       goal.kind === 'health' ||
       !p.weapon ||
       p.ammo <= 0 ||
       (p.ai.swapCd <= 0 &&
-        p.ammo <= 2 &&
-        goal.ammo > Math.max(p.ammo + 3, 4) &&
-        goal.id !== p.ai.lastDroppedPickupId);
+        goal.id !== p.ai.lastDroppedPickupId &&
+        ((p.ammo <= 2 && goal.ammo > Math.max(p.ammo + 3, 4)) ||
+          (!isEasy && weaponTier(goal.w) >= curTier + 1.5 && goal.ammo >= 3)));
     if (centerPickDist < PICKUP_INTERACT_RADIUS - 4 && wantsPickup) {
       inp.pick = true;
     }
     inp.fire = false;
     inp.aimMode = 'auto';
     if (en) {
-      p.aim = ang(p.x, p.y - AIM_Y, en.x, en.y - 28);
+      const lookAng = ang(p.x, p.y - AIM_Y, en.x, en.y - 28);
+      p.ai.smoothAim =
+        p.ai.smoothAim === undefined || !Number.isFinite(p.ai.smoothAim)
+          ? lookAng
+          : approachAngle(p.ai.smoothAim, lookAng, turnSpeed * dt);
+      p.aim = p.ai.smoothAim;
       const enDist = Math.hypot(en.x - p.x, en.y - p.y);
       if (!p.weapon && enDist < 58 && Math.abs(en.y - p.y) < 54 && p.punchCd <= 0) {
         inp.punch = true;
@@ -400,21 +481,27 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
     }
 
     const shotDist = Math.hypot(aimX - p.x, aimY - (p.y - AIM_Y));
-    const errScale = isHard ? 0.85 : isEasy ? 1.25 : 1.0;
+    const errScale = isHard ? 0.78 : isEasy ? 1.25 : 1.0;
     const err = (ctx.rng.next() - 0.5) * D.err * errScale * (1 + shotDist / 840);
     const lead = w ? shotDist / w.spd : 0;
     if (!shootingBarrel && w) {
-      const leadMult = isHard ? 0.96 : isEasy ? 0.25 : 0.72;
+      const leadMult = isHard ? 0.98 : isEasy ? 0.25 : 0.74;
       aimX += en.vx * lead * leadMult;
-      aimY += en.vy * lead * (isHard ? 0.52 : isEasy ? 0.15 : 0.42);
+      aimY += en.vy * lead * (isHard ? 0.58 : isEasy ? 0.15 : 0.42);
     }
     if (w?.rocket && !isEasy) {
       const g = w.gravity ?? ROCKET_GRAVITY;
-      aimY -= 0.5 * g * lead * lead * (isHard ? 1.0 : 0.7);
+      aimY -= 0.5 * g * lead * lead * (isHard ? 1.0 : 0.72);
     }
 
+    const targetAim = ang(p.x, p.y - AIM_Y, aimX, aimY) + err;
+    p.ai.smoothAim =
+      p.ai.smoothAim === undefined || !Number.isFinite(p.ai.smoothAim)
+        ? targetAim
+        : approachAngle(p.ai.smoothAim, targetAim, turnSpeed * dt);
+
     inp.aimMode = 'stick';
-    inp.aim = ang(p.x, p.y - AIM_Y, aimX, aimY) + err;
+    inp.aim = p.ai.smoothAim;
 
     let allyBlocking = false;
     if (ctx.settings.teamMode && !isEasy && w) {
@@ -437,18 +524,27 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
 
     if (p.weapon && p.ammo > 0 && w) {
       const rocketTooClose = w.rocket && shotDist < 155 && !isEasy;
-      if (hasShotTarget && !allyBlocking && !rocketTooClose && shotDist < w.range * 1.48 && p.ai.fireT <= 0) {
+      const aimAligned = Math.abs(wrapAngle(inp.aim - targetAim)) < (isHard ? 0.34 : isEasy ? 0.52 : 0.42);
+      if (
+        hasShotTarget &&
+        aimAligned &&
+        !allyBlocking &&
+        !rocketTooClose &&
+        shotDist < w.range * 1.48 &&
+        p.ai.fireT <= 0
+      ) {
         inp.fire = true;
-        if (ctx.rng.next() < (isHard ? 0.24 : isEasy ? 0.52 : 0.38)) {
-          p.ai.fireT = D.react * randRange(ctx.rng, 0.55, 1.3);
+        const pauseChance = w.key === 'rifle' || w.key === 'uzi' ? (isHard ? 0.18 : isEasy ? 0.48 : 0.3) : isHard ? 0.22 : isEasy ? 0.52 : 0.36;
+        if (ctx.rng.next() < pauseChance) {
+          p.ai.fireT = D.react * randRange(ctx.rng, 0.55, 1.25);
         }
       } else {
         inp.fire = false;
       }
     } else if (!p.weapon) {
       inp.fire = false;
-      const punchChance = isEasy ? 0.48 : isHard ? 0.92 : 0.72;
-      if (dist < 60 && Math.abs(en.y - p.y) < 56 && p.punchCd <= 0 && ctx.rng.next() < punchChance) {
+      const punchChance = isEasy ? 0.48 : isHard ? 0.94 : 0.75;
+      if (dist < 62 && Math.abs(en.y - p.y) < 56 && p.punchCd <= 0 && ctx.rng.next() < punchChance) {
         inp.punch = true;
       }
     } else {
@@ -476,14 +572,14 @@ export function runBotThink(ctx: BotContext, p: PlayerState, dt: number, active:
         ? 0.035
         : isHard
           ? rocketNear
-            ? 0.28
-            : 0.16
+            ? 0.3
+            : 0.18
           : rocketNear
-            ? 0.17
-            : 0.09;
+            ? 0.18
+            : 0.1;
       if (
         (incoming && ctx.rng.next() < dodgeChance * D.aggr * 1.35) ||
-        (!isEasy && dist < 280 && en.input.fire && ctx.rng.next() < 0.02 * D.aggr)
+        (!isEasy && dist < 280 && en.input.fire && ctx.rng.next() < 0.022 * D.aggr)
       ) {
         inp.roll = true;
       }

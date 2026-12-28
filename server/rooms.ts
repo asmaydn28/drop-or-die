@@ -412,7 +412,25 @@ export class RoomManager {
       let steps = 0;
 
       while (room.simAcc >= FIXED_STEP && steps < 4) {
+        const isPlayingPhase = room.match.phase === 'playing';
         for (const member of room.members.values()) {
+          if (!isPlayingPhase) {
+            member.latchedEdges = { jump: false, punch: false, pick: false, roll: false };
+            room.match.setInput(member.id, {
+              mx: 0,
+              down: false,
+              jump: false,
+              punch: false,
+              pick: false,
+              roll: false,
+              fire: false,
+              aim: member.pendingInput.aim,
+              aimMode: member.pendingInput.aimMode,
+              ax: member.pendingInput.ax,
+              ay: member.pendingInput.ay,
+            });
+            continue;
+          }
           const inp: InputState = {
             ...member.pendingInput,
             jump: member.latchedEdges.jump,
@@ -1097,6 +1115,23 @@ export class RoomManager {
     const clean = safeInput(rawInput);
     if (!clean) return;
     m.lastInputSeq = seq;
+    if (room.match.phase !== 'playing') {
+      m.latchedEdges = { jump: false, punch: false, pick: false, roll: false };
+      m.pendingInput = {
+        mx: 0,
+        down: false,
+        jump: false,
+        punch: false,
+        pick: false,
+        roll: false,
+        fire: false,
+        aim: clean.aim,
+        aimMode: clean.aimMode,
+        ax: clean.ax,
+        ay: clean.ay,
+      };
+      return;
+    }
     m.pendingInput = clean;
     if (clean.jump) m.latchedEdges.jump = true;
     if (clean.punch) m.latchedEdges.punch = true;

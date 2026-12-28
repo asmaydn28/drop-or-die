@@ -108,17 +108,17 @@ export const BARREL_CHAIN_RADIUS_MULT = 1.05;
 
 /** Eşya (pickup) ve yerleşim sabitleri */
 export const MIN_SPAWN_CLEARANCE = 80;
-export const MAX_PICKUPS = 7;
-export const HEALTH_DROP_CHANCE = 0.17;
+export const MAX_PICKUPS = 10;
+export const HEALTH_DROP_CHANCE = 0.24;
 export const HEALTH_PACK_HEAL = 38;
-export const PICKUP_LIFE = 34;
-export const DROPPED_WEAPON_LIFE = 26;
+export const PICKUP_LIFE = 38;
+export const DROPPED_WEAPON_LIFE = 28;
 export const PICKUP_INTERACT_RADIUS = 58;
 
 export const SPAWN_RATES: Readonly<Record<SpawnRate, number>> = {
-  slow: 11,
-  normal: 7,
-  fast: 4,
+  slow: 8,
+  normal: 4.8,
+  fast: 2.8,
 };
 
 /** Tur ve ani ölüm sabitleri */
@@ -195,7 +195,7 @@ export const WEAPONS: Readonly<Record<WeaponKey, WeaponDef>> = {
     key: 'rifle',
     n: 'TÜFEK',
     dmg: 11,
-    rof: 0.175,
+    rof: 0.135,
     ammo: 24,
     spd: 1220,
     spread: 0.026,
@@ -266,9 +266,9 @@ export const DROP_WEIGHTS: readonly WeaponKey[] = [
 ];
 
 export const BOTDIFF: Readonly<Record<BotLevel, BotDifficultyParams>> = {
-  easy: { err: 0.34, react: 0.85, aggr: 0.42 },
-  normal: { err: 0.2, react: 0.52, aggr: 0.62 },
-  hard: { err: 0.11, react: 0.3, aggr: 0.78 },
+  easy: { err: 0.36, react: 0.92, aggr: 0.4 },
+  normal: { err: 0.19, react: 0.48, aggr: 0.65 },
+  hard: { err: 0.08, react: 0.24, aggr: 0.86 },
 };
 
 export function isWeaponKey(value: unknown): value is WeaponKey {

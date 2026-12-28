@@ -17,6 +17,7 @@ export interface PlayerAiState {
   swapCd: number;
   lastDroppedPickupId: number;
   decidedRockets?: WeakMap<BulletState, boolean>;
+  smoothAim?: number;
 }
 
 export interface PlayerState {

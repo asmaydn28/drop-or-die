@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Move, RotateCcw, Check } from 'lucide-react';
 import {
+  getActionButtonSizePx,
   getStickRadiusPx,
   resetTouchInputSource,
   sanitizeControlOffsets,
@@ -49,18 +50,17 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   const knobSize = Math.round(stickRadius * 0.76);
   const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
 
-  const sizeScale = settings.controlSize === 'sm' ? 0.88 : settings.controlSize === 'lg' ? 1.12 : 1;
-  const guideSize = Math.round(clampVal(baseSize * 0.62, 60, 88));
-  const btnSize = Math.round(clampVal(safeH * 0.148 * sizeScale, 46, 70));
-  const btnGap = Math.round(clampVal(btnSize * 0.11, 5, 9));
+  const guideSize = Math.round(clampVal(baseSize * 0.64, 58, 104));
+  const btnSize = getActionButtonSizePx(settings.controlSize, safeW, safeH);
+  const btnGap = Math.round(clampVal(btnSize * 0.11, 5, 10));
   const edgeOffsetPx = Math.round(clampVal(safeW * 0.014, 8, 16));
   const stickBottomPx = Math.round(clampVal(safeH * 0.024, 8, 16));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.06, 3, 6));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.05, 3, 6));
 
   // Sağ analoğu yay şeklinde saran 3 kompakt buton (0° ZIPLA, 45° YUVARLAN, 90° AL — YUMRUK kaldırıldı!)
   const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
   const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const minArcChordGap = Math.round(clampVal(btnSize * 0.1, 5, 9));
+  const minArcChordGap = Math.round(clampVal(btnSize * 0.1, 5, 10));
   const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
   const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
   const diag = orbitRadius * Math.SQRT1_2;
@@ -74,8 +74,8 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
   const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
 
-  const labelFontPx = Math.round(clampVal(btnSize * 0.185, 11, 14));
-  const rollFontPx = Math.round(clampVal(btnSize * 0.15, 9, 12));
+  const labelFontPx = Math.round(clampVal(btnSize * 0.19, 11, 16));
+  const rollFontPx = Math.round(clampVal(btnSize * 0.155, 9, 14));
 
   return {
     safeW,

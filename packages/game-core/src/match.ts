@@ -474,11 +474,15 @@ export class Match {
     this.roundTime = this.settings.roundTime || 0;
     this.freeT = 0;
     this.sudden = false;
-    this.spawnT = 1.2;
+    this.spawnT = 1.1;
 
-    const initPickups = this.mapW >= 2000 ? 5 : 3;
-    for (let i = 0; i < initPickups; i++) {
-      this.spawnPickup();
+    const initWeapons = this.mapW >= 2000 ? 5 : 3;
+    for (let i = 0; i < initWeapons; i++) {
+      this.spawnPickup('weapon');
+    }
+    const initHealth = this.mapW >= 2000 ? 2 : 1;
+    for (let i = 0; i < initHealth; i++) {
+      this.spawnPickup('health');
     }
 
     this.phase = 'countdown';
@@ -618,22 +622,69 @@ export class Match {
     }
   }
 
-  spawnPickup(): void {
-    if (this.pickups.length >= MAX_PICKUPS) return;
-    const isClear = (s: readonly [number, number], minDist: number): boolean =>
-      this.pickups.every((k) => Math.hypot(k.x - s[0], k.y - (s[1] - 18)) >= minDist) &&
-      this.barrels.every((b) => !b.alive || Math.hypot(b.x - s[0], b.y - s[1]) >= minDist) &&
-      this.map.spawns.every((sp) => Math.hypot(sp[0] - s[0], sp[1] - s[1]) >= minDist);
-    // Strict >= 80px rule between pickups, barrels, and spawn points.
-    const free = this.map.wspawn.filter((s) => isClear(s, MIN_SPAWN_CLEARANCE));
-    if (!free.length) return;
-    const s = pickOne(this.rng, free);
-    const health = this.rng.next() < HEALTH_DROP_CHANCE;
+  spawnPickup(forceKind?: 'weapon' | 'health'): void {
+    const cap = this.mapW >= 2000 ? Math.max(MAX_PICKUPS, 12) : Math.min(MAX_PICKUPS, 9);
+    if (this.pickups.length >= cap) return;
+
+    const isClear = (x: number, y: number, minDist: number): boolean =>
+      this.pickups.every((k) => Math.hypot(k.x - x, k.y - (y - 18)) >= minDist) &&
+      this.barrels.every((b) => !b.alive || Math.hypot(b.x - x, b.y - y) >= minDist) &&
+      this.map.spawns.every((sp) => Math.hypot(sp[0] - x, sp[1] - y) >= minDist);
+
+    const hasHeadroom = (x: number, y: number): boolean =>
+      !this.solids.some(
+        (t) => x + 16 > t.x && x - 16 < t.x + t.w && y - 42 < t.y + t.h && y - 6 > t.y,
+      );
+
+    // Sample random safe points across ALL flat platform & ground surfaces on the map
+    let chosen: readonly [number, number] | null = null;
+    const wideTiles = this.tiles.filter((t) => t.w >= 110);
+    if (wideTiles.length > 0) {
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const tile = pickOne(this.rng, wideTiles);
+        const margin = Math.min(36, Math.max(20, tile.w * 0.14));
+        const rx = Math.round(randRange(this.rng, tile.x + margin, tile.x + tile.w - margin));
+        const ry = tile.y;
+        if (rx < 36 || rx > this.mapW - 36) continue;
+        if (!hasHeadroom(rx, ry)) continue;
+        if (isClear(rx, ry, MIN_SPAWN_CLEARANCE)) {
+          chosen = [rx, ry];
+          break;
+        }
+      }
+    }
+
+    // Fallback to curated map spawn markers if random surface sampling hit crowded spots
+    if (!chosen) {
+      const free = this.map.wspawn.filter((s) => isClear(s[0], s[1], MIN_SPAWN_CLEARANCE));
+      if (free.length > 0) {
+        chosen = pickOne(this.rng, free);
+      }
+    }
+    if (!chosen) return;
+
+    const injuredExists = this.players.some((p) => p.alive && p.hp <= 60);
+    const healthOnMap = this.pickups.filter((k) => k.kind === 'health').length;
+    const weaponOnMap = this.pickups.filter((k) => k.kind === 'weapon' && k.ammo > 0).length;
+
+    let health = false;
+    if (forceKind === 'health') {
+      health = true;
+    } else if (forceKind === 'weapon') {
+      health = false;
+    } else if (weaponOnMap < 2) {
+      health = false;
+    } else if (injuredExists && healthOnMap === 0) {
+      health = true;
+    } else {
+      health = this.rng.next() < HEALTH_DROP_CHANCE;
+    }
+
     const wk = pickOne(this.rng, DROP_WEIGHTS);
     this.pickups.push({
       id: this.pkId++,
-      x: s[0],
-      y: s[1] - 18,
+      x: chosen[0],
+      y: chosen[1] - 18,
       vx: 0,
       vy: 0,
       kind: health ? 'health' : 'weapon',
@@ -642,7 +693,12 @@ export class Match {
       life: PICKUP_LIFE,
       bob: randRange(this.rng, 0, 6),
     });
-    this.events.push({ t: 'spawn', x: s[0], y: s[1] - 18, c: health ? '#9dff3c' : WEAPONS[wk].c });
+    this.events.push({
+      t: 'spawn',
+      x: chosen[0],
+      y: chosen[1] - 18,
+      c: health ? '#9dff3c' : WEAPONS[wk].c,
+    });
   }
 
   setInput(id: string, inp: InputState): void {
@@ -696,6 +752,16 @@ export class Match {
       if (after !== before && after > 0) this.events.push({ t: 'tick' });
       if (this.phaseT <= 0) {
         this.phase = 'playing';
+        for (const p of this.players) {
+          p.jbuf = 0;
+          p.input.mx = 0;
+          p.input.down = false;
+          p.input.jump = false;
+          p.input.punch = false;
+          p.input.pick = false;
+          p.input.roll = false;
+          p.input.fire = false;
+        }
         this.events.push({ t: 'go' });
       }
     } else if (this.phase === 'playing') {
@@ -714,10 +780,21 @@ export class Match {
         }
       }
 
+      const weaponOnMap = this.pickups.filter((k) => k.kind === 'weapon' && k.ammo > 0).length;
+      const healthOnMap = this.pickups.filter((k) => k.kind === 'health').length;
+      const injuredExists = this.players.some((p) => p.alive && p.hp <= 60);
+      if (weaponOnMap === 0) {
+        this.spawnT = Math.min(this.spawnT, 0.9);
+      } else if (weaponOnMap < 2) {
+        this.spawnT = Math.min(this.spawnT, 1.8);
+      } else if (injuredExists && healthOnMap === 0) {
+        this.spawnT = Math.min(this.spawnT, 2.2);
+      }
+
       this.spawnT -= dt;
       if (this.spawnT <= 0) {
         const rate = SPAWN_RATES[this.settings.rate] ?? SPAWN_RATES.normal;
-        this.spawnT = rate * randRange(this.rng, 0.75, 1.25);
+        this.spawnT = rate * randRange(this.rng, 0.72, 1.18);
         this.spawnPickup();
       }
     } else if (this.phase === 'roundend') {
@@ -757,6 +834,10 @@ export class Match {
 
       if (!active || p.pending) {
         p.vx = approach(p.vx, 0, PHYSICS.inactiveDecel * dt);
+        p.jbuf = 0;
+        p.input.mx = 0;
+        p.input.down = false;
+        p.input.fire = false;
         p.input.jump = false;
         p.input.punch = false;
         p.input.pick = false;
@@ -819,8 +900,8 @@ export class Match {
 
     if (inp.jump) {
       p.jbuf = PHYSICS.jumpBuffer;
-    } else {
-      p.jbuf -= dt;
+    } else if (p.jbuf > 0) {
+      p.jbuf = Math.max(0, p.jbuf - dt);
     }
 
     if (p.onGround) {
@@ -1038,6 +1119,7 @@ export class Match {
           p,
           w.c,
           'rocket',
+          p.aim,
         );
       } else {
         this.events.push({ t: 'spark', x: ox, y: oy, c: w.c });

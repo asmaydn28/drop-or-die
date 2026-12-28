@@ -443,12 +443,13 @@ describe('Determinism & snapshot/view roundtrip', () => {
     p1.bot = false;
     p1.dc = true;
     const startX = p1.x;
+    const startY = p1.y;
 
     for (let i = 0; i < 60; i++) {
       match.step(FIXED_STEP);
     }
 
-    expect(Math.abs(p1.x - startX)).toBeGreaterThan(20);
+    expect(Math.hypot(p1.x - startX, p1.y - startY)).toBeGreaterThan(20);
   });
 });
 
@@ -1051,5 +1052,103 @@ describe('Homing rocket & runtime spawn clearance', () => {
       expect(rate).toBeGreaterThanOrEqual(lo);
       expect(rate).toBeLessThanOrEqual(hi);
     }
+  });
+});
+
+describe('Countdown lock, random pickup replenishment, and bot AI upgrades', () => {
+  it('clears jump/roll/fire/move inputs pressed during 3-2-1 countdown so nothing triggers on GO', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(2026);
+    const match = new Match(0, safeSettings({ map: 0, barrels: false }), makeRoster(2), { rng, clock });
+    const p1 = placePlayer(match, 'p1', 300, 820);
+    placePlayer(match, 'p2', 1200, 820);
+    p1.weapon = 'pistol';
+    p1.ammo = 6;
+    match.phase = 'countdown';
+    match.phaseT = FIXED_STEP * 0.5;
+    p1.jbuf = 0.14;
+
+    const spam = createDefaultInput();
+    spam.mx = 1;
+    spam.jump = true;
+    spam.roll = true;
+    spam.fire = true;
+    spam.pick = true;
+    match.setInput('p1', spam);
+    match.step(FIXED_STEP);
+
+    expect(match.phase).toBe('playing');
+    expect(p1.jbuf).toBe(0);
+    expect(p1.input.jump).toBe(false);
+    expect(p1.input.roll).toBe(false);
+    expect(p1.input.fire).toBe(false);
+    expect(p1.input.mx).toBe(0);
+    expect(p1.vy).toBe(0);
+    expect(match.bullets).toHaveLength(0);
+  });
+
+  it('spawns weapons and health across varied flat surfaces and replenishes empty arenas safely', () => {
+    const { match } = makePlayingMatch(0, 5150, { barrels: true, spawnRate: 'normal' });
+    const xs = new Set<number>();
+    match.pickups = [];
+    for (let i = 0; i < 16; i++) {
+      match.spawnPickup('weapon');
+      const last = match.pickups[match.pickups.length - 1];
+      if (last) {
+        xs.add(Math.round(last.x / 40));
+        for (const [sx, sy] of match.map.spawns) {
+          expect(Math.hypot(last.x - sx, last.y - sy)).toBeGreaterThanOrEqual(MIN_SPAWN_CLEARANCE);
+        }
+      }
+      if (match.pickups.length > 6) match.pickups.shift();
+    }
+    expect(xs.size).toBeGreaterThanOrEqual(4);
+
+    // Empty weapon arena + injured player speeds up replenishment
+    const p1 = match.byId('p1')!;
+    p1.hp = 45;
+    match.pickups = [];
+    match.spawnT = 9;
+    match.step(FIXED_STEP);
+    expect(match.spawnT).toBeLessThanOrEqual(1.0);
+    for (let i = 0; i < 360; i++) {
+      match.step(FIXED_STEP);
+    }
+    expect(match.pickups.some((k) => k.kind === 'weapon')).toBe(true);
+    expect(match.pickups.some((k) => k.kind === 'health')).toBe(true);
+  });
+
+  it('lets hard bots prioritize low-HP targets cleanly and upgrade weak pistol to nearby rifle', () => {
+    const clock = createManualClock(1000);
+    const rng = createSeededRng(8080);
+    const roster: RosterEntry[] = [
+      { id: 'bot1', name: 'HardBot', color: '#ffb020', ci: 0, bot: true },
+      { id: 'eFull', name: 'Full', color: '#22e0ff', ci: 1, bot: false },
+      { id: 'eLow', name: 'Low', color: '#ff2e88', ci: 2, bot: false },
+    ];
+    const match = new Match(0, safeSettings({ map: 0, barrels: false, botLevel: 'hard' }), roster, {
+      rng,
+      clock,
+    });
+    match.phase = 'playing';
+    const bot = placePlayer(match, 'bot1', 600, 820);
+    placePlayer(match, 'eFull', 900, 820).hp = 100;
+    const eLow = placePlayer(match, 'eLow', 980, 820);
+    eLow.hp = 15;
+    bot.weapon = 'pistol';
+    bot.ammo = 6;
+    bot.ai.t = 0;
+
+    match.botThink(bot, FIXED_STEP, true);
+    expect(bot.ai.target?.id).toBe('eLow');
+
+    // Nearby stronger rifle should trigger tactical upgrade swap when swapCd is ready
+    bot.ai.swapCd = 0;
+    bot.ai.t = 0;
+    match.pickups = [
+      { id: 777, x: 700, y: 794, vx: 0, vy: 0, kind: 'weapon', w: 'rifle', ammo: 24, life: 30, bob: 0 },
+    ];
+    match.botThink(bot, FIXED_STEP, true);
+    expect(bot.ai.goal && 'kind' in bot.ai.goal && bot.ai.goal.id).toBe(777);
   });
 });

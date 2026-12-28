@@ -14,6 +14,7 @@ import {
 import {
   BOTNAMES,
   PCOLORS,
+  createDefaultInput,
   getTeamWinnerKey,
   type BotLevel,
   type InputState,
@@ -311,14 +312,15 @@ export class PhaserArenaController {
     this.keys.add(k);
     if (c) this.codes.add(c);
     if (e.repeat) return;
+    if (k === 'h' || c === 'KeyH') this.showHitboxes = !this.showHitboxes;
+    if (k === 'escape' || c === 'Escape') this.togglePause();
+    if (this.match.phase !== 'playing' || this.paused) return;
     if (k === 'w' || k === ' ' || c === 'Space' || k === 'arrowup' || c === 'KeyW' || c === 'ArrowUp') {
       this.edges.jump = true;
     }
     if (k === 'f' || c === 'KeyF') this.edges.punch = true;
     if (k === 'e' || c === 'KeyE') this.edges.pick = true;
     if (k === 'shift' || c === 'ShiftLeft' || c === 'ShiftRight') this.edges.roll = true;
-    if (k === 'h' || c === 'KeyH') this.showHitboxes = !this.showHitboxes;
-    if (k === 'escape' || c === 'Escape') this.togglePause();
   };
 
   private readonly handleKeyUp = (e: KeyboardEvent): void => {
@@ -891,7 +893,17 @@ export class PhaserArenaController {
     }
 
     if (!this.paused) {
-      const inp = this.buildLocalInput();
+      const prevPhase = this.match.phase;
+      const isPlayingNow = prevPhase === 'playing';
+      if (!isPlayingNow) {
+        this.edges = { jump: false, punch: false, pick: false, roll: false };
+        this.clearTouchEdges();
+        this.mouseDown = false;
+        this.mouseRightDown = false;
+        const meIdle = this.match.byId(this.localId);
+        if (meIdle) meIdle.jbuf = 0;
+      }
+      const inp = isPlayingNow ? this.buildLocalInput() : createDefaultInput();
 
       if (isOnline && this.onlineTransport && this.onlineRoomCode) {
         this.netInputAcc += dt;
@@ -934,7 +946,7 @@ export class PhaserArenaController {
           this.predictor.decay(dt);
         } else if (this.netInputAcc >= 0.08) {
           this.netInputAcc = 0;
-          this.onlineTransport.send({ t: 'input', seq: 0, input: { ...inp } });
+          this.onlineTransport.send({ t: 'input', seq: 0, input: createDefaultInput() });
         }
 
         // Smooth remote players using adaptive interval + jitter delay (~100ms target at 30 Hz)
@@ -958,6 +970,10 @@ export class PhaserArenaController {
         while (this.acc >= FIXED_STEP && steps < 5) {
           this.match.setInput(this.localId, inp);
           this.match.step(FIXED_STEP);
+          if (this.match.phase !== 'playing') {
+            this.edges = { jump: false, punch: false, pick: false, roll: false };
+            this.clearTouchEdges();
+          }
           inp.jump = false;
           inp.punch = false;
           inp.pick = false;
@@ -974,6 +990,15 @@ export class PhaserArenaController {
           this.processEventsList(this.match.events);
           this.match.events.length = 0;
         }
+      }
+
+      if (prevPhase !== 'playing' && this.match.phase === 'playing') {
+        this.edges = { jump: false, punch: false, pick: false, roll: false };
+        this.clearTouchEdges();
+        this.mouseDown = false;
+        this.mouseRightDown = false;
+        const meGo = this.match.byId(this.localId);
+        if (meGo) meGo.jbuf = 0;
       }
 
       // Dynamic music intensity (audible during combat, escalates in sudden death / final duel!)
@@ -1768,6 +1793,10 @@ export class PhaserArenaController {
     this.lastLockBeepAt = 0;
     this.paused = false;
     this.acc = 0;
+    this.edges = { jump: false, punch: false, pick: false, roll: false };
+    this.clearTouchEdges();
+    this.mouseDown = false;
+    this.mouseRightDown = false;
     this.killFeed = [];
     this.streakCount = 0;
     this.bannerText = null;

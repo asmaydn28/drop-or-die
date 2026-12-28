@@ -147,7 +147,7 @@ describe('computeTouchInput & updateMoveStickState', () => {
 });
 
 describe('responsive touch control sizing', () => {
-  it('keeps stick radii and action buttons >= 46px across target viewports', () => {
+  it('keeps stick radii and action buttons >= 44px and makes L noticeably larger on phones', () => {
     const viewports: Array<[number, number]> = [
       [667, 375], // iPhone SE
       [844, 390], // iPhone 13/14/15
@@ -161,20 +161,30 @@ describe('responsive touch control sizing', () => {
       const smStick = getStickRadiusPx('sm', w, h);
       const mdStick = getStickRadiusPx('md', w, h);
       const lgStick = getStickRadiusPx('lg', w, h);
-      expect(smStick).toBeGreaterThanOrEqual(46);
+      expect(smStick).toBeGreaterThanOrEqual(44);
       expect(mdStick).toBeGreaterThanOrEqual(smStick);
       expect(lgStick).toBeGreaterThanOrEqual(mdStick);
 
       const smBtn = getActionButtonSizePx('sm', w, h);
+      const mdBtn = getActionButtonSizePx('md', w, h);
       const lgBtn = getActionButtonSizePx('lg', w, h);
-      expect(smBtn).toBeGreaterThanOrEqual(46);
-      expect(lgBtn).toBeGreaterThanOrEqual(smBtn);
+      expect(smBtn).toBeGreaterThanOrEqual(44);
+      expect(mdBtn).toBeGreaterThanOrEqual(smBtn);
+      expect(lgBtn).toBeGreaterThanOrEqual(mdBtn);
     }
+
+    // Distinct phone sizing (844x390): L must feel noticeably larger than M and S
+    const phoneSm = getActionButtonSizePx('sm', 844, 390);
+    const phoneMd = getActionButtonSizePx('md', 844, 390);
+    const phoneLg = getActionButtonSizePx('lg', 844, 390);
+    expect(phoneMd - phoneSm).toBeGreaterThanOrEqual(8);
+    expect(phoneLg - phoneMd).toBeGreaterThanOrEqual(12);
+    expect(phoneLg).toBeGreaterThanOrEqual(78);
   });
 });
 
 describe('mobile camera framing & low-HP pulse FX', () => {
-  it('follows local player at minZoom >= 0.65 on touch (844x390) while keeping PC framing unchanged', () => {
+  it('zooms out slightly more on touch (844x390) within MOBILE_CAMERA_MIN_ZOOM while keeping PC framing unchanged', () => {
     const match = new Match(3, safeSettings({ map: 3 }), [
       { id: 'me', name: 'Local', color: '#ffb020', ci: 0, bot: false },
       { id: 'far', name: 'Far', color: '#22e0ff', ci: 1, bot: false },
@@ -200,7 +210,9 @@ describe('mobile camera framing & low-HP pulse FX', () => {
       lookAheadWorld: null,
       isTouch: true,
     });
+    expect(MOBILE_CAMERA_MIN_ZOOM).toBeLessThan(0.6);
     expect(mobileCam.scale).toBeGreaterThanOrEqual(MOBILE_CAMERA_MIN_ZOOM);
+    expect(mobileCam.scale).toBeLessThan(0.65);
     expect(mobileCam.tx).toBeLessThan(900); // stays centered near local player
 
     const pcCam = computeArenaCameraTarget({

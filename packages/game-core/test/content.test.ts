@@ -38,7 +38,7 @@ describe('arena content: weapons and KULE map', () => {
     expect(WEAPONS.pistol).toMatchObject({ dmg: 16, rof: 0.4, ammo: 12, spd: 1020, pel: 1 });
     expect(WEAPONS.uzi).toMatchObject({ dmg: 7, rof: 0.095, ammo: 28, spd: 980, pel: 1 });
     expect(WEAPONS.shotgun).toMatchObject({ dmg: 7, rof: 0.82, ammo: 6, spd: 900, pel: 7 });
-    expect(WEAPONS.rifle).toMatchObject({ dmg: 11, rof: 0.175, ammo: 24, spd: 1220, pel: 1 });
+    expect(WEAPONS.rifle).toMatchObject({ dmg: 11, rof: 0.135, ammo: 24, spd: 1220, pel: 1 });
     expect(WEAPONS.rocket).toMatchObject({
       dmg: 38,
       rof: 1.45,
