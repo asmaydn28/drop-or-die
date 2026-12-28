@@ -200,7 +200,7 @@ describe('computeTouchInput & updateMoveStickState', () => {
 });
 
 describe('responsive touch control sizing', () => {
-  it('keeps controls compact on phones (iPhone 11 safe-area & Safari bar) and separates S/M/L on tablets', () => {
+  it('scales controls generously across phones (iPhone SE/11/14/15 PM, Android) and separates S/M/L clearly', () => {
     const viewports: Array<[number, number]> = [
       [667, 375], // iPhone SE
       [896, 414], // iPhone 11 landscape
@@ -217,38 +217,38 @@ describe('responsive touch control sizing', () => {
       const smStick = getStickRadiusPx('sm', w, h);
       const mdStick = getStickRadiusPx('md', w, h);
       const lgStick = getStickRadiusPx('lg', w, h);
-      expect(smStick).toBeGreaterThanOrEqual(36);
-      expect(lgStick).toBeLessThanOrEqual(66);
+      expect(smStick).toBeGreaterThanOrEqual(40);
+      expect(lgStick).toBeLessThanOrEqual(82);
       expect(mdStick).toBeGreaterThanOrEqual(smStick);
       expect(lgStick).toBeGreaterThanOrEqual(mdStick);
 
       const smBtn = getActionButtonSizePx('sm', w, h);
       const mdBtn = getActionButtonSizePx('md', w, h);
       const lgBtn = getActionButtonSizePx('lg', w, h);
-      expect(smBtn).toBeGreaterThanOrEqual(40);
-      expect(lgBtn).toBeLessThanOrEqual(68);
+      expect(smBtn).toBeGreaterThanOrEqual(46);
+      expect(lgBtn).toBeLessThanOrEqual(94);
       expect(mdBtn).toBeGreaterThanOrEqual(smBtn);
       expect(lgBtn).toBeGreaterThanOrEqual(mdBtn);
     }
 
-    // iPhone 11 (896x414): md and lg stay genuinely compact
-    expect(getStickRadiusPx('md', 896, 414)).toBe(46);
-    expect(getActionButtonSizePx('md', 896, 414)).toBe(48);
-    expect(getStickRadiusPx('lg', 896, 414)).toBe(55);
-    expect(getActionButtonSizePx('lg', 896, 414)).toBe(57);
+    // iPhone 11 (896x414): md and lg are comfortably sized for thumb play
+    expect(getStickRadiusPx('md', 896, 414)).toBe(52);
+    expect(getActionButtonSizePx('md', 896, 414)).toBe(64);
+    expect(getStickRadiusPx('lg', 896, 414)).toBe(64);
+    expect(getActionButtonSizePx('lg', 896, 414)).toBe(82);
 
     // Distinct S/M/L separation on both iPhone 11 and iPad
     const phoneSm = getActionButtonSizePx('sm', 896, 414);
     const phoneMd = getActionButtonSizePx('md', 896, 414);
     const phoneLg = getActionButtonSizePx('lg', 896, 414);
-    expect(phoneMd - phoneSm).toBeGreaterThanOrEqual(6);
-    expect(phoneLg - phoneMd).toBeGreaterThanOrEqual(8);
+    expect(phoneMd - phoneSm).toBeGreaterThanOrEqual(8);
+    expect(phoneLg - phoneMd).toBeGreaterThanOrEqual(14);
 
     const padSm = getActionButtonSizePx('sm', 1024, 768);
     const padMd = getActionButtonSizePx('md', 1024, 768);
     const padLg = getActionButtonSizePx('lg', 1024, 768);
-    expect(padMd - padSm).toBeGreaterThanOrEqual(6);
-    expect(padLg - padMd).toBeGreaterThanOrEqual(8);
+    expect(padMd - padSm).toBeGreaterThanOrEqual(10);
+    expect(padLg - padMd).toBeGreaterThanOrEqual(10);
   });
 });
 

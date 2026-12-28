@@ -280,16 +280,16 @@ export function computeTouchInput(
  */
 export function getStickRadiusPx(size: ControlSize, viewW: number, viewH: number): number {
   const vmin = Math.min(Math.max(320, viewW), Math.max(320, viewH));
-  const eff = Math.min(vmin, 500);
-  const mult = size === 'sm' ? 0.85 : size === 'lg' ? 1.18 : 1.0;
-  return Math.round(clamp(eff * 0.112 * mult, 36, 66));
+  const eff = Math.min(vmin, 540);
+  const mult = size === 'sm' ? 0.84 : size === 'lg' ? 1.24 : 1.0;
+  return Math.round(clamp(eff * 0.125 * mult, 40, 82));
 }
 
 export function getActionButtonSizePx(size: ControlSize, viewW: number, viewH: number): number {
   const vmin = Math.min(Math.max(320, viewW), Math.max(320, viewH));
-  const eff = Math.min(vmin, 500);
-  const mult = size === 'sm' ? 0.86 : size === 'lg' ? 1.18 : 1.0;
-  return Math.round(clamp(eff * 0.116 * mult, 40, 68));
+  const eff = Math.min(vmin, 540);
+  const mult = size === 'sm' ? 0.84 : size === 'lg' ? 1.28 : 1.0;
+  return Math.round(clamp(eff * 0.155 * mult, 46, 94));
 }
 
 /**

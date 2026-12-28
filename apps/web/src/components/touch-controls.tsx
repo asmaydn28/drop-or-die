@@ -53,6 +53,8 @@ interface TouchGeometry {
   fireFontPx: number;
   zonePadPx: number;
   anchorLeashPx: number;
+  moveFloatLeashPx: number;
+  aimFloatLeashPx: number;
 }
 
 function computeTouchGeometry(
@@ -71,26 +73,54 @@ function computeTouchGeometry(
   const usableW = Math.max(320, safeW - insetLeft - insetRight);
   const usableH = Math.max(280, safeH - insetTop - insetBottom);
 
-  const stickRadius = getStickRadiusPx(settings.controlSize, usableW, usableH);
+  let stickRadius = getStickRadiusPx(settings.controlSize, usableW, usableH);
+  let btnSize = getActionButtonSizePx(settings.controlSize, usableW, usableH);
+  let fireBtnSize = Math.round(clampVal(btnSize * 0.78, 38, 70));
+  let btnGap = Math.round(clampVal(btnSize * 0.08, 4, 8));
+  const edgeOffsetPx = Math.round(clampVal(usableW * 0.012, 6, 12));
+  const stickBottomPx = Math.round(clampVal(usableH * 0.022, 6, 12));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.04, 2, 4));
+
+  const calcOrbit = (sR: number, bS: number, gap: number) => {
+    const minArcChordGap = Math.round(clampVal(bS * 0.08, 4, 8));
+    const minOrbitForNoOverlap = (bS + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
+    return Math.max(sR + bS / 2 + gap, minOrbitForNoOverlap);
+  };
+
+  // Çok dar/dikey veya çok kısa ekranlarda otomatik sığdırma (çakışma ve taşmayı önler)
+  let orbitRadius = calcOrbit(stickRadius, btnSize, btnGap);
+  const rawClusterH = stickBottomPx + stickRadius + orbitRadius + btnSize / 2;
+  const rawClusterW =
+    guideSideOffsetPx +
+    stickRadius +
+    orbitRadius +
+    btnSize / 2 +
+    (settings.autoFire ? 0 : btnGap + fireBtnSize + 2);
+  const maxClusterH = Math.max(150, usableH - 48);
+  const maxClusterW = Math.max(160, usableW * (settings.autoFire ? 0.5 : 0.49));
+  const fitScale = Math.min(
+    1,
+    maxClusterH / Math.max(1, rawClusterH),
+    maxClusterW / Math.max(1, rawClusterW),
+  );
+  if (fitScale < 0.999) {
+    stickRadius = Math.max(32, Math.round(stickRadius * fitScale));
+    btnSize = Math.max(38, Math.round(btnSize * fitScale));
+    btnGap = Math.max(3, Math.round(btnGap * fitScale));
+    fireBtnSize = Math.max(32, Math.round(fireBtnSize * fitScale));
+    orbitRadius = calcOrbit(stickRadius, btnSize, btnGap);
+  }
+
   const baseSize = stickRadius * 2;
   const knobSize = Math.round(stickRadius * 0.72);
   const maxTravel = Math.max(18, stickRadius - knobSize * 0.36);
 
   // Pasif rehber ve aktif analog halkası birebir aynı boyutta: dokununca ani büyüme yok.
   const guideSize = baseSize;
-  const btnSize = getActionButtonSizePx(settings.controlSize, usableW, usableH);
-  const fireBtnSize = Math.round(clampVal(btnSize * 0.8, 34, 54));
-  const btnGap = Math.round(clampVal(btnSize * 0.09, 4, 7));
-  const edgeOffsetPx = Math.round(clampVal(usableW * 0.012, 6, 12));
-  const stickBottomPx = Math.round(clampVal(usableH * 0.02, 6, 12));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.04, 2, 4));
 
-  // Sağ analoğu kompakt yay şeklinde saran 3 aksiyon butonu (0° ZIPLA, 45° YUVARLAN, 90° AL/AT)
+  // Sağ analoğu yay şeklinde saran 3 aksiyon butonu (0° ZIPLA, 45° YUVARLAN, 90° AL/AT)
   const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
   const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const minArcChordGap = Math.round(clampVal(btnSize * 0.09, 4, 7));
-  const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
-  const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
   const diag = orbitRadius * Math.SQRT1_2;
 
   const alSidePx = Math.round(guideCenterSidePx - btnSize / 2);
@@ -102,16 +132,19 @@ function computeTouchGeometry(
   const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
   const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
 
-  // Manuel ateş: kompakt (%80), başparmağın ZIPLA hizasından kolayca erişebileceği alt iç kenarda
+  // Manuel ateş: başparmağın ZIPLA hizasından kolayca erişebileceği alt iç kenarda
   const fireSidePx = Math.round(jumpSidePx + btnSize + btnGap + 2);
   const fireBottomPx = Math.round(stickBottomPx + Math.max(0, (btnSize - fireBtnSize) * 0.25));
 
-  const labelFontPx = Math.round(clampVal(btnSize * 0.19, 9, 13));
-  const rollFontPx = Math.round(clampVal(btnSize * 0.145, 7.5, 11));
-  const fireFontPx = Math.round(clampVal(fireBtnSize * 0.22, 8, 12));
+  const labelFontPx = Math.round(clampVal(btnSize * 0.195, 10, 16));
+  const rollFontPx = Math.round(clampVal(btnSize * 0.145, 8.5, 13));
+  const fireFontPx = Math.round(clampVal(fireBtnSize * 0.22, 9, 14));
 
-  const zonePadPx = Math.round(stickRadius * 0.72);
-  const anchorLeashPx = Math.round(stickRadius * 0.26);
+  const zonePadPx = Math.round(stickRadius * 0.78);
+  // Hafif floating: ilk dokunuşta ve sürüklerken analog merkezi parmağa doğru sınırlı kayar
+  const anchorLeashPx = Math.round(stickRadius * 0.52);
+  const moveFloatLeashPx = Math.round(stickRadius * 0.65);
+  const aimFloatLeashPx = Math.round(stickRadius * 0.52);
 
   return {
     safeW,
@@ -143,6 +176,8 @@ function computeTouchGeometry(
     fireFontPx,
     zonePadPx,
     anchorLeashPx,
+    moveFloatLeashPx,
+    aimFloatLeashPx,
   };
 }
 
@@ -235,9 +270,9 @@ interface TouchControlsProps {
 
 /**
  * İki başparmaklı mobil dokunmatik kontrol katmanı (safe-area uyumlu):
- * - Sol analog: yalnızca yatay hareket (+ aşağı itip ZIPLA: platformdan inme).
- * - Sağ analog: sabit odaklı; dokununca otomatik nişan + ateş, sürükleyince manuel nişan.
- * - Kompakt yay dizilimli AL/AT, YUVARLAN, ZIPLA ve Auto-Fire kapalıyken küçük ATEŞ butonu.
+ * - Sol analog: yalnızca yatay hareket (+ aşağı itip ZIPLA: platformdan inme), hafif floating merkez.
+ * - Sağ analog: hafif floating merkez; dokununca otomatik nişan + ateş, sürükleyince manuel nişan.
+ * - Ekran boyutuna otomatik sığan AL/AT, YUVARLAN, ZIPLA ve Auto-Fire kapalıyken ATEŞ butonu.
  * - Tüm analog rehber halkaları ve butonlar kullanıcının özel konum/boyut/şeffaflık ayarlarını uygular.
  */
 export function TouchControls({
@@ -270,7 +305,7 @@ export function TouchControls({
   }, [onUserGesture]);
 
   const geom = computeTouchGeometry(settings, viewW, viewH, insets);
-  const { stickRadius, baseSize, knobSize, maxTravel, anchorLeashPx } = geom;
+  const { stickRadius, baseSize, knobSize, maxTravel, anchorLeashPx, moveFloatLeashPx, aimFloatLeashPx } = geom;
 
   const moveGuideBox = getElementScreenBox('move', geom, settings.leftHanded, settings.layoutOffsets);
   const aimGuideBox = getElementScreenBox('aim', geom, settings.leftHanded, settings.layoutOffsets);
@@ -285,10 +320,14 @@ export function TouchControls({
     movePid: null as number | null,
     moveOriginX: 0,
     moveOriginY: 0,
+    moveCenterLocalX: 0,
+    moveCenterLocalY: 0,
     moveLastAt: 0,
     aimPid: null as number | null,
     aimOriginX: 0,
     aimOriginY: 0,
+    aimCenterLocalX: 0,
+    aimCenterLocalY: 0,
     aimLastAt: 0,
   });
 
@@ -359,8 +398,23 @@ export function TouchControls({
         let dy = ly - st.moveOriginY;
         const d = Math.hypot(dx, dy);
         if (d > maxTravel) {
-          dx = (dx / d) * maxTravel;
-          dy = (dy / d) * maxTravel;
+          const ux = dx / d;
+          const uy = dy / d;
+          const excess = d - maxTravel;
+          let nextOx = st.moveOriginX + ux * excess;
+          let nextOy = st.moveOriginY + uy * excess;
+          const odx = nextOx - st.moveCenterLocalX;
+          const ody = nextOy - st.moveCenterLocalY;
+          const od = Math.hypot(odx, ody);
+          if (od > moveFloatLeashPx) {
+            const oScale = moveFloatLeashPx / od;
+            nextOx = st.moveCenterLocalX + odx * oScale;
+            nextOy = st.moveCenterLocalY + ody * oScale;
+          }
+          st.moveOriginX = nextOx;
+          st.moveOriginY = nextOy;
+          dx = ux * maxTravel;
+          dy = uy * maxTravel;
         }
         updateMoveStickState(src, dx / maxTravel, dy / maxTravel);
         applyBase(
@@ -381,8 +435,23 @@ export function TouchControls({
         let dy = ly - st.aimOriginY;
         const d = Math.hypot(dx, dy);
         if (d > maxTravel) {
-          dx = (dx / d) * maxTravel;
-          dy = (dy / d) * maxTravel;
+          const ux = dx / d;
+          const uy = dy / d;
+          const excess = d - maxTravel;
+          let nextOx = st.aimOriginX + ux * excess;
+          let nextOy = st.aimOriginY + uy * excess;
+          const odx = nextOx - st.aimCenterLocalX;
+          const ody = nextOy - st.aimCenterLocalY;
+          const od = Math.hypot(odx, ody);
+          if (od > aimFloatLeashPx) {
+            const oScale = aimFloatLeashPx / od;
+            nextOx = st.aimCenterLocalX + odx * oScale;
+            nextOy = st.aimCenterLocalY + ody * oScale;
+          }
+          st.aimOriginX = nextOx;
+          st.aimOriginY = nextOy;
+          dx = ux * maxTravel;
+          dy = uy * maxTravel;
         }
         src.aimX = dx / maxTravel;
         src.aimY = dy / maxTravel;
@@ -441,7 +510,7 @@ export function TouchControls({
       window.removeEventListener('orientationchange', resetAll);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [maxTravel, stickRadius, touchRef]);
+  }, [aimFloatLeashPx, maxTravel, moveFloatLeashPx, stickRadius, touchRef]);
 
   const clampStickOrigin = (
     clientX: number,
@@ -484,6 +553,8 @@ export function TouchControls({
     const [ox, oy] = clampStickOrigin(e.clientX, e.clientY, rect, moveGuideBox);
 
     st.movePid = e.pointerId;
+    st.moveCenterLocalX = moveGuideBox.left + moveGuideBox.size / 2 - rect.left;
+    st.moveCenterLocalY = moveGuideBox.top + moveGuideBox.size / 2 - rect.top;
     st.moveOriginX = ox;
     st.moveOriginY = oy;
     st.moveLastAt = now;
@@ -522,6 +593,8 @@ export function TouchControls({
     const [ox, oy] = clampStickOrigin(e.clientX, e.clientY, rect, aimGuideBox);
 
     st.aimPid = e.pointerId;
+    st.aimCenterLocalX = aimGuideBox.left + aimGuideBox.size / 2 - rect.left;
+    st.aimCenterLocalY = aimGuideBox.top + aimGuideBox.size / 2 - rect.top;
     st.aimOriginX = ox;
     st.aimOriginY = oy;
     st.aimLastAt = now;
