@@ -27,12 +27,8 @@ export {
 } from './net/reconciliation';
 export {
   DEFAULT_CONTROL_SETTINGS,
-  DOUBLE_TAP_ROLL_MS,
   DROP_DOWN_THRESHOLD,
   DROP_MAX_X,
-  FLICK_ROLL_SPEED,
-  JUMP_REARM_THRESHOLD,
-  JUMP_UP_THRESHOLD,
   computeTouchInput,
   createTouchInputSource,
   detectTouchDevice,

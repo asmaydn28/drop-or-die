@@ -224,14 +224,34 @@ export function SettingsDrawer({
               </Button>
             )}
 
-            <Button
-              variant="secondary"
-              className="w-full"
-              onClick={() => onChangeControls({ ...DEFAULT_CONTROL_SETTINGS })}
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t.reset}
-            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() =>
+                  onChangeControls({
+                    ...DEFAULT_CONTROL_SETTINGS,
+                    layoutOffsets: controlSettings.layoutOffsets,
+                  })
+                }
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.resetSettings}
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full"
+                disabled={!controlSettings.layoutOffsets}
+                onClick={() => {
+                  const next: ControlSettings = { ...controlSettings };
+                  delete next.layoutOffsets;
+                  onChangeControls(next);
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.resetLayout}
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="mt-4 space-y-3.5 text-xs">
@@ -319,7 +339,11 @@ export function SettingsDrawer({
                     : 'bg-white/10 text-[var(--muted-foreground)]'
                 }`}
               >
-                {musicEnabled ? t.soundOn : t.soundOff}
+                {musicEnabled
+                  ? soundEnabled
+                    ? t.soundOn
+                    : t.musicLinkedOff
+                  : t.soundOff}
               </span>
             </button>
 

@@ -4,7 +4,7 @@
 
 ## Öne Çıkan Özellikler
 
-- **2A Studio Giriş & Minimalist Ana Menü:** Canlı Phaser 4 arka plan efektleri (kor parçacıkları & yağmur/ışık), sol üst dairesel avatar + rastgele oyuncu adı, sağ üst `?` Nasıl Oynanır penceresi ve ayrı tam ekran kurulum sayfaları (`Hızlı Oyun`, `Botlarla Maç`, `Online Oda`).
+- **Minimalist Ana Menü:** Canlı Phaser 4 arka plan efektleri (kor parçacıkları & yağmur/ışık), sol üst dairesel avatar + rastgele oyuncu adı, sağ üst `?` Nasıl Oynanır penceresi ve ayrı tam ekran kurulum sayfaları (`Hızlı Oyun`, `Botlarla Maç`, `Online Oda`).
 - **4 Bağımsız Kapalı Arena:**
   - `DÖKÜMHANE` — Endüstriyel çelik & eritme ocağı
   - `LİMAN` — Yağmurlu gece konteyner iskelesi
@@ -32,7 +32,7 @@ apps/web/                 Next.js 16 (App Router), React 19, Tailwind CSS 4, PWA
   public/                 sw.js, icon.svg, PNG PWA ikonları, /maps/*.jpg, /menu/hero.jpg
   src/app/                layout, page, error, manifest (force-static), globals.css
   src/components/         offline-arena, mode-setup-views, online-lobby, phaser-arena-view,
-                          phaser-menu-backdrop, studio-splash, fighter-avatar,
+                          phaser-menu-backdrop, fighter-avatar,
                           how-to-play-modal, touch-controls, settings-drawer, pwa-controls, ui/
   src/lib/                mobile-lifecycle, random-nick, utils
 packages/game-core/       Saf TypeScript 60 Hz simülasyon, fizik, silahlar, haritalar, bot.ts

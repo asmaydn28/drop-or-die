@@ -29,6 +29,7 @@ interface TouchGeometry {
   maxTravel: number;
   guideSize: number;
   btnSize: number;
+  fireBtnSize: number;
   edgeOffsetPx: number;
   stickBottomPx: number;
   guideSideOffsetPx: number;
@@ -38,8 +39,13 @@ interface TouchGeometry {
   rollBottomPx: number;
   jumpSidePx: number;
   jumpBottomPx: number;
+  fireSidePx: number;
+  fireBottomPx: number;
   labelFontPx: number;
   rollFontPx: number;
+  fireFontPx: number;
+  zonePadPx: number;
+  anchorLeashPx: number;
 }
 
 function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: number): TouchGeometry {
@@ -47,20 +53,22 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   const safeH = Math.max(300, viewH || 375);
   const stickRadius = getStickRadiusPx(settings.controlSize, safeW, safeH);
   const baseSize = stickRadius * 2;
-  const knobSize = Math.round(stickRadius * 0.76);
+  const knobSize = Math.round(stickRadius * 0.72);
   const maxTravel = Math.max(22, stickRadius - knobSize * 0.36);
 
-  const guideSize = Math.round(clampVal(baseSize * 0.64, 58, 104));
+  // Pasif rehber ve aktif analog halkası birebir aynı boyutta: dokununca ani büyüme yok.
+  const guideSize = baseSize;
   const btnSize = getActionButtonSizePx(settings.controlSize, safeW, safeH);
-  const btnGap = Math.round(clampVal(btnSize * 0.11, 5, 10));
+  const fireBtnSize = Math.round(clampVal(btnSize * 0.78, 36, 68));
+  const btnGap = Math.round(clampVal(btnSize * 0.08, 4, 8));
   const edgeOffsetPx = Math.round(clampVal(safeW * 0.014, 8, 16));
-  const stickBottomPx = Math.round(clampVal(safeH * 0.024, 8, 16));
-  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.05, 3, 6));
+  const stickBottomPx = Math.round(clampVal(safeH * 0.022, 8, 14));
+  const guideSideOffsetPx = edgeOffsetPx + Math.round(clampVal(btnSize * 0.04, 2, 5));
 
-  // Sağ analoğu yay şeklinde saran 3 kompakt buton (0° ZIPLA, 45° YUVARLAN, 90° AL — YUMRUK kaldırıldı!)
+  // Sağ analoğu daha kompakt yay şeklinde saran 3 aksiyon butonu (0° ZIPLA, 45° YUVARLAN, 90° AL/AT)
   const guideCenterSidePx = guideSideOffsetPx + guideSize / 2;
   const guideCenterBottomPx = stickBottomPx + guideSize / 2;
-  const minArcChordGap = Math.round(clampVal(btnSize * 0.1, 5, 10));
+  const minArcChordGap = Math.round(clampVal(btnSize * 0.08, 4, 8));
   const minOrbitForNoOverlap = (btnSize + minArcChordGap) / (2 * Math.sin(Math.PI / 8));
   const orbitRadius = Math.max(guideSize / 2 + btnSize / 2 + btnGap, minOrbitForNoOverlap);
   const diag = orbitRadius * Math.SQRT1_2;
@@ -74,8 +82,16 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
   const jumpSidePx = Math.round(guideCenterSidePx + orbitRadius - btnSize / 2);
   const jumpBottomPx = Math.round(guideCenterBottomPx - btnSize / 2);
 
+  // Manuel ateş: kompakt (%78), başparmağın ZIPLA hizasından kolayca erişebileceği alt iç kenarda
+  const fireSidePx = Math.round(jumpSidePx + btnSize + btnGap + 2);
+  const fireBottomPx = Math.round(stickBottomPx + Math.max(0, (btnSize - fireBtnSize) * 0.25));
+
   const labelFontPx = Math.round(clampVal(btnSize * 0.19, 11, 16));
   const rollFontPx = Math.round(clampVal(btnSize * 0.155, 9, 14));
+  const fireFontPx = Math.round(clampVal(fireBtnSize * 0.23, 9, 14));
+
+  const zonePadPx = Math.round(stickRadius * 0.72);
+  const anchorLeashPx = Math.round(stickRadius * 0.26);
 
   return {
     safeW,
@@ -86,6 +102,7 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
     maxTravel,
     guideSize,
     btnSize,
+    fireBtnSize,
     edgeOffsetPx,
     stickBottomPx,
     guideSideOffsetPx,
@@ -95,8 +112,13 @@ function computeTouchGeometry(settings: ControlSettings, viewW: number, viewH: n
     rollBottomPx,
     jumpSidePx,
     jumpBottomPx,
+    fireSidePx,
+    fireBottomPx,
     labelFontPx,
     rollFontPx,
+    fireFontPx,
+    zonePadPx,
+    anchorLeashPx,
   };
 }
 
@@ -130,6 +152,10 @@ function getElementScreenBox(
     size = geom.btnSize;
     baseLeft = leftIsMove ? geom.safeW - geom.rollSidePx - size : geom.rollSidePx;
     baseBottom = geom.rollBottomPx;
+  } else if (key === 'fire') {
+    size = geom.fireBtnSize;
+    baseLeft = leftIsMove ? geom.safeW - geom.fireSidePx - size : geom.fireSidePx;
+    baseBottom = geom.fireBottomPx;
   } else {
     size = geom.btnSize;
     baseLeft = leftIsMove ? geom.safeW - geom.jumpSidePx - size : geom.jumpSidePx;
@@ -140,6 +166,22 @@ function getElementScreenBox(
   const left = clampVal(baseLeft + off.x, 6, Math.max(6, geom.safeW - size - 6));
   const top = clampVal(baseTop + off.y, 48, Math.max(48, geom.safeH - size - 6));
   return { left, top, size };
+}
+
+function getZoneBox(
+  guideBox: { left: number; top: number; size: number },
+  geom: TouchGeometry,
+): { left: number; top: number; width: number; height: number } {
+  const left = clampVal(guideBox.left - geom.zonePadPx, 0, Math.max(0, geom.safeW - guideBox.size));
+  const top = clampVal(guideBox.top - geom.zonePadPx, 52, Math.max(52, geom.safeH - guideBox.size));
+  const right = clampVal(guideBox.left + guideBox.size + geom.zonePadPx, left + guideBox.size, geom.safeW);
+  const bottom = clampVal(guideBox.top + guideBox.size + geom.zonePadPx, top + guideBox.size, geom.safeH);
+  return {
+    left,
+    top,
+    width: Math.max(guideBox.size, right - left),
+    height: Math.max(guideBox.size, bottom - top),
+  };
 }
 
 interface TouchControlsProps {
@@ -181,14 +223,25 @@ export function TouchControls({
 
   const [moveActiveUi, setMoveActiveUi] = useState(false);
   const [aimActiveUi, setAimActiveUi] = useState(false);
-  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | null>(null);
+  const [pressedBtn, setPressedBtn] = useState<'jump' | 'roll' | 'pick' | 'fire' | null>(null);
+  const resetMoveRef = useRef<() => void>(() => {});
+  const resetAimRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     onUserGestureRef.current = onUserGesture;
   }, [onUserGesture]);
 
   const geom = computeTouchGeometry(settings, viewW, viewH);
-  const { stickRadius, baseSize, knobSize, maxTravel } = geom;
+  const { stickRadius, baseSize, knobSize, maxTravel, anchorLeashPx } = geom;
+
+  const moveGuideBox = getElementScreenBox('move', geom, settings.leftHanded, settings.layoutOffsets);
+  const aimGuideBox = getElementScreenBox('aim', geom, settings.leftHanded, settings.layoutOffsets);
+  const pickBox = getElementScreenBox('pick', geom, settings.leftHanded, settings.layoutOffsets);
+  const rollBox = getElementScreenBox('roll', geom, settings.leftHanded, settings.layoutOffsets);
+  const jumpBox = getElementScreenBox('jump', geom, settings.leftHanded, settings.layoutOffsets);
+  const fireBox = getElementScreenBox('fire', geom, settings.leftHanded, settings.layoutOffsets);
+  const moveZoneBox = getZoneBox(moveGuideBox, geom);
+  const aimZoneBox = getZoneBox(aimGuideBox, geom);
 
   const stateRef = useRef({
     movePid: null as number | null,
@@ -240,9 +293,15 @@ export function TouchControls({
       src.aimActive = false;
       src.aimX = 0;
       src.aimY = 0;
+      src.aimStickLocked = false;
+      src.smoothAimX = 0;
+      src.smoothAimY = 0;
       setAimActiveUi(false);
       applyBase(aimBaseRef.current, aimKnobRef.current, 0, 0, 0, 0, false);
     };
+
+    resetMoveRef.current = resetMove;
+    resetAimRef.current = resetAim;
 
     const resetAll = () => {
       resetTouchInputSource(src);
@@ -254,7 +313,6 @@ export function TouchControls({
     const onWinMove = (e: PointerEvent) => {
       const now = performance.now();
       if (st.movePid !== null && e.pointerId === st.movePid) {
-        const dt = Math.max(0.001, (now - st.moveLastAt) / 1000);
         st.moveLastAt = now;
         const zone = moveZoneRef.current?.getBoundingClientRect();
         const lx = e.clientX - (zone?.left ?? 0);
@@ -266,8 +324,7 @@ export function TouchControls({
           dx = (dx / d) * maxTravel;
           dy = (dy / d) * maxTravel;
         }
-        const prevX = src.moveX;
-        updateMoveStickState(src, dx / maxTravel, dy / maxTravel, prevX, dt);
+        updateMoveStickState(src, dx / maxTravel, dy / maxTravel);
         applyBase(
           moveBaseRef.current,
           moveKnobRef.current,
@@ -315,7 +372,7 @@ export function TouchControls({
 
     const onTouchZeroCheck = (e: TouchEvent) => {
       if (e.touches && e.touches.length === 0) {
-        if (src.moveActive || src.aimActive) {
+        if (src.moveActive || src.aimActive || src.manualFire) {
           resetAll();
         }
       }
@@ -348,6 +405,26 @@ export function TouchControls({
     };
   }, [maxTravel, stickRadius, touchRef]);
 
+  const clampStickOrigin = (
+    clientX: number,
+    clientY: number,
+    zoneRect: DOMRect,
+    guideBox: { left: number; top: number; size: number },
+  ): [number, number] => {
+    const centerLocalX = guideBox.left + guideBox.size / 2 - zoneRect.left;
+    const centerLocalY = guideBox.top + guideBox.size / 2 - zoneRect.top;
+    const rawX = clientX - zoneRect.left;
+    const rawY = clientY - zoneRect.top;
+    const dx = rawX - centerLocalX;
+    const dy = rawY - centerLocalY;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= anchorLeashPx) {
+      return [rawX, rawY];
+    }
+    const scale = anchorLeashPx / Math.max(1, dist);
+    return [centerLocalX + dx * scale, centerLocalY + dy * scale];
+  };
+
   const handleMoveDown = (e: React.PointerEvent<HTMLDivElement>) => {
     onUserGestureRef.current?.();
     const src = touchRef.current;
@@ -366,9 +443,7 @@ export function TouchControls({
     src.lastTouchAt = now;
 
     const rect = e.currentTarget.getBoundingClientRect();
-    const pad = stickRadius + 6;
-    const ox = clampVal(e.clientX - rect.left, pad, Math.max(pad, rect.width - pad));
-    const oy = clampVal(e.clientY - rect.top, pad, Math.max(pad, rect.height - pad));
+    const [ox, oy] = clampStickOrigin(e.clientX, e.clientY, rect, moveGuideBox);
 
     st.movePid = e.pointerId;
     st.moveOriginX = ox;
@@ -406,9 +481,7 @@ export function TouchControls({
     src.lastTouchAt = now;
 
     const rect = e.currentTarget.getBoundingClientRect();
-    const pad = stickRadius + 6;
-    const ox = clampVal(e.clientX - rect.left, pad, Math.max(pad, rect.width - pad));
-    const oy = clampVal(e.clientY - rect.top, pad, Math.max(pad, rect.height - pad));
+    const [ox, oy] = clampStickOrigin(e.clientX, e.clientY, rect, aimGuideBox);
 
     st.aimPid = e.pointerId;
     st.aimOriginX = ox;
@@ -417,6 +490,9 @@ export function TouchControls({
     src.aimActive = true;
     src.aimX = 0;
     src.aimY = 0;
+    src.aimStickLocked = false;
+    src.smoothAimX = 0;
+    src.smoothAimY = 0;
     setAimActiveUi(true);
 
     if (aimBaseRef.current) {
@@ -429,37 +505,11 @@ export function TouchControls({
   };
 
   const handleLostCapture = (which: 'move' | 'aim', e: React.PointerEvent<HTMLDivElement>) => {
-    const src = touchRef.current;
     const st = stateRef.current;
     if (which === 'move' && st.movePid === e.pointerId) {
-      st.movePid = null;
-      st.moveLastAt = 0;
-      src.moveActive = false;
-      src.moveX = 0;
-      src.moveY = 0;
-      src.moveJumpArmed = true;
-      setMoveActiveUi(false);
-      if (moveBaseRef.current) {
-        moveBaseRef.current.style.opacity = '0';
-        moveBaseRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
-      if (moveKnobRef.current) {
-        moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
+      resetMoveRef.current();
     } else if (which === 'aim' && st.aimPid === e.pointerId) {
-      st.aimPid = null;
-      st.aimLastAt = 0;
-      src.aimActive = false;
-      src.aimX = 0;
-      src.aimY = 0;
-      setAimActiveUi(false);
-      if (aimBaseRef.current) {
-        aimBaseRef.current.style.opacity = '0';
-        aimBaseRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
-      if (aimKnobRef.current) {
-        aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
+      resetAimRef.current();
     }
   };
 
@@ -483,14 +533,38 @@ export function TouchControls({
     onLostPointerCapture: () => setPressedBtn((prev) => (prev === kind ? null : prev)),
   });
 
-  const leftIsMove = !settings.leftHanded;
-  const pickHighlighted = Boolean(nearPickupLabel);
+  const bindManualFire = () => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      onUserGestureRef.current?.();
+      e.stopPropagation();
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      const src = touchRef.current;
+      src.lastTouchAt = performance.now();
+      src.manualFire = true;
+      setPressedBtn('fire');
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      touchRef.current.manualFire = false;
+      setPressedBtn((prev) => (prev === 'fire' ? null : prev));
+    },
+    onPointerCancel: () => {
+      touchRef.current.manualFire = false;
+      setPressedBtn((prev) => (prev === 'fire' ? null : prev));
+    },
+    onLostPointerCapture: () => {
+      touchRef.current.manualFire = false;
+      setPressedBtn((prev) => (prev === 'fire' ? null : prev));
+    },
+  });
 
-  const moveGuideBox = getElementScreenBox('move', geom, settings.leftHanded, settings.layoutOffsets);
-  const aimGuideBox = getElementScreenBox('aim', geom, settings.leftHanded, settings.layoutOffsets);
-  const pickBox = getElementScreenBox('pick', geom, settings.leftHanded, settings.layoutOffsets);
-  const rollBox = getElementScreenBox('roll', geom, settings.leftHanded, settings.layoutOffsets);
-  const jumpBox = getElementScreenBox('jump', geom, settings.leftHanded, settings.layoutOffsets);
+  const pickHighlighted = Boolean(nearPickupLabel);
+  const showManualFire = !settings.autoFire;
 
   return (
     <div
@@ -531,14 +605,18 @@ export function TouchControls({
         </div>
       )}
 
-      {/* Sol dokunma alanı (%42 genişlik) */}
+      {/* Sol dokunma alanı (rehber çevresinde sınırlı ergonomik bölge) */}
       <div
         ref={moveZoneRef}
         onPointerDown={handleMoveDown}
         onLostPointerCapture={(e) => handleLostCapture('move', e)}
-        className={`pointer-events-auto absolute top-16 bottom-0 w-[42%] touch-none ${
-          leftIsMove ? 'left-0' : 'right-0'
-        }`}
+        style={{
+          left: moveZoneBox.left,
+          top: moveZoneBox.top,
+          width: moveZoneBox.width,
+          height: moveZoneBox.height,
+        }}
+        className="pointer-events-auto fixed touch-none"
         aria-label={t.touchMoveTag}
       >
         <div
@@ -554,14 +632,18 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* Sağ dokunma alanı (%42 genişlik — dokun: oto nişan & ateş / sürükle: manuel / silahsız: yumruk) */}
+      {/* Sağ dokunma alanı (rehber çevresinde sınırlı ergonomik bölge — dokun: oto nişan / sürükle: manuel) */}
       <div
         ref={aimZoneRef}
         onPointerDown={handleAimDown}
         onLostPointerCapture={(e) => handleLostCapture('aim', e)}
-        className={`pointer-events-auto absolute top-16 bottom-0 w-[42%] touch-none ${
-          leftIsMove ? 'right-0' : 'left-0'
-        }`}
+        style={{
+          left: aimZoneBox.left,
+          top: aimZoneBox.top,
+          width: aimZoneBox.width,
+          height: aimZoneBox.height,
+        }}
+        className="pointer-events-auto fixed touch-none"
         aria-label={t.touchAimTag}
       >
         <div
@@ -636,6 +718,28 @@ export function TouchControls({
       >
         {t.touchJump}
       </button>
+
+      {/* Kompakt manuel ateş butonu (Auto-Fire kapalıyken görünür) */}
+      {showManualFire && (
+        <button
+          type="button"
+          {...bindManualFire()}
+          style={{
+            width: fireBox.size,
+            height: fireBox.size,
+            left: fireBox.left,
+            top: fireBox.top,
+            fontSize: geom.fireFontPx,
+          }}
+          className={`pointer-events-auto fixed z-30 flex items-center justify-center rounded-full border-2 font-display font-bold leading-none tracking-wide transition-transform touch-none ${
+            pressedBtn === 'fire'
+              ? 'scale-95 border-[var(--flame)] bg-[var(--flame)]/60 text-white shadow-[0_0_16px_rgba(255,90,60,0.55)]'
+              : 'border-[var(--flame)]/80 bg-[#080b11]/78 text-[var(--flame)]'
+          }`}
+        >
+          {t.touchFire}
+        </button>
+      )}
     </div>
   );
 }
@@ -649,7 +753,7 @@ interface TouchLayoutEditorProps {
   onClose: () => void;
 }
 
-const EDITOR_ELEMENTS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump'];
+const EDITOR_ELEMENTS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump', 'fire'];
 
 /**
  * Etkileşimli dokunmatik düzenleyici:
@@ -755,6 +859,14 @@ export function TouchLayoutEditor({
           text: 'text-[var(--cyan)]',
           bg: 'bg-[#080b11]/85',
           font: geom.rollFontPx,
+        };
+      case 'fire':
+        return {
+          label: t.touchFire,
+          border: 'border-[var(--flame)]',
+          text: 'text-[var(--flame)]',
+          bg: 'bg-[#080b11]/85',
+          font: geom.fireFontPx,
         };
       case 'jump':
         return {

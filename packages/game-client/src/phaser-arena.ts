@@ -1002,7 +1002,10 @@ export class PhaserArenaController {
       }
 
       // Dynamic music intensity (audible during combat, escalates in sudden death / final duel!)
-      const aliveCount = this.match.players.filter((p) => p.alive).length;
+      let aliveCount = 0;
+      for (let i = 0; i < this.match.players.length; i++) {
+        if (this.match.players[i]!.alive) aliveCount += 1;
+      }
       const intense =
         this.match.phase === 'playing' &&
         (this.match.sudden || aliveCount <= 2 || this.match.roundTime < 22);

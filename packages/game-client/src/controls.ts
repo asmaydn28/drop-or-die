@@ -2,7 +2,7 @@ import { clamp } from '@drop-or-die/game-core';
 
 export type TouchMode = 'auto' | 'on' | 'off';
 export type ControlSize = 'sm' | 'md' | 'lg';
-export type ControlElementKey = 'move' | 'aim' | 'pick' | 'roll' | 'jump';
+export type ControlElementKey = 'move' | 'aim' | 'pick' | 'roll' | 'jump' | 'fire';
 
 export interface ControlOffset {
   x: number;
@@ -40,7 +40,7 @@ export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
   screenFlash: true,
 };
 
-const CONTROL_KEYS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump'];
+const CONTROL_KEYS: readonly ControlElementKey[] = ['move', 'aim', 'pick', 'roll', 'jump', 'fire'];
 
 export function sanitizeControlOffsets(raw: unknown): ControlLayoutOffsets | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -118,6 +118,9 @@ export interface TouchInputSource {
   aimActive: boolean;
   aimX: number; // -1..1
   aimY: number; // -1..1
+  aimStickLocked: boolean;
+  smoothAimX: number;
+  smoothAimY: number;
   edgeJump: boolean;
   edgePunch: boolean;
   edgePick: boolean;
@@ -135,6 +138,9 @@ export function createTouchInputSource(): TouchInputSource {
     aimActive: false,
     aimX: 0,
     aimY: 0,
+    aimStickLocked: false,
+    smoothAimX: 0,
+    smoothAimY: 0,
     edgeJump: false,
     edgePunch: false,
     edgePick: false,
@@ -152,6 +158,9 @@ export function resetTouchInputSource(src: TouchInputSource): void {
   src.aimActive = false;
   src.aimX = 0;
   src.aimY = 0;
+  src.aimStickLocked = false;
+  src.smoothAimX = 0;
+  src.smoothAimY = 0;
   src.edgeJump = false;
   src.edgePunch = false;
   src.edgePick = false;
@@ -171,25 +180,13 @@ export interface ComputedTouchInput {
   aimMode: 'stick' | 'auto' | 'none';
 }
 
-export const JUMP_UP_THRESHOLD = -0.68;
-export const JUMP_REARM_THRESHOLD = -0.44;
 export const DROP_DOWN_THRESHOLD = 0.8;
 export const DROP_MAX_X = 0.42;
-export const FLICK_ROLL_SPEED = 4.6; // normalized stick units/sec
-export const DOUBLE_TAP_ROLL_MS = 280;
 
 /**
- * Sol hareket analoğu yalnızca yatay hareket içindir (yukarı itiş zıplatmaz, flick takla atmaz).
+ * Sol hareket analoğu yalnızca yatay hareket içindir (aşağı + ZIPLA platformdan indirir).
  */
-export function updateMoveStickState(
-  src: TouchInputSource,
-  nx: number,
-  ny: number,
-  _prevX: number,
-  _dtSec: number,
-): void {
-  void _prevX;
-  void _dtSec;
+export function updateMoveStickState(src: TouchInputSource, nx: number, ny: number): void {
   src.moveX = clamp(nx, -1, 1);
   src.moveY = clamp(ny, -1, 1);
   src.moveActive = true;
@@ -215,19 +212,54 @@ export function computeTouchInput(
   let aim = 0;
   let fire = src.manualFire;
 
-  // Eski sistem geri geldi:
-  // - Sağ analoğa dokunulduğunda (ölü bölge içi): otomatik nişan + ateş (silahsızken baktığı yöne/yakın düşmana yumruk)
-  // - Sağ analog sürüklendiğinde (ölü bölge dışı): manuel nişan yönüne ateş (silahsızken o tarafa yumruk)
+  // Sağ analog:
+  // - Ölü bölge geçişi sabit `deadzone` eşiğine bağlıdır (histerezis: çıkış `dz * 0.75`).
+  // - `aimSensitivity` ölü bölgeyi daraltmaz; doğrusal olmayan tepki eğrisi ve yumuşatma (low-pass) uygular.
+  // - Ölü bölge içinde dokunulduğunda otomatik nişan (+ autoFire açıksa ateş); dışında manuel nişan yönü.
   if (src.aimActive) {
-    const scaledMag = aimMag * settings.aimSensitivity;
-    if (scaledMag > dz) {
+    const exitDz = dz * 0.75;
+    if (!src.aimStickLocked && aimMag > dz) {
+      src.aimStickLocked = true;
+    } else if (src.aimStickLocked && aimMag <= exitDz) {
+      src.aimStickLocked = false;
+    }
+
+    if (src.aimStickLocked) {
       aimMode = 'stick';
-      aim = Math.atan2(src.aimY, src.aimX);
+      const sens = clamp(settings.aimSensitivity, 0.6, 1.8);
+      const curveExp = clamp(1.3 / sens, 0.65, 2.2);
+      const unitX = aimMag > 1e-4 ? src.aimX / aimMag : 0;
+      const unitY = aimMag > 1e-4 ? src.aimY / aimMag : 0;
+      const normMag = clamp((aimMag - exitDz) / Math.max(0.1, 1 - exitDz), 0, 1);
+      const curvedMag = Math.pow(normMag, curveExp);
+      const targetX = unitX * curvedMag;
+      const targetY = unitY * curvedMag;
+      const alpha = clamp(0.28 + sens * 0.28, 0.35, 0.82);
+
+      if (src.smoothAimX === 0 && src.smoothAimY === 0) {
+        src.smoothAimX = targetX;
+        src.smoothAimY = targetY;
+      } else {
+        src.smoothAimX += (targetX - src.smoothAimX) * alpha;
+        src.smoothAimY += (targetY - src.smoothAimY) * alpha;
+      }
+
+      if (Math.hypot(src.smoothAimX, src.smoothAimY) > 1e-5) {
+        aim = Math.atan2(src.smoothAimY, src.smoothAimX);
+      } else {
+        aim = Math.atan2(src.aimY, src.aimX);
+      }
       if (settings.autoFire) fire = true;
     } else {
+      src.smoothAimX = 0;
+      src.smoothAimY = 0;
       aimMode = 'auto';
       if (settings.autoFire) fire = true;
     }
+  } else {
+    src.aimStickLocked = false;
+    src.smoothAimX = 0;
+    src.smoothAimY = 0;
   }
 
   return {

@@ -72,15 +72,19 @@ export function useViewport(keepAwake: boolean): ViewportInfo {
       window.setTimeout(sync, 200);
     };
 
-    const onFirstTouch = () => {
-      touch = true;
-      sync();
+    const onPointerDown = (e: PointerEvent) => {
+      const nextTouch =
+        e.pointerType === 'touch' ? true : e.pointerType === 'mouse' ? detectTouchDevice() : touch;
+      if (nextTouch !== touch) {
+        touch = nextTouch;
+        sync();
+      }
     };
 
     const initRaf = requestAnimationFrame(sync);
     window.addEventListener('resize', sync);
     window.addEventListener('orientationchange', onOrientation);
-    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.visualViewport?.addEventListener('resize', sync);
     window.visualViewport?.addEventListener('scroll', sync);
 
@@ -88,7 +92,7 @@ export function useViewport(keepAwake: boolean): ViewportInfo {
       cancelAnimationFrame(initRaf);
       window.removeEventListener('resize', sync);
       window.removeEventListener('orientationchange', onOrientation);
-      window.removeEventListener('touchstart', onFirstTouch);
+      window.removeEventListener('pointerdown', onPointerDown);
       window.visualViewport?.removeEventListener('resize', sync);
       window.visualViewport?.removeEventListener('scroll', sync);
     };

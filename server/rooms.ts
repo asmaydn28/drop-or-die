@@ -1115,7 +1115,7 @@ export class RoomManager {
     const clean = safeInput(rawInput);
     if (!clean) return;
     m.lastInputSeq = seq;
-    if (room.match.phase !== 'playing') {
+    if (!room.match || room.match.phase !== 'playing') {
       m.latchedEdges = { jump: false, punch: false, pick: false, roll: false };
       m.pendingInput = {
         mx: 0,

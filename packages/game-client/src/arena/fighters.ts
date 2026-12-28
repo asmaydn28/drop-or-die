@@ -67,6 +67,8 @@ function applyPartTint(img: Phaser.GameObjects.Image, hurt: boolean, isWebGL: bo
   }
 }
 
+const scratchActiveFighterIds = new Set<string>();
+
 export function syncFighterRigs(params: {
   scene: Phaser.Scene;
   playerLayer: Phaser.GameObjects.Layer;
@@ -78,7 +80,11 @@ export function syncFighterRigs(params: {
 }): void {
   const { scene, playerLayer, fighters, players, localId, teamMode, textRes } = params;
 
-  const activeIds = new Set(players.map((p) => p.id));
+  const activeIds = scratchActiveFighterIds;
+  activeIds.clear();
+  for (let i = 0; i < players.length; i++) {
+    activeIds.add(players[i]!.id);
+  }
   for (const [id, rig] of fighters.entries()) {
     if (!activeIds.has(id)) {
       rig.root.destroy();

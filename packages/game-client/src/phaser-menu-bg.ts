@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 
 export interface PhaserMenuBgOptions {
   canvas: HTMLCanvasElement;
-  mode?: 'splash' | 'menu' | 'subpage';
+  mode?: 'menu' | 'subpage';
 }
 
 function detectExplicitRenderType(): number {
@@ -45,7 +45,7 @@ interface RainStreak {
 }
 
 /**
- * Hafif Phaser 4 atmosferik ana menü / splash arka plan kontrolcüsü.
+ * Hafif Phaser 4 atmosferik ana menü arka plan kontrolcüsü.
  * Key-art görseli üzerinde sıcak amber dökümhane kıvılcımları, soğuk camgöbeği
  * yağmur/ışık izleri, süzülen duman parlamaları ve fare paralaksı çizer.
  */
@@ -62,7 +62,7 @@ export class PhaserMenuBgController {
   private pointerY = 0;
   private smoothPX = 0;
   private smoothPY = 0;
-  private mode: 'splash' | 'menu' | 'subpage';
+  private mode: 'menu' | 'subpage';
   private time = 0;
   private burstT = 0;
   private readonly embers: Ember[] = [];
@@ -102,7 +102,7 @@ export class PhaserMenuBgController {
     this.game.scale.resize(this.viewW, this.viewH);
   }
 
-  setMode(mode: 'splash' | 'menu' | 'subpage'): void {
+  setMode(mode: 'menu' | 'subpage'): void {
     if (this.mode !== mode) {
       this.mode = mode;
       if (mode === 'menu') {
@@ -241,7 +241,7 @@ export class PhaserMenuBgController {
 
     g.clear();
 
-    const alphaScale = this.mode === 'subpage' ? 0.52 : this.mode === 'splash' ? 0.9 : 1;
+    const alphaScale = this.mode === 'subpage' ? 0.52 : 1;
 
     // 1. Yumuşak ortam ışığı parlamaları (sol amber dökümhane, sağ cyan liman)
     const pulse = 0.88 + Math.sin(this.time * 1.35) * 0.12;
@@ -260,7 +260,7 @@ export class PhaserMenuBgController {
     g.fillStyle(0x22e0ff, 0.045 * pulse * alphaScale);
     g.fillCircle(rightX, rightY, Math.max(w, h) * 0.13);
 
-    // 2. Splash / menü geçiş patlama halkası
+    // 2. Menü geçiş patlama halkası
     if (this.burstT > 0.01) {
       const progress = 1 - this.burstT;
       g.lineStyle(2.5, 0xffb020, this.burstT * 0.55);
@@ -270,20 +270,18 @@ export class PhaserMenuBgController {
     }
 
     // 3. Sağ taraf yağmur çizgileri (harbor/metro atmosferi)
-    if (this.mode !== 'splash') {
-      g.lineStyle(1, 0x9beeff, 0.14 * alphaScale);
-      for (const r of this.rain) {
-        r.y += r.speed * dt;
-        r.x -= r.speed * 0.18 * dt;
-        if (r.y > h + 40 || r.x < w * 0.46) {
-          r.x = w * (0.54 + Math.random() * 0.56);
-          r.y = -30 - Math.random() * 80;
-        }
-        g.beginPath();
-        g.moveTo(r.x - this.smoothPX * 10, r.y);
-        g.lineTo(r.x - this.smoothPX * 10 - r.len * 0.18, r.y + r.len);
-        g.strokePath();
+    g.lineStyle(1, 0x9beeff, 0.14 * alphaScale);
+    for (const r of this.rain) {
+      r.y += r.speed * dt;
+      r.x -= r.speed * 0.18 * dt;
+      if (r.y > h + 40 || r.x < w * 0.46) {
+        r.x = w * (0.54 + Math.random() * 0.56);
+        r.y = -30 - Math.random() * 80;
       }
+      g.beginPath();
+      g.moveTo(r.x - this.smoothPX * 10, r.y);
+      g.lineTo(r.x - this.smoothPX * 10 - r.len * 0.18, r.y + r.len);
+      g.strokePath();
     }
 
     // 4. Yükselen amber / cyan kıvılcım ve kor parçacıkları

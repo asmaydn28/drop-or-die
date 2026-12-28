@@ -162,7 +162,7 @@ export function drawDirectionalHitIndicator(
 
 /**
  * Draws colored triangular screen-edge indicator arrows for off-screen alive enemies
- * (critical on touch screens with closer `minZoom = 0.65` camera framing).
+ * (critical on touch screens with `MOBILE_CAMERA_MIN_ZOOM = 0.52` camera framing).
  */
 export function drawOffscreenEnemyArrows(
   gfx: Phaser.GameObjects.Graphics,

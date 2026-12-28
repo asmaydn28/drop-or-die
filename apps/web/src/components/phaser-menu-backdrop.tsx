@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { PhaserMenuBgController } from '@drop-or-die/game-client/phaser';
 
 interface PhaserMenuBackdropProps {
-  mode?: 'splash' | 'menu' | 'subpage';
+  mode?: 'menu' | 'subpage';
 }
 
 /**
@@ -49,16 +49,12 @@ export function PhaserMenuBackdrop({ mode = 'menu' }: PhaserMenuBackdropProps) {
   }, []);
 
   const dimClass =
-    mode === 'splash'
-      ? 'bg-[#06090f]/75'
-      : mode === 'subpage'
-        ? 'bg-[#070a10]/74 backdrop-blur-[3px]'
-        : 'bg-gradient-to-b from-[#06090f]/58 via-[#06090f]/42 to-[#06090f]/76';
+    mode === 'subpage'
+      ? 'bg-[#070a10]/74 backdrop-blur-[3px]'
+      : 'bg-gradient-to-b from-[#06090f]/58 via-[#06090f]/42 to-[#06090f]/76';
 
-  const heroOpacity =
-    mode === 'splash' ? 'opacity-30' : mode === 'subpage' ? 'opacity-55' : 'opacity-92';
-  const heroScale =
-    mode === 'splash' ? 'scale-105 blur-[2px]' : mode === 'subpage' ? 'scale-[1.03]' : 'scale-100';
+  const heroOpacity = mode === 'subpage' ? 'opacity-55' : 'opacity-92';
+  const heroScale = mode === 'subpage' ? 'scale-[1.03]' : 'scale-100';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#080b11]" aria-hidden="true">
@@ -68,7 +64,7 @@ export function PhaserMenuBackdrop({ mode = 'menu' }: PhaserMenuBackdropProps) {
         alt=""
         decoding="async"
         className={`absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl transition-opacity duration-700 portrait:block landscape:hidden ${
-          mode === 'splash' ? 'opacity-25' : mode === 'subpage' ? 'opacity-45' : 'opacity-70'
+          mode === 'subpage' ? 'opacity-45' : 'opacity-70'
         }`}
       />
       {/* Main painter-style DROP OR DIE key art: fully visible on portrait mobile, full-bleed cover on landscape/desktop */}

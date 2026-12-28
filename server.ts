@@ -166,7 +166,7 @@ async function start(): Promise<void> {
   }, 12_000);
   heartbeat.unref();
 
-  // Authoritative 60 Hz simulation & 20 Hz delta snapshot tick
+  // Authoritative 60 Hz simulation & 30 Hz delta snapshot tick
   let lastTick = performance.now();
   const loop = setInterval(() => {
     const now = performance.now();

@@ -37,6 +37,10 @@ export interface RocketNode {
   smokeAcc: number;
 }
 
+const scratchBarrelSeen = new Set<number>();
+const scratchPickupSeen = new Set<number>();
+const scratchLockedIds = new Set<string>();
+
 export function renderBarrelsLayer(params: {
   scene: Phaser.Scene;
   barrelLayer: Phaser.GameObjects.Layer;
@@ -45,7 +49,8 @@ export function renderBarrelsLayer(params: {
   clockT: number;
 }): void {
   const { scene, barrelLayer, barrelsMap, barrels, clockT } = params;
-  const seen = new Set<number>();
+  const seen = scratchBarrelSeen;
+  seen.clear();
 
   for (const b of barrels) {
     if (!b.alive) continue;
@@ -100,7 +105,8 @@ export function renderPickupsLayer(params: {
   let nearestY = 0;
   let bestDist = 66;
 
-  const seen = new Set<number>();
+  const seen = scratchPickupSeen;
+  seen.clear();
   for (const k of pickups) {
     seen.add(k.id);
     const colHex = k.kind === 'health' ? 0x9dff3c : hexToNum(WEAPONS[k.w].c);
@@ -263,7 +269,8 @@ export function renderBulletsSightsAndCrosshair(params: {
   }
 
   // Update rocket sprite pool & track homing lock targets
-  const lockedIds = new Set<string>();
+  const lockedIds = scratchLockedIds;
+  lockedIds.clear();
   if (lockGfx) lockGfx.clear();
 
   let rocketIdx = 0;

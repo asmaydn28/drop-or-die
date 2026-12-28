@@ -30,7 +30,7 @@ function clampNum(v: number, min: number, max: number): number {
  * Procedural WebAudio arena sound & music engine (zero external files or CDN required).
  * - Stereo arena slapback echo send bus
  * - Layered weapon synthesis (transient crack + sub punch + mechanical bolt/pump foley)
- * - Dynamic 128 BPM industrial-synth soundtrack (kick, snare, hats, bassline, lead riff)
+ * - Dynamic 136 BPM D-Phrygian soundtrack (taiko drums, snare rolls, Drop-D bass, brass hits)
  * - Safe master limiter so overlapping explosions never clip
  */
 export class SoundEngine {
@@ -74,9 +74,9 @@ export class SoundEngine {
     // Master limiter / glue compressor
     if (typeof this.ac.createDynamicsCompressor === 'function') {
       const comp = this.ac.createDynamicsCompressor();
-      comp.threshold.value = -10;
-      comp.knee.value = 14;
-      comp.ratio.value = 6;
+      comp.threshold.value = -14;
+      comp.knee.value = 12;
+      comp.ratio.value = 8;
       comp.attack.value = 0.002;
       comp.release.value = 0.12;
       comp.connect(this.ac.destination);
@@ -177,13 +177,16 @@ export class SoundEngine {
     const state = ac.state as string;
     if (state !== 'running') {
       try {
-        void ac.resume().then(() => {
-          if (this.nextNoteTime < ac.currentTime) {
-            this.nextNoteTime = ac.currentTime + 0.04;
-          }
-          this.applyGain();
-          this.applyMusicGain();
-        });
+        void ac
+          .resume()
+          .then(() => {
+            if (this.nextNoteTime < ac.currentTime) {
+              this.nextNoteTime = ac.currentTime + 0.04;
+            }
+            this.applyGain();
+            this.applyMusicGain();
+          })
+          .catch(() => {});
       } catch {
         // ignore resume errors
       }
@@ -219,7 +222,7 @@ export class SoundEngine {
     const state = this.ac.state as string;
     if (state === 'suspended' || state === 'interrupted') {
       try {
-        void this.ac.resume();
+        void this.ac.resume().catch(() => {});
       } catch {
         // ignore
       }
@@ -439,11 +442,12 @@ export class SoundEngine {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (!priority) {
       const prev = this.lastPlayed.get(name) ?? 0;
-      if (now - prev < 16) return;
+      const minGapMs = name === 'boom' ? 45 : 18;
+      if (now - prev < minGapMs) return;
     }
     this.lastPlayed.set(name, now);
 
-    const v = clampNum(vol, 0, 1.3);
+    const v = clampNum(vol, 0, name === 'boom' ? 1.0 : 1.25);
     if (v <= 0.02) return;
 
     const jit = 0.94 + Math.random() * 0.12;

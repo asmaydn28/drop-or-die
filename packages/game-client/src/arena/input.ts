@@ -80,7 +80,8 @@ export function resolveLocalInput(ctx: LocalInputContext): ResolvedLocalInput {
       ctx.touchInput.edgeJump ||
       ctx.touchInput.edgePunch ||
       ctx.touchInput.edgePick ||
-      ctx.touchInput.edgeRoll;
+      ctx.touchInput.edgeRoll ||
+      ctx.touchInput.manualFire;
     if (hasTouchActive) {
       const ti = computeTouchInput(ctx.touchInput, ctx.controlSettings);
       inp.mx = ti.mx;
@@ -127,6 +128,11 @@ export function resolveLocalInput(ctx: LocalInputContext): ResolvedLocalInput {
         inp.aimMode = 'auto';
         mouseActive = false;
         if (ti.fire) inp.fire = true;
+        touchAimUsed = true;
+      } else if (ti.fire) {
+        inp.aimMode = 'auto';
+        inp.fire = true;
+        mouseActive = false;
         touchAimUsed = true;
       }
     }

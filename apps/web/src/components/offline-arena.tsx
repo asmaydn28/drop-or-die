@@ -52,7 +52,6 @@ import type { PhaserArenaHandle } from '@/components/phaser-arena-view';
 import { OfflineIndicator, PWAInstallButton } from '@/components/pwa-controls';
 import { RotateBlocker } from '@/components/rotate-blocker';
 import { SettingsDrawer } from '@/components/settings-drawer';
-import { StudioSplash } from '@/components/studio-splash';
 import { TouchControls, TouchLayoutEditor } from '@/components/touch-controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -114,8 +113,8 @@ export function OfflineArena() {
   } = useUiStore();
 
   const [mode, setMode] = useState<
-    'splash' | 'menu' | 'quick-setup' | 'bot-setup' | 'searching' | 'lobby' | 'online' | 'match'
-  >('splash');
+    'menu' | 'quick-setup' | 'bot-setup' | 'searching' | 'lobby' | 'online' | 'match'
+  >('menu');
   const [quickMapIdx, setQuickMapIdx] = useState<number>(-1); // -1 = random
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showPerf, setShowPerf] = useState(false);
@@ -598,8 +597,7 @@ export function OfflineArena() {
   }, [hud]);
 
   if (!inGame) {
-    const backdropMode =
-      mode === 'splash' ? 'splash' : mode === 'menu' ? 'menu' : 'subpage';
+    const backdropMode = mode === 'menu' ? 'menu' : 'subpage';
     const selectedQuickMapName =
       quickMapIdx >= 0 ? (MAPS[quickMapIdx]?.name ?? t.randomMap) : t.randomMap;
 
@@ -619,17 +617,8 @@ export function OfflineArena() {
         {/* Continuous live Phaser 4 key-art & atmospheric particles layer */}
         <PhaserMenuBackdrop mode={backdropMode} />
 
-        {/* Studio intro splash (2A Studio) */}
-        {mode === 'splash' && (
-          <StudioSplash
-            presentsLabel={t.studioPresents}
-            onFinish={() => setMode('menu')}
-          />
-        )}
-
         {/* Shared top bar on menu & subpages */}
-        {mode !== 'splash' && (
-          <header className="safe-hud-top pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2">
+        <header className="safe-hud-top pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2">
             {/* Top-left: Circular fighter avatar + name */}
             <div className="pointer-events-auto min-w-0 shrink">
               <FighterAvatarButton
@@ -697,9 +686,8 @@ export function OfflineArena() {
                 <Languages className="h-4 w-4" />
                 <span className="hidden sm:inline">{locale.toUpperCase()}</span>
               </Button>
-            </div>
-          </header>
-        )}
+          </div>
+        </header>
 
         {/* MAIN MENU: strictly fullscreen title + 3 crisp mode buttons, zero overlap with top bar on any phone/desktop */}
         {mode === 'menu' && (
@@ -1017,7 +1005,7 @@ export function OfflineArena() {
                 </div>
                 <div className="flex items-center gap-0.5 border-l border-white/15 pl-1">
                   <div>
-                    <div className="max-w-[44px] truncate font-display text-[7px] font-bold leading-tight tracking-wide text-white/95">
+                    <div className="max-w-[72px] truncate font-display text-[8px] font-bold leading-tight tracking-wide text-white/95">
                       {hud.me.weapon ? WEAPONS[hud.me.weapon].n : t.fist}
                     </div>
                     <div className="font-display text-[8px] font-bold leading-tight tabular-nums text-[var(--amber)]">
@@ -1063,8 +1051,8 @@ export function OfflineArena() {
                           style={{ backgroundColor: p.color }}
                         />
                       )}
-                      <span className="max-w-[26px] truncate font-medium text-white/90">
-                        {p.name.slice(0, 3)}
+                      <span className="max-w-[54px] truncate font-medium text-white/90">
+                        {p.name}
                       </span>
                       <span className="font-display font-bold tabular-nums text-[var(--amber)]">
                         {p.score}

@@ -9,6 +9,7 @@ import {
   getActionButtonSizePx,
   getStickRadiusPx,
   resetTouchInputSource,
+  resolveLocalInput,
   sanitizeControlSettings,
   updateMoveStickState,
 } from '@drop-or-die/game-client';
@@ -48,12 +49,14 @@ describe('sanitizeControlSettings', () => {
       layoutOffsets: {
         move: { x: 999, y: -999 },
         jump: { x: -45, y: 12 },
+        fire: { x: -18, y: -24 },
         aim: { x: 0, y: 0 },
       },
     });
     expect(withOffsets.opacity).toBe(0.25);
     expect(withOffsets.layoutOffsets?.move).toEqual({ x: 360, y: -320 });
     expect(withOffsets.layoutOffsets?.jump).toEqual({ x: -45, y: 12 });
+    expect(withOffsets.layoutOffsets?.fire).toEqual({ x: -18, y: -24 });
     expect(withOffsets.layoutOffsets?.aim).toBeUndefined();
   });
 });
@@ -74,75 +77,125 @@ describe('computeTouchInput & updateMoveStickState', () => {
 
   it('does not trigger jump or roll from left analog vertical/flick input, and sets down for platform drop', () => {
     const src = createTouchInputSource();
-    updateMoveStickState(src, 0, -0.95, 0, 0.016);
+    updateMoveStickState(src, 0, -0.95);
     expect(src.edgeJump).toBe(false);
     expect(src.edgeRoll).toBe(false);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
-    updateMoveStickState(src, 0.95, 0, 0.1, 0.02);
+    updateMoveStickState(src, 0.95, 0);
     expect(src.edgeRoll).toBe(false);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
     // Slight thumb downward drift while running left/right must NOT drop through platforms on Jump
-    updateMoveStickState(src, 0.65, 0.64, 0.5, 0.016);
+    updateMoveStickState(src, 0.65, 0.64);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
-    updateMoveStickState(src, -0.5, 0.85, -0.4, 0.016);
+    updateMoveStickState(src, -0.5, 0.85);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(false);
 
-    updateMoveStickState(src, 0.1, 0.9, 0.1, 0.016);
+    updateMoveStickState(src, 0.1, 0.9);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).down).toBe(true);
     expect(computeTouchInput(src, DEFAULT_CONTROL_SETTINGS).jump).toBe(false);
   });
 
-  it('restores instant auto-aim & fire inside deadzone and manual stick aim outside deadzone', () => {
+  it('uses fixed deadzone with hysteresis independent of aimSensitivity and supports manualFire', () => {
     const src = createTouchInputSource();
+    const highSens = { ...DEFAULT_CONTROL_SETTINGS, aimSensitivity: 1.8, deadzone: 0.2 };
     src.aimActive = true;
-    src.aimX = 0.05;
-    src.aimY = 0.02;
+    src.aimX = 0.14;
+    src.aimY = 0;
 
-    // Inside deadzone: auto-aim & fire immediately when autoFire is enabled
-    const tapAuto = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
-    expect(tapAuto.aimMode).toBe('auto');
-    expect(tapAuto.fire).toBe(true);
+    // Even at max sensitivity (1.8), mag 0.14 < deadzone 0.20 must stay in auto mode!
+    const inside = computeTouchInput(src, highSens);
+    expect(inside.aimMode).toBe('auto');
+    expect(inside.fire).toBe(true);
 
-    // Above deadzone (0.15): manual stick aim & fire immediately (no 35% gate)
+    // Cross above deadzone -> locks into stick mode
     src.aimX = 0.25;
     src.aimY = 0;
-    const softAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
-    expect(softAim.aimMode).toBe('stick');
-    expect(softAim.aim).toBeCloseTo(0);
-    expect(softAim.fire).toBe(true);
+    const entered = computeTouchInput(src, highSens);
+    expect(entered.aimMode).toBe('stick');
+    expect(entered.aim).toBeCloseTo(0);
 
+    // Hysteresis: pull back to 0.17 (between 0.15 exit threshold and 0.20 enter threshold) -> stays in stick!
+    src.aimX = 0.17;
+    const hysteresisHold = computeTouchInput(src, highSens);
+    expect(hysteresisHold.aimMode).toBe('stick');
+
+    // Drop below exit threshold (0.20 * 0.75 = 0.15) -> returns to auto
+    src.aimX = 0.12;
+    const exited = computeTouchInput(src, highSens);
+    expect(exited.aimMode).toBe('auto');
+
+    // Low-pass smoothing moves smoothly toward new angle without jumping wildly
     src.aimX = 0.8;
     src.aimY = 0;
-    const stickAim = computeTouchInput(src, DEFAULT_CONTROL_SETTINGS);
-    expect(stickAim.aimMode).toBe('stick');
-    expect(stickAim.aim).toBeCloseTo(0);
-    expect(stickAim.fire).toBe(true);
+    computeTouchInput(src, { ...DEFAULT_CONTROL_SETTINGS, aimSensitivity: 0.7 });
+    src.aimX = 0;
+    src.aimY = 0.8;
+    const smoothed = computeTouchInput(src, { ...DEFAULT_CONTROL_SETTINGS, aimSensitivity: 0.7 });
+    expect(smoothed.aim).toBeGreaterThan(0);
+    expect(smoothed.aim).toBeLessThan(Math.PI / 2);
 
+    // Auto-fire off + manualFire on
     const noAutoFire = computeTouchInput(src, { ...DEFAULT_CONTROL_SETTINGS, autoFire: false });
     expect(noAutoFire.aimMode).toBe('stick');
     expect(noAutoFire.fire).toBe(false);
+
+    src.manualFire = true;
+    const manualOn = computeTouchInput(src, { ...DEFAULT_CONTROL_SETTINGS, autoFire: false });
+    expect(manualOn.fire).toBe(true);
+
+    // resolveLocalInput honors manualFire even when aim stick is idle
+    const match = new Match(0, safeSettings({ map: 0 }), [
+      { id: 'me', name: 'Me', color: '#ffb020', ci: 0, bot: false },
+    ]);
+    const idleManualSrc = createTouchInputSource();
+    idleManualSrc.manualFire = true;
+    const resolved = resolveLocalInput({
+      match,
+      localId: 'me',
+      keys: new Set(),
+      codes: new Set(),
+      edges: { jump: false, punch: false, pick: false, roll: false },
+      mouseDown: false,
+      mouseRightDown: false,
+      mouseActive: false,
+      mouseX: 0,
+      mouseY: 0,
+      touchInput: idleManualSrc,
+      controlSettings: { ...DEFAULT_CONTROL_SETTINGS, autoFire: false },
+      screenToWorld: null,
+    });
+    expect(resolved.input.fire).toBe(true);
+    expect(resolved.input.aimMode).toBe('auto');
   });
 
-  it('clears all active flags and edges on resetTouchInputSource', () => {
+  it('clears all active flags, hysteresis state, smoothing, and edges on resetTouchInputSource', () => {
     const src = createTouchInputSource();
     src.moveActive = true;
     src.moveX = 1;
     src.aimActive = true;
+    src.aimStickLocked = true;
+    src.smoothAimX = 0.6;
+    src.smoothAimY = 0.2;
     src.edgeJump = true;
     src.edgePunch = true;
     src.edgePick = true;
     src.edgeRoll = true;
+    src.manualFire = true;
     resetTouchInputSource(src);
     expect(src.moveActive).toBe(false);
     expect(src.moveX).toBe(0);
     expect(src.aimActive).toBe(false);
+    expect(src.aimStickLocked).toBe(false);
+    expect(src.smoothAimX).toBe(0);
+    expect(src.smoothAimY).toBe(0);
     expect(src.edgeJump).toBe(false);
     expect(src.edgePunch).toBe(false);
     expect(src.edgePick).toBe(false);
     expect(src.edgeRoll).toBe(false);
+    expect(src.manualFire).toBe(false);
   });
 });
 
